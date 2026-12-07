@@ -23,7 +23,7 @@ Decisions taken with the maintainer and the reviewers:
 | Release date | Required; shown as Earth date and AGT date; a future date schedules the article; Editors may backdate |
 | Editing published articles | Editors and Chief Editors edit directly ("Updated"); a Reporter's edit goes back to review while the published text stays live |
 | Editor | The AGT Knowledge Base's plain/visual Markdown editor (`@mdxeditor/editor`), with its recorded deviation (§11) |
-| Deleting | Only Chief Editors delete; authors request deletion; deleted articles are restorable for 30 days |
+| Deleting | Authors delete their own unapproved articles; once approved, only Chief Editors and the Admin delete, and authors request deletion; deleted articles are restorable for 30 days |
 | Civilizations | Optional byline field from the AGT civilization directory; the Admin selects which entries are offered and syncs the list (§5.3) |
 | Discord | **Announce on Discord** checkbox at approval (level 0 only), and a separate webhook for editor notifications; unpublishing has no effect on Discord; no email (§7) |
 | Share links | X, Reddit, Facebook, Bluesky and Copy link: plain links, no scripts |
@@ -59,10 +59,10 @@ member may **read** depends only on their security level; what they may **do** d
 | --- | --- | --- |
 | Visitor | — | Read level-0 articles, search them, use the Atom feed, share links and the embed |
 | **Reader** | `READ` | Read articles up to their own security level |
-| **Reporter** | `WRITE` | Everything a Reader can; write articles, keep drafts, submit them, suggest a level; edit their own articles until approved; withdraw a submitted article; delete their own drafts; propose an edit to their own published article (back to review); request deletion of their own articles |
+| **Reporter** | `WRITE` | Everything a Reader can; write articles, keep drafts, submit them, suggest a level; edit their own articles until approved; withdraw a submitted or changes-requested article to a draft; revise a rejected one into a draft; delete their own drafts and changes-requested or rejected articles; propose an edit to their own published article (back to review); request deletion of their own articles |
 | **Editor** | `SUBADMIN1`, `SUBADMIN2` | Everything a Reporter can; the review queue; approve (own articles included), request changes, reject; set the final level, release date, category and civilization; tick **Announce on Discord**; edit any published article directly; accept or reject Reporters' edits; unpublish and publish again |
 | **Chief Editor** | `ADMIN` | Everything an Editor can; manage categories; add civilizations by hand; pin a featured article; delete and restore articles and handle deletion requests; edit any article in any status except other members' drafts |
-| **Admin** (AUTH-1) | never from IAM (IAM-7) | The installation's operator: settings, members, logs, backups, images, the civilization list, Discord and embed status. Not a member and never writes or edits articles. The **Articles** tab reads every article at every level except drafts, and approves, requests changes, rejects, unpublishes, publishes again, deletes, restores and decides deletion requests, as the HTF Operations Log's Admin does, so the installation can be run without a member account |
+| **Admin** (AUTH-1) | never from IAM (IAM-7) | The installation's operator: settings, members, logs, backups, images, the civilization list, Discord and embed status. Not a member and never writes or edits an article's content (title, summary, body, cover image, location). The **Articles** tab reads every article at every level except drafts, and approves, requests changes, rejects, publishes a scheduled article now, unschedules, unpublishes, publishes again, pins and unpins, deletes, restores and decides deletion requests, as the HTF Operations Log's Admin does, so the installation can be run without a member account. Approving, the Admin sets the final level (any of 0–5: the Admin has no level of its own to cap it), release date, category, civilization and **Announce on Discord**, as an Editor does |
 
 - Roles are `Reader < Reporter < Editor < Chief Editor` in `src/lib/api.ts` with `roleAtLeast()` (MEM-1);
   `iam.defaultRole` is `Reader`. The default `iam.roleMap` is empty; `config.example.yaml` shows the mapping above.
@@ -82,7 +82,10 @@ member may **read** depends only on their security level; what they may **do** d
   `not_allowed`), so nobody locks themselves out of an article.
 - **Names:** an AGT member's name is their Traveller Name from AGT IAM (IAM-7). A local member's `display_name` is
   set by the Admin in the Members tab (MEM-7 allows the field): 1–42 characters, no control characters, unique
-  ignoring case among members. It is the byline and the author page's title.
+  ignoring case (NFC + lowercase) among every stored member name, AGT members' Traveller Names included. AGT IAM can
+  rename a Traveller at any sign-in, so a later rename may still collide with a local name; that is accepted, since
+  bylines link to author pages by member ID, and the Admin can rename the local member. It is the byline and the
+  author page's title.
 - Deleting a member keeps their articles; `author_name` keeps their name as text (MEM-7, README says so). Their
   bylines then show the name without a link, since their author page goes with them.
 - No anonymous writes, so no ALTCHA (§11 of the spec).
@@ -119,8 +122,8 @@ stateDiagram-v2
   Discord** (level 0 only). A release date today or earlier publishes at once; a later one makes the article
   `scheduled`, and a job publishes it at the start of that day (UTC). The scheduler is a data write (BAK-8).
 - **Changes requested / rejected:** with a note the author sees. The author may withdraw a changes-requested article
-  to a draft, revise a rejected one into a draft, or delete either (as a draft). Once an article has been published,
-  only Chief Editors delete it (below).
+  to a draft, revise a rejected one into a draft, or delete either (as a draft). Once an article has been approved,
+  only Chief Editors and the Admin delete it (below).
 - **Release dates before approval:** a draft may hold any date. Submitting with a date before today (UTC) is refused
   for Reporters (`400 validation_failed`, field code `not_allowed`); only an approving Editor sets a past date.
 - **Scheduled:** Editors edit a scheduled article in place, publish it now, or unschedule it back to the queue; its
@@ -129,12 +132,14 @@ stateDiagram-v2
   Reporter's edit to their own published article becomes an `article_revisions` row (at most one open per
   article, with its own `version`); the published text stays live until an Editor accepts it (as HTF's revisions).
 - **Unpublished:** hidden again; publishing again keeps `published_at` and never announces again. Unpublishing,
-  unscheduling or deleting the pinned article unpins it in the same write.
-- **Deleting:** only Chief Editors delete. An author requests deletion of their own article with an optional reason;
-  the request waits in the Chief Editors' queue (count in the header), and the author sees the outcome. A deleted
-  article (`deleted_at`) disappears for everyone at once; Chief Editors restore it from a **Deleted** list for 30
-  days, after which a daily job removes it for good, with its revisions and history. Its uploads then become unused
-  and expire under UPL-3. Deleted articles count as uses until then (UPL-2).
+  unscheduling or deleting the pinned article, or raising its level above 0, unpins it in the same write and adds an
+  `unpinned` history entry.
+- **Deleting approved articles:** only Chief Editors and the Admin delete them (authors delete their own unapproved
+  ones, above). An author requests deletion of their own article with an optional reason; the request waits in the Chief
+  Editors' and the Admin's queue (count in the header), and the author sees the outcome. A deleted article
+  (`deleted_at`) disappears for everyone at once; Chief Editors and the Admin restore it from a **Deleted** list for 30
+  days, after which a daily job removes it for good, with its revisions and history. Its uploads then become unused and
+  expire under UPL-3. Deleted articles count as uses until then (UPL-2).
 - Every change carries the article's `version` (`409 conflict` when stale) and adds an `article_events` row.
 
 ## 5. Articles
@@ -154,7 +159,7 @@ stateDiagram-v2
 | Byline | The creator's name (an AGT member's Traveller Name, a local member's display name) plus the civilization; set by the server, never changed by edits |
 | Security level | 0–5 (§3); `suggested_level` from the writer, `security_level` set at approval |
 | Cover image | Optional: an upload or an `https:` image URL, with required alt text (A11Y-3) |
-| Pinned | Chief Editors pin at most one published level-0 article to the top of the front page |
+| Pinned | Chief Editors and the Admin pin at most one published level-0 article to the top of the front page; raising its level unpins it (§4) |
 
 Validation lives once in `src/lib/validation.ts` (REPO-3, FE-6). Article content stays as written; only the UI is
 translated (§17).
@@ -178,8 +183,8 @@ load them from their hosts (SEC-14).
   entries the article form offers.
   - The Admin's **Civilizations** tab lists every entry with a search box and checkboxes: select several at once,
     select or clear everything the search shows. Only selected entries are offered.
-  - A new installation starts with the 44 current AGT affiliates selected: [`civilizations-seed.csv`](civilizations-seed.csv),
-    as supplied by the maintainer (a migration seeds them).
+  - A new installation starts with the 44 current AGT affiliates selected:
+    [`civilizations-seed.csv`](civilizations-seed.csv), as supplied by the maintainer (a migration seeds them).
   - **Sync now**, or automatically every `civilizations.syncIntervalHours` hours (`0`, the default, means manual
     only), fetches `civilizations.syncUrl` (default `https://civ.nms-agt.com/civilizations.csv`). The sync reads the
     `Civilization Name` column by its header and ignores other columns.
@@ -205,8 +210,9 @@ load them from their hosts (SEC-14).
 
 **Share links** on every level-0 article open X, Reddit, Facebook or Bluesky with the title and URL filled in, plus
 **Copy link**. The URL is built on `site.publicUrl`, which `GET /api/settings/public` returns (CFG-10), or on
-`location.origin` when it is not set. They are plain `<a target="_blank" rel="noopener noreferrer">` links built in the browser: the server
-contacts nothing and no third-party script loads (SEC-13, SEC-14). Restricted articles offer **Copy link** only.
+`location.origin` when it is not set. They are plain `<a target="_blank" rel="noopener noreferrer">` links built in
+the browser: the server contacts nothing and no third-party script loads (SEC-13, SEC-14). Restricted articles offer
+**Copy link** only.
 
 ## 7. Discord
 
@@ -318,10 +324,10 @@ through its `translation` prop, and its popovers pass the TEST-6 keyboard, focus
 
 Standard AGT layout (§4, §5) from the reference implementation `agt_event_calendar` v3.1.0, with members, AGT
 sign-in, uploads, revisions and Discord ported from `agt_htf_operations_log` (whose members and sign-in came
-from `agt_trivia`), and the editor from
-`agt_knowledge_base`. Entries: `index.html` (public and member UI), `admin.html` (dashboard), `embed.html`
-(embed). Admin tabs (UI-8): Articles (every article but drafts, with the moderation actions of §3), Images, Civilizations, Members, Settings, Discord, Server
-log, Audit log, Backup & restore, Account.
+from `agt_trivia`), and the editor from `agt_knowledge_base`. Entries: `index.html` (public and member UI),
+`admin.html` (dashboard), `embed.html` (embed). Admin tabs (UI-8): Articles (every article but drafts, with the
+moderation actions of §3), Images, Civilizations, Members, Settings, Discord, Server log, Audit log, Backup &
+restore, Account.
 
 ## 13. Delivery plan
 
