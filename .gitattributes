@@ -1,0 +1,2 @@
+# Files checked by SHA-256 are kept byte for byte (SPEC-2).
+docs/agt-webapp-spec.md -text

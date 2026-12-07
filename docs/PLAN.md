@@ -1,0 +1,317 @@
+# AGT Dispatch — development plan
+
+Status: reviewed, ready to build. This plan is for the maintainer, the reviewers from the AGT Discord thread, and the
+agents that build the app. It follows the
+[AGT Web Application Specification](https://github.com/agtdarkshadow04/agt_webapp_specification) **v8.0.0**
+(pinned at [`agt-webapp-spec.md`](agt-webapp-spec.md)); rule IDs below refer to that version. Step 1 (§11) adds three
+optional sections to the spec in 8.1.0, and the app moves to that version before it uses them (SPEC-3).
+
+## 1. What we are building
+
+AGT Dispatch is the Alliance of Galactic Travellers' community news feed: members write articles, Editors approve
+them, and readers see the news newest first, each article only at or below the reader's AGT security level.
+
+Decisions taken with the maintainer and the reviewers:
+
+| Topic | Decision |
+| --- | --- |
+| Name | **AGT Dispatch** (brainstormed against *AGT Press Box* and *AGT News*) |
+| Separate app | Yes: its own small SQLite app, not a section of the AGT Knowledge Base |
+| Roles | Reader, Reporter, Editor, Chief Editor, mapped from AGT IAM tiers (§3) |
+| Security levels | 0–5 (MEM-2); the writer suggests, the Editor decides; nobody sets a level above their own; restricted articles are invisible to lower levels |
+| Approval | Editors approve articles, their own included; the history records who did |
+| Release date | Required; shown as Earth date and AGT date; a future date schedules the article; Editors may backdate |
+| Editing published articles | Editors and Chief Editors edit directly ("Updated"); a Reporter's edit goes back to review while the published text stays live |
+| Editor | The AGT Knowledge Base's plain/visual Markdown editor (`@mdxeditor/editor`), with its recorded deviation (§10) |
+| Deleting | Only Chief Editors delete; authors request deletion; deleted articles are restorable for 30 days |
+| Civilizations | Optional byline field from the AGT civilization directory; the Admin selects which entries are offered and syncs the list (§5.3) |
+| Discord | **Announce on Discord** checkbox at approval (level 0 only), and a separate webhook for editor notifications; unpublishing has no effect on Discord; no email (§7) |
+| Share links | X, Reddit, Facebook, Bluesky and Copy link: plain links, no scripts |
+| Embed | A headline list other sites can embed, by default on `*.nms-agt.com` (§8) |
+| Extras in 1.0 | Atom feed, author pages, article history, statistics |
+| Look | Standard AGT theme: no theme deviation |
+
+## 2. Identity (NAME-1, NAME-2, §2.1)
+
+| Item | Value |
+| --- | --- |
+| Slug | `dispatch` (NAME-1: no `agt` prefix) |
+| Display name (`site.title` default) | `AGT Dispatch` |
+| Repository | `agtdarkshadow04/agt_dispatch` |
+| npm package | `agt-dispatch` |
+| Environment variables | `AGT_DISPATCH_*`: `_SETUP_PASSWORD`, `_CONFIG_FILE`, `_IAM_API_KEY`, `_DISCORD_ANNOUNCE_WEBHOOK_URL`, `_DISCORD_STAFF_WEBHOOK_URL` |
+| Cookies | `agt_dispatch_session` (Admin), `agt_dispatch_member_session` (members, MEM-4) |
+| `localStorage` | `agt_dispatch_settings` |
+| Compose service / volume / image | `dispatch` / `dispatch-data` / `agt-dispatch:latest` |
+| Local install | user `agt-dispatch`, `/opt/agt-dispatch`, `/etc/agt-dispatch/`, `/var/lib/agt-dispatch/`, `agt-dispatch.service` |
+| Default port | **8084** (next free in the §2.1 registry) |
+| Database | **SQLite** (DATA-2): articles are written a few times a day at most, by one process; nothing needs PostgreSQL. Full-text search with SQLite FTS5 |
+
+Before any code (NAME-1): register the slug in the spec's app registry (step 1, §11).
+
+## 3. Roles and security levels
+
+Members follow §9.4 (MEM-1..MEM-11, Remember me included) and AGT sign-in follows §9.5 (IAM-1..IAM-12). Both local
+and AGT accounts are supported; AGT sign-in is off by default (`iam.enabled`). There is no self-registration. What a
+member may **read** depends only on their security level; what they may **do** depends only on their role.
+
+| Who | AGT IAM tier (`config.example.yaml` `iam.roleMap`) | Can |
+| --- | --- | --- |
+| Visitor | — | Read level-0 articles, search them, use the Atom feed, share links and the embed |
+| **Reader** | `READ` | Read articles up to their own security level |
+| **Reporter** | `WRITE` | Everything a Reader can; write articles, keep drafts, submit them, suggest a level; edit their own articles until approved; withdraw a submitted article; delete their own drafts; propose an edit to their own published article (back to review); request deletion of their own articles |
+| **Editor** | `SUBADMIN1`, `SUBADMIN2` | Everything a Reporter can; the review queue; approve (own articles included), request changes, reject; set the final level, release date, category and civilization; tick **Announce on Discord**; edit any published article directly; accept or reject Reporters' edits; unpublish and publish again |
+| **Chief Editor** | `ADMIN` | Everything an Editor can; manage categories; add civilizations by hand; pin a featured article; delete and restore articles and handle deletion requests; edit any article in any status except other members' drafts |
+| **Admin** (AUTH-1) | never from IAM (IAM-7) | The installation's operator: settings, members, logs, backups, images, the civilization list, Discord and embed status. Not a member and never writes articles |
+
+- Roles are `Reader < Reporter < Editor < Chief Editor` in `src/lib/api.ts` with `roleAtLeast()` (MEM-1);
+  `iam.defaultRole` is `Reader`. The default `iam.roleMap` is empty; `config.example.yaml` shows the mapping above.
+- **Security levels** follow MEM-2 (0 Public, 1 Private, 2 Restricted, 3 Top Secret, 4 SLT Restricted, 5 SCC
+  Restricted). A member at level *N* reads articles at level *N* or below; visitors read level 0. An AGT member's
+  level comes from AGT IAM at every sign-in; the Admin sets a local member's level.
+- An article above a reader's level is **invisible**: it never appears in lists, search, statistics, the feed, the
+  embed or Discord, and its page and API answer `404 not_found`.
+- Nobody sets an article's level, or its suggested level, above their own (`400 validation_failed`, field code
+  `not_allowed`), so nobody locks themselves out of an article.
+- Deleting a member keeps their articles; `author_name` keeps their name as text (MEM-7, README says so).
+- No anonymous writes, so no ALTCHA (§11 of the spec).
+
+## 4. Article workflow
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> submitted: submit
+    submitted --> draft: author withdraws
+    submitted --> changes_requested: Editor asks for changes
+    changes_requested --> submitted: author edits and submits
+    submitted --> rejected: Editor rejects
+    submitted --> scheduled: Editor approves (future release date)
+    submitted --> published: Editor approves (release date today or earlier)
+    scheduled --> published: release date arrives
+    published --> unpublished: Editor unpublishes
+    unpublished --> published: Editor publishes again
+```
+
+- **Draft:** only the author sees it (other members get `404`); autosaved on the server. The author can delete it.
+- **Submitted:** waits in the review queue, oldest first; the queue count shows in the header for Editors. An Editor
+  may also approve their own draft directly.
+- **Approve:** the Editor sets the final level, release date, category and civilization and may tick **Announce on
+  Discord** (level 0 only). A release date today or earlier publishes at once; a later one makes the article
+  `scheduled`, and a job publishes it at the start of that day (UTC). The scheduler is a data write (BAK-8).
+- **Changes requested / rejected:** with a note the author sees; a rejected article stays readable to its author.
+- **Published:** Editors and Chief Editors edit in place; the article shows "Updated" with `last_edited_at`. A
+  Reporter's edit to their own published article becomes an `article_revisions` row (at most one open per
+  article, with its own `version`); the published text stays live until an Editor accepts it (as HTF's revisions).
+- **Unpublished:** hidden again; publishing again keeps `published_at` and never announces again.
+- **Deleting:** only Chief Editors delete. An author requests deletion of their own article with an optional reason;
+  the request waits in the Chief Editors' queue (count in the header), and the author sees the outcome. A deleted
+  article (`deleted_at`) disappears for everyone at once; Chief Editors restore it from a **Deleted** list for 30
+  days, after which a daily job removes it for good, with its revisions and history. Its uploads then become unused
+  and expire under UPL-3. Deleted articles count as uses until then (UPL-2).
+- Every change carries the article's `version` (`409 conflict` when stale) and adds an `article_events` row.
+
+## 5. Articles
+
+### 5.1 Fields
+
+| Field | Rules |
+| --- | --- |
+| Title | Required, 1–150 characters |
+| Summary | Optional, up to 300 characters; used in the table, the embed, the feed and Discord. Without one, the start of the body (Markdown stripped, cut at a word near 300 characters) is used |
+| Body | Required Markdown, written in the plain/visual editor; rendered only by `Markdown.tsx` (SEC-12): raw HTML as text, `http:`/`https:` URLs only |
+| Release date | Required, `YYYY-MM-DD`; shown as the Earth date and the AGT date. A future date schedules the article; only Editors and above may set a past date on approval |
+| AGT date | Computed, never stored as input: Earth year + 1716, then `.DD.MM` (12 July 2026 → `3742.12.07`), as the HTF Operations Log computes its stardate. Shared in `src/lib/` |
+| Location | Optional free text, up to 200 characters |
+| Category | Required, one of the active categories |
+| Civilization | Optional, one of the selected civilizations (§5.3); any writer may pick any entry, and the approving Editor can correct it. Shown in the byline |
+| Byline | The creator's name (an AGT member's Traveller Name, a local member's display name) plus the civilization; set by the server, never changed by edits |
+| Security level | 0–5 (§3); `suggested_level` from the writer, `security_level` set at approval |
+| Cover image | Optional: an upload or an `https:` image URL, with required alt text (A11Y-3) |
+| Pinned | Chief Editors pin at most one published level-0 article to the top of the front page |
+
+Validation lives once in `src/lib/validation.ts` (REPO-3, FE-6). Article content stays as written; only the UI is
+translated (§17).
+
+### 5.2 Images
+
+Uploads follow SEC-9 and §7.4 (UPL-1..UPL-8): PNG, JPEG, WebP and GIF by magic bytes, never SVG, at most 10 MB; an
+upload is readable by whoever may read an article that uses it, by its uploader, and by the Admin through admin
+routes; unused uploads expire after 24 hours; the Admin's **Images** tab and the members' **My images** page
+(`uploads.membersManage`). Uses come from the body's image URLs (found by the server on save), the cover image,
+open revisions and deleted articles still in their 30 days. External images in Markdown render with
+`loading="lazy"`, `referrerPolicy="no-referrer"` and a fallback (SEC-12), and the README says that visitors' browsers
+load them from their hosts (SEC-14).
+
+### 5.3 Categories and civilizations
+
+- **Categories:** a new installation starts with **Announcements, Events, Community News, Game News** (a migration
+  seeds them). Chief Editors rename, reorder, add and retire them; a retired category stays on its articles but is
+  not offered for new ones.
+- **Civilizations:** the list comes from the AGT civilization directory, which is large, so the Admin chooses which
+  entries the article form offers.
+  - The Admin's **Civilizations** tab lists every entry with a search box and checkboxes: select several at once,
+    select or clear everything the search shows. Only selected entries are offered.
+  - A new installation starts with the 44 current AGT affiliates selected: [`civilizations-seed.csv`](civilizations-seed.csv),
+    as supplied by the maintainer (a migration seeds them).
+  - **Sync now**, or automatically every `civilizations.syncIntervalHours` hours (`0`, the default, means manual
+    only), fetches `civilizations.syncUrl` (default `https://civ.nms-agt.com/civilizations.csv`). The sync reads the
+    `Civilization Name` column by its header and ignores other columns.
+  - New entries arrive unselected and marked **New**. An entry that left the directory becomes inactive: no longer
+    offered, but kept on existing articles. A sync deletes nothing and never touches entries Chief Editors added by
+    hand.
+  - Each sync writes one server log entry (source `civilizations`) with the counts added and deactivated. A failed
+    sync changes nothing and logs the reason (status or error class, never the response body).
+  - The fetch is an outbound request: it follows the spec section that step 1 adds (§11).
+  - The directory's real output is checked against the fixture before the sync is built (step 9).
+
+## 6. Reading
+
+| Page | Deep link (FE-4) | What it shows |
+| --- | --- | --- |
+| **Front page** | `/` | The pinned article, then a table of articles released in the last `news.frontPageDays` days (default 60), newest first: Earth date, AGT date, title with summary, category, location, byline, and the level for signed-in members. **Older articles** pages through the rest, `news.pageSize` (25) at a time, with opaque cursors (API-8) |
+| **Article** | `?article=<id>` | Cover image, title, byline, both dates, location, category, body, "Updated" if edited, share links; its author and Editors also see its status and history |
+| **Search** | `?page=search&q=…&from=…&to=…` | Words (title, summary, body, location; FTS5, each word quoted as a prefix), a date range, optionally a category or civilization; newest first, paged |
+| **Author** | `?author=<member id>` | Every article that member wrote that the reader may see |
+| **Statistics** | `?page=stats` | Articles per month, category, civilization and author, counted only from articles the reader may see |
+| **Atom feed** | `/api/articles.atom` | The latest level-0 articles (RFC 4287), absolute links on `site.publicUrl`; `404` without it (as HTF's feed) |
+| Writing pages | `?page=write`, `?page=my-articles`, `?page=review`, `?page=deletions`, `?page=deleted` | The form with preview, the author's list, the Editors' queue, the Chief Editors' deletion requests and deleted articles |
+
+**Share links** on every level-0 article open X, Reddit, Facebook or Bluesky with the title and URL filled in, plus
+**Copy link**. They are plain `<a target="_blank" rel="noopener noreferrer">` links built in the browser: the server
+contacts nothing and no third-party script loads (SEC-13, SEC-14). Restricted articles offer **Copy link** only.
+
+## 7. Discord
+
+Two webhooks, both optional and off by default, sent by one `DiscordClient` ported from the HTF Operations Log
+(`server/discord.ts` there: outbox, backoff, `retry_after`, 5 attempts, no redirects, a timeout, a 64 KiB answer
+limit, `allowed_mentions: { parse: [] }`).
+
+| | Announcements | Editor notifications |
+| --- | --- | --- |
+| Webhook secret (`.env`) | `AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL` | `AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL` |
+| Switch (dashboard) | `discord.announce.enabled` | `discord.staff.enabled` |
+| Sent when | An Editor ticked **Announce on Discord** at approval, and the article goes live (on its release date if scheduled) | A Reporter submits an article or a published-article edit; a deletion request arrives |
+| Which articles | Level 0 only; the checkbox is not offered above level 0 and the server refuses it | Every level, but only title, category, author, level and a link to the queue: never the summary or body |
+| Message | One embed: title, summary, cover image (absolute URL), AGT and Earth date, link | "New article waiting for review" with the link |
+
+- Webhook URLs are secrets (CFG-2, SEC-8): never in `config.yaml`, the database, backups, logs or responses. Only
+  `https://discord.com` or `discordapp.com` `/api/webhooks/<id>/<token>` (and `http://` to loopback for tests);
+  anything else refuses startup with one line (SRV-8).
+- The outbox row is written in the publishing transaction; sending happens outside the data write (BAK-8). A
+  failure never blocks publishing; failed messages show on the Admin's Discord status with a **Send test message**
+  per webhook.
+- An article is announced at most once. Unpublishing has no effect on Discord, and publishing again never
+  re-announces.
+- **No email:** it needs an outside mail service, which Principle 1 and SEC-14 rule out; editor notifications cover
+  the need.
+
+## 8. Embed
+
+Other websites show a live headline list in an `<iframe>`, only on origins the operator allows.
+
+```html
+<iframe src="https://dispatch.example.org/embed?count=5&images=1"
+        title="AGT Dispatch headlines" width="100%" height="480"></iframe>
+```
+
+- A third Vite entry, `embed.html` → `src/embed/`, served at `/embed`: no header, footer, sign-in or settings.
+- Shows the latest level-0 articles: Earth and AGT date, title, summary, optional cover thumbnail; each headline
+  opens the article in a new tab (`target="_blank"`, `rel="noopener noreferrer"`).
+- Query options: `count` (1–20, default 5), `category`, `images` (`0`/`1`), `theme` (`dark` default, `transparent`).
+- `embed.allowedOrigins` (config file only), default `["https://*.nms-agt.com"]`. `*` allows any origin; `[]` none.
+  Only `/embed` and the assets it loads get `frame-ancestors <origins>` and no `X-Frame-Options`; every other
+  response keeps SEC-1 and SEC-2 unchanged.
+- The embed's API call is a public read that never reads cookies, and the page has no forms or actions, so framing
+  cannot be used against a signed-in member.
+- Works from 280 px wide; axe WCAG 2.2 AA and the layout checks run on it (TEST-6).
+
+## 9. Data model (SQLite, STRICT tables, DATA-6..DATA-9)
+
+Besides `settings`, `admin`, `sessions`, `app_secrets` and the log store (LOG-1). UUIDv4 IDs from
+`crypto.randomUUID()`, ISO 8601 UTC times, `created_at`/`updated_at` on every content table.
+
+| Table | Columns (besides `id`, `created_at`, `updated_at`) |
+| --- | --- |
+| `articles` | `status` (`draft`, `submitted`, `changes_requested`, `rejected`, `scheduled`, `published`, `unpublished`), `author_id` (nullable after member deletion), `author_name`, `title`, `summary`, `body`, `release_date`, `location`, `category_id`, `civilization_id`, `suggested_level`, `security_level`, `cover_upload_id` / `cover_url`, `cover_alt`, `pinned`, `announce`, `submitted_at`, `published_at`, `last_edited_at`, `deleted_at`, `version` |
+| `article_revisions` | `article_id`, `author_id`, the edited fields as JSON, `status` (`submitted`, `changes_requested`, `accepted`, `rejected`, `withdrawn`), `base_version`, `version`; partial unique index: one open per article |
+| `article_events` | `article_id`, `actor_type`, `actor_id`, `actor_name`, `action`, `note`, `details` (e.g. old and new level) |
+| `deletion_requests` | `article_id`, `requested_by`, `reason`, `status` (`open`, `accepted`, `declined`), `decided_by`, `decided_at`; one open per article |
+| `articles_fts` | FTS5 over title, summary, body, location; kept in step by the repository on every write |
+| `categories` | `name` (unique), `position`, `active` |
+| `civilizations` | `name` (unique, compared ignoring case), `source` (`seed`, `sync`, `manual`), `selected`, `active`, `is_new`, `last_seen_at` |
+| `uploads`, `upload_uses` | UPL-1, UPL-2 |
+| `discord_outbox` | `kind` (`announce`, `staff`), `article_id`, payload, `attempts`, `next_attempt_at`, `status`, `last_error` |
+| `members`, `member_sessions` | §9.4/§9.5 with `security_level`, `display_name` (local members) and the IAM-7 columns |
+
+## 10. Configuration and settings
+
+Standard keys (CFG-5) plus these. Dashboard settings are `EDITABLE_SETTINGS` entries resolved config file → Settings
+tab → default (CFG-7); keys that decide where the server connects or who may frame it are config-file only.
+
+| Key | Default | Where | Purpose |
+| --- | --- | --- | --- |
+| `news.frontPageDays` | `60` | Dashboard | Days the front-page table covers (1–365) |
+| `news.pageSize` | `25` | Dashboard | Articles per page of older articles and search results (10–100) |
+| `site.publicUrl` | none | Config file | Absolute URL for links in Discord, the Atom feed and share links |
+| `discord.announce.enabled` | `false` | Dashboard | Public announcements |
+| `discord.staff.enabled` | `false` | Dashboard | Editor notifications |
+| `discord.timeoutSeconds` | `10` | Config file | Discord request timeout |
+| `civilizations.syncUrl` | `https://civ.nms-agt.com/civilizations.csv` | Config file | Directory CSV; empty turns syncing off |
+| `civilizations.syncIntervalHours` | `0` | Dashboard | Hours between automatic syncs (0 = manual only, else 1–168) |
+| `embed.allowedOrigins` | `["https://*.nms-agt.com"]` | Config file | Origins allowed to frame `/embed` |
+| `iam.*`, `session.rememberMe*`, `uploads.membersManage` | spec defaults | as the spec says | §9.5, MEM-11, UPL-5 |
+
+A default installation makes no outbound request: Discord is off, automatic sync is off, and the directory is
+fetched only when the Admin clicks **Sync now**.
+
+## 11. Spec changes and deviations
+
+Three features break today's spec rules. They go into the spec as optional sections first, in one PR to
+`agtdarkshadow04/agt_webapp_specification` (SPEC-4, minor: **8.1.0**), together with the registry row:
+
+| Change | Rule today | Proposed optional section |
+| --- | --- | --- |
+| **Discord announcements** | SEC-14, Principle 1 | Modelled on HTF's permanent deviation (#36 there): webhook URLs as secrets, Discord hosts only, no redirects, timeout, answer limit, bounded retries, outbox outside the data write, no mentions, public fields only. HTF can then drop its deviation row |
+| **Fetching a public list** | SEC-14, Principle 1 | `https://` URL in `config.yaml` only, no redirects, timeout and size limit, no credentials or cookies sent, manual or on a schedule the Admin turns on, parsed as data and validated, a failed fetch changes nothing |
+| **Embeds** | SEC-1, SEC-2 (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) | One embed page per app, framable only by configured origins, read-only, public content only, no cookies, its own Vite entry |
+| **App registry** | NAME-1 | `dispatch`, AGT Dispatch, `agtdarkshadow04/agt_dispatch`, port 8084, SQLite |
+
+**Deviation to record in `AGENTS.md`**, copied from the AGT Knowledge Base: STACK-3, UI-9, A11Y-2 for
+`@mdxeditor/editor` (its own toolbar, select and link dialog; the CSP-blocked scroll-lock style; focus return after
+Escape). Limits: only inside the article editor, styled with AGT tokens through its own CSS variables, translated
+through its `translation` prop, and its popovers pass the TEST-6 keyboard, focus and axe checks.
+
+## 12. Architecture
+
+Standard AGT layout (§4, §5) from the reference implementation `agt_event_calendar` v3.1.0, with members, AGT
+sign-in, uploads and Discord ported from `agt_htf_operations_log` and `agt_trivia`, and the editor from
+`agt_knowledge_base`. Entries: `index.html` (public and member UI), `admin.html` (dashboard), `embed.html`
+(embed). Admin tabs (UI-8): Articles (moderation overview), Images, Civilizations, Members, Settings, Discord, Server
+log, Audit log, Backup & restore, Account.
+
+## 13. Delivery plan
+
+Tracked in a GitHub tracking issue with one sub-issue per step; each step is one or more PRs (WF-3). The app starts
+at `0.1.0` (VER-7) and releases everything here as `1.0.0`. Every PR runs `npm run check`, and every UI change
+`npm run test:e2e` (TEST-6).
+
+| Step | Contents | Depends on |
+| --- | --- | --- |
+| 1. Spec PR | Registry row (port 8084) and the Discord, list-fetch and embed sections (spec 8.1.0) | — |
+| 2. Repository and plan | This plan, `AGENTS.md`, the pinned spec, the tracking issue | — |
+| 3. Skeleton | The full AGT skeleton: config, first-run setup, Admin sessions, headers, rate limits, OpenAPI, logging and audit, backup and restore, translations in all 10 locales, Docker, systemd, Caddy example, CI, README, CHANGELOG | 1 (registry) |
+| 4. Members and AGT sign-in | §9.4, §9.5, MEM-11; the four roles and security levels | 3 |
+| 5. Articles and reading | Schema, categories, civilizations (seeded), the front page, older pages, the article page, AGT dates, visibility | 3, 4 |
+| 6. Writing and review | The editor and its deviation, drafts, queue, approval, scheduling, revisions, history, unpublish, deletion requests, deleted list and purge, Chief Editor tools | 5 |
+| 7. Images | Uploads, cover images, §7.4 (Images tab, My images, expiry) | 6 |
+| 8. Discovery | Search, author pages, statistics, Atom feed, share links | 5 |
+| 9. Discord and civilizations | Both webhooks; the Civilizations tab with selection and sync | 1, 6; the app on spec 8.1.0 |
+| 10. Embed | `embed.html`, origins, headers | 1, 5; the app on spec 8.1.0 |
+| 11. Release 1.0.0 | Release PR with TEST-6..TEST-9 and deployment | all |
+
+Steps 7–10 can run in parallel once their dependencies are done.
+
+## 14. Open questions
+
+None blocking. Raise new questions in the sub-issue they belong to.
