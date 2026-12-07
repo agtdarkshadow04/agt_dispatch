@@ -19,7 +19,7 @@ Decisions taken with the maintainer and the reviewers:
 | Separate app | Yes: its own small SQLite app, not a section of the AGT Knowledge Base |
 | Roles | Reader, Reporter, Editor, Chief Editor, mapped from AGT IAM tiers (§3) |
 | Security levels | 0–5 (MEM-2); the writer suggests, the Editor decides; nobody sets a level above their own; restricted articles are invisible to lower levels |
-| Approval | Editors approve articles, their own included; the history records who did |
+| Approval | Editors and the Admin approve articles, Editors their own included; the history records who did |
 | Release date | Required; shown as Earth date and AGT date; a future date schedules the article; Editors may backdate |
 | Editing published articles | Editors and Chief Editors edit directly ("Updated"); a Reporter's edit goes back to review while the published text stays live |
 | Editor | The AGT Knowledge Base's plain/visual Markdown editor (`@mdxeditor/editor`), with its recorded deviation (§11) |
@@ -124,8 +124,12 @@ stateDiagram-v2
 - **Changes requested / rejected:** with a note the author sees. The author may withdraw a changes-requested article
   to a draft, revise a rejected one into a draft, or delete either (as a draft). Once an article has been approved,
   only Chief Editors and the Admin delete it (below).
+- **An author's deletion of an unapproved article is permanent:** after a confirmation dialog, the article, its
+  history and its revisions go at once, without the Deleted list (it was never public, and only its author saw a
+  draft). Its uploads become unused at once and expire under UPL-3; nothing restorable holds them (UPL-2).
 - **Release dates before approval:** a draft may hold any date. Submitting with a date before today (UTC) is refused
-  for Reporters (`400 validation_failed`, field code `not_allowed`); only an approving Editor sets a past date.
+  for Reporters (`400 validation_failed`, field code `not_allowed`); only an approving Editor or the Admin sets a past
+  date.
 - **Scheduled:** Editors edit a scheduled article in place, publish it now, or unschedule it back to the queue; its
   author can no longer edit it, as after any approval.
 - **Published:** Editors and Chief Editors edit in place; the article shows "Updated" with `last_edited_at`. A
