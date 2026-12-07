@@ -15,10 +15,11 @@ This app follows the **[AGT Web Application Specification](docs/agt-webapp-spec.
 deployment. `docs/agt-webapp-spec.md` is a pinned copy of that tag: never edit it (SPEC-2; `.gitattributes` keeps it
 byte-identical; the skeleton adds a test of its SHA-256). Propose rule changes as a PR to the spec repository
 (SPEC-4); move to a newer spec version in a PR of its own (SPEC-3). Discord announcements, the civilization list
-fetch and the embed need spec 8.1.0 (plan §11): build them only after the app has moved to it. When the spec is silent, follow its reference implementation
-`agtdarkshadow04/agt_event_calendar` at the spec's Reference version; port members, AGT sign-in, uploads, revisions
-and the Discord client from `agtdarkshadow04/agt_htf_operations_log` (whose members and sign-in came from
-`agtdarkshadow04/agt_trivia`), and the article editor from `agtdarkshadow04/agt_knowledge_base`.
+fetch and the embed need spec 8.1.0 (plan §11): build them only after the app has moved to it. When the spec is
+silent, follow its reference implementation `agtdarkshadow04/agt_event_calendar` at the spec's Reference version;
+port members, AGT sign-in, uploads, revisions and the Discord client from `agtdarkshadow04/agt_htf_operations_log`
+(whose members and sign-in came from `agtdarkshadow04/agt_trivia`), and the article editor from
+`agtdarkshadow04/agt_knowledge_base`.
 
 ## Branches
 
