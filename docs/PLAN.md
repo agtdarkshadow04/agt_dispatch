@@ -72,8 +72,9 @@ member may **read** depends only on their security level; what they may **do** d
   level comes from AGT IAM at every sign-in; the Admin sets a local member's level.
 - An article above a reader's level is **invisible**: it never appears in lists, search, statistics, the feed, the
   embed or Discord announcements, and its page and API answer `404 not_found`. The one exception is the editor
-  notifications webhook (§7), which says that an article above level 0 is waiting, with its level and category but
-  without its title, summary, body or author.
+  notifications webhook (§7), which says that an item is waiting for review, with its kind, level and category but
+  never its title, summary, body or author, at every level: an unapproved item is content visitors may not read
+  (DSC-3).
 - **Moderation follows the level too.** The review queue, the deletion requests, the Deleted list and every
   moderation action (approve, request changes, reject, edit, unpublish, accept a revision, delete, restore, pin) cover
   only articles whose level, or for an unapproved article whose suggested level, is at or below the actor's own;
@@ -195,13 +196,16 @@ load them from their hosts (SEC-14).
     syncing off, FET-1). The sync reads the `Civilization Name` column by its header and ignores other columns.
     Entries are keyed by their name only (`name_key`), so a renamed entry arrives as a new one and FET-4 has no
     changed entries to hold.
-  - New entries arrive unselected and marked **New**. An entry that left the directory becomes inactive: no longer
-    offered, but kept on existing articles. A sync deletes nothing and never touches entries Chief Editors added by
-    hand.
+  - New entries arrive unselected and marked **New**. An entry that left the directory is only marked **No longer
+    listed** on the tab: it stays offered while it is selected, and the Admin decides whether to clear it (FET-4: a
+    sync never changes what users see). Articles keep their civilization either way. A sync deletes nothing and
+    never touches entries Chief Editors added by hand.
   - The request and parsing happen outside the write lock; the changes and the sync's status are data writes
-    (FET-4, FET-5). Each sync writes one server log entry (source `fetch`, FET-6) with the counts added and
-    deactivated. A failed sync changes no entry, records its reason code on the tab and logs it, never the response
-    body.
+    (FET-4, FET-5). Each sync writes one server log entry (source `fetch`, FET-6) with the counts added and marked.
+    A failed sync changes no entry, records its reason code in `list_fetches` (shown on the tab) and logs it, never
+    the response body.
+  - **Sync now** is `POST /api/admin/civilizations/sync`: `409 fetch_unavailable` while `sourceUrl` is empty,
+    `409 fetch_running` while another sync runs (FET-5). The scheduled job never runs during a restore (BAK-8).
   - The fetch is an outbound request under spec §10.10 (FET-1..FET-7).
   - The directory's real output is checked against the fixture before the sync is built (step 9).
 
@@ -234,18 +238,27 @@ limit, `allowed_mentions: { parse: [] }`).
 | Webhook secret (`.env`) | `AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL` | `AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL` |
 | Switch (dashboard) | `discord.announce.enabled` | `discord.staff.enabled` |
 | Sent when | An Editor ticked **Announce on Discord** at approval, and the article goes live (on its release date if scheduled) | A Reporter submits an article or a published-article edit; a deletion request arrives |
-| Which articles | Level 0 only; the checkbox is not offered above level 0 and the server refuses it | Every level. Level 0: title, category and author. Above level 0: only the level and category, never the title, summary, body or author (the exception named in §3). Always a link to the queue |
-| Message | One embed: title, summary, cover image (absolute URL), AGT and Earth date, link | "New article waiting for review" or "A level-3 article in Events is waiting for review", with the link |
+| Which articles | Level 0 only; the checkbox is not offered above level 0 and the server refuses it | Every level, with only the kind of item, its level and category and a link to the queue; never the title, summary, body or author, because an unapproved item is content visitors may not read (DSC-3, the exception named in §3) |
+| Message | One embed: title, summary, cover image (absolute URL), AGT and Earth date, link | "A level-0 article in Events is waiting for review" or "A deletion request for a level-3 article in Events is waiting", with the link |
 
 - Webhook URLs are secrets (CFG-2, SEC-8): never in `config.yaml`, the database, backups, logs or responses. Only
   `https://discord.com` or `discordapp.com` `/api/webhooks/<id>/<token>` (and `http://` to loopback for tests);
   anything else refuses startup with one line (SRV-8).
-- The outbox row is written in the publishing transaction; sending happens outside the data write (BAK-8). A
-  failure never blocks publishing; failed messages show on the Admin's Discord status with a **Send test message**
-  per webhook.
+- The outbox row is written in the transaction of the event that causes it; a job sends due messages outside the
+  data write (BAK-8), at most 5 sends in all, the first included, with backoff and Discord's `retry_after` (DSC-4).
+  A failure never blocks publishing.
+- **Check before sending (DSC-4):** the job checks again that the message may still be sent: an announcement's
+  article is still published, not deleted and at level 0; a staff message's article still exists. Otherwise the
+  row is deleted without sending.
+- **Restore (DSC-4):** a restore marks every `pending` outbox row `failed` with the reason `restored`, so restoring
+  an old backup never sends old messages.
+- **Admin (DSC-5, DSC-6):** `GET /api/admin/discord` returns each webhook's `enabled`, `available`, `missing` and
+  outbox counts; `POST /api/admin/discord/test` with `{ webhook }` sends a test message (`409 discord_unavailable`
+  when it is not available). The Discord tab shows both and the failed messages' reasons. Messages that fail for
+  good are logged with source `discord`.
 - **Level changes:** raising an article above level 0 clears its **Announce on Discord** flag in the same write
   and records it in the history, so a scheduled article that became restricted is never announced. The server also
-  checks the level again when the announcement is queued.
+  checks the level when the announcement is queued and again before sending it.
 - An article is announced at most once. Unpublishing has no effect on Discord, and publishing again never
   re-announces.
 - **No email:** it needs an outside mail service, which Principle 1 and SEC-14 rule out; editor notifications cover
@@ -260,11 +273,13 @@ Other websites show a live headline list in an `<iframe>`, only on origins the o
         title="AGT Dispatch headlines" width="100%" height="480"></iframe>
 ```
 
-- A third Vite entry, `embed.html` → `src/embed/`, served only at `/embed` (`/embed.html` and `/embed/` answer `404`,
-  EMB-1, SRV-9): no header, footer, sign-in or settings.
+- A third Vite entry, `embed.html` → `src/embed/main.tsx`, served only at `/embed` (`/embed.html` and `/embed/`
+  answer `404`, EMB-1, SRV-9): no header, footer, sign-in or settings.
 - Shows the latest level-0 articles: Earth and AGT date, title, summary, optional cover thumbnail; each headline
   opens the article in a new tab (`target="_blank"`, `rel="noopener noreferrer"`).
-- Query options: `count` (1–20, default 5), `category`, `images` (`0`/`1`), `theme` (`dark` default, `transparent`).
+- Query options: `count` (1–20, default 5), `category`, `images` (`0`/`1`), `theme` (`dark` default, `transparent`)
+  and `lang` (a locale, I18N-1; otherwise the browser's language). An invalid value falls back to its default. The
+  page uses no `localStorage` and has `<meta name="robots" content="noindex">` (EMB-1).
 - `embed.allowedOrigins` (config file only), default `["https://nms-agt.com", "https://*.nms-agt.com"]`, as the
   maintainer decided for AGT's own installation (`https://*.nms-agt.com` does not match the bare domain, so both
   are listed). `*` allows any origin; `[]` none. The README tells operators outside AGT to set their own list.
@@ -287,9 +302,10 @@ Besides `settings`, `admin`, `sessions`, `app_secrets` and the log store (LOG-1)
 | `deletion_requests` | `article_id`, `requested_by`, `reason`, `status` (`open`, `accepted`, `declined`), `decided_by`, `decided_at`; one open per article |
 | `articles_fts` | FTS5 over title, summary, body, location; kept in step by the repository on every write |
 | `categories` | `name` (unique), `position`, `active` |
-| `civilizations` | `name`, `name_key` (unique: the name NFC-normalized and lowercased in JavaScript, because SQLite's `NOCASE` folds ASCII only), `source` (`seed`, `sync`, `manual`), `selected`, `active`, `is_new`, `last_seen_at` |
+| `civilizations` | `name`, `name_key` (unique: the name NFC-normalized and lowercased in JavaScript, because SQLite's `NOCASE` folds ASCII only), `source` (`seed`, `sync`, `manual`), `selected` (the Admin's choice: offered in the form), `listed` (the sync's marker: still in the directory; never changes what is offered), `is_new`, `last_seen_at` |
+| `list_fetches` | One row per fetched list (`list`: `civilizations`): `last_attempt_at`, `last_success_at`, `added`, `marked`, `last_error` (a FET-6 reason code); written in a short data write of its own after every sync, failed or not (FET-4, FET-6) |
 | `uploads`, `upload_uses` | UPL-1, UPL-2 |
-| `discord_outbox` | `kind` (`announce`, `staff`), `article_id`, payload, `attempts`, `next_attempt_at`, `status`, `last_error` |
+| `discord_outbox` | `kind` (`announce`, `staff`), `article_id`, payload, `attempts`, `next_attempt_at`, `status` (`pending`, `sent`, `failed`), `last_error` (a DSC-2 reason code, or `restored`, DSC-4) |
 | `members`, `member_sessions` | §9.4/§9.5 with `security_level`, `display_name` (local members) and the IAM-7 columns |
 
 ## 10. Configuration and settings
