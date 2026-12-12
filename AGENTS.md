@@ -156,7 +156,8 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
 - **Writing and review (#8):** who may see and do what lives once in `src/lib/articleRules.ts`; change it there and
   in `writing.test.ts` and `articleRules.test.ts`. An article the actor may not see (someone else's draft, a deleted
   article for anyone but Chief Editors and the Admin, any article above the actor's level: the final one, or the
-  suggested one before approval) answers `404`, never `403`. Every change takes the article's `version` (`409
+  suggested one before approval; its author's own included) answers `404`, never `403`, and stays out of every
+  list, the author's own too. Every change takes the article's `version` (`409
   conflict` when stale) and adds an `article_events` row; an author's own edits before approval do not. Nobody sets a
   level above their own. The Admin moderates every level but never edits content or decides proposed edits. Raising
   an article above level 0 clears `announce` and unpins it in the same write. Request schemas refuse undeclared

@@ -167,6 +167,21 @@ describe('submission and review (plan §4)', () => {
     const approved = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel: 5 })));
     assert.equal(approved.securityLevel, 5, 'the Admin sets any level');
     assert.equal((await call(f, 'editor', 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, 'now above the Editor');
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, 'and above its author');
+    const mine = (await call(f, 'reporter', 'GET', '/api/member/articles?scope=mine')).json();
+    assert.equal(mine.items.some((item: { id: string }) => item.id === article.id), false, 'not in the author\'s list either (plan §3)');
+  });
+
+  it('refuses a level outside 0–5 with 400, never 500', async () => {
+    const f = await fixture({ editor: 5 });
+    const article = await submitted(f);
+    for (const securityLevel of [-1, 6]) {
+      const response = await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel }));
+      assert.equal(response.statusCode, 400, response.body);
+    }
+    const live = await published(f);
+    const response = await call(f, 'editor', 'PUT', `/api/member/articles/${live.id}`, { ...draftBody(f), version: live.version, securityLevel: -1 });
+    assert.equal(response.statusCode, 400, response.body);
   });
 
   it('schedules a future release date, which the job publishes on its day; publish now and unschedule', async () => {
@@ -186,10 +201,30 @@ describe('submission and review (plan §4)', () => {
     const later = await published(f, { releaseDate: tomorrow });
     const back = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${later.id}/unschedule`, { version: later.version }));
     assert.equal(back.status, 'submitted');
+
     const again = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${later.id}/approve`, approval(f, back, { releaseDate: tomorrow })));
     const now = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${later.id}/publish-now`, { version: again.version }));
     assert.equal(now.status, 'published');
     assert.equal(await readable(f, later.id), true);
+  });
+
+  it('clears the final level and Announce on Discord when unscheduling, so the author can fix it again', async () => {
+    const f = await fixture({ editor: 3 });
+    const high = await published(f, { releaseDate: tomorrow, securityLevel: 3 });
+    assert.equal(high.status, 'scheduled');
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles/${high.id}`)).statusCode, 404, 'above its level-1 author');
+    const unscheduled = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${high.id}/unschedule`, { version: high.version }));
+    assert.equal(unscheduled.securityLevel, null, 'unscheduling clears the final level');
+    const sentBack = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${high.id}/request-changes`, { version: unscheduled.version, note: 'More detail.' }));
+    assert.equal(sentBack.status, 'changes_requested');
+    const own = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${high.id}`));
+    assert.ok(own.actions.includes('edit'), 'its author can fix it again');
+
+    const flagged = await published(f, { releaseDate: tomorrow, announce: true });
+    const cleared = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${flagged.id}/unschedule`, { version: flagged.version }));
+    assert.equal(cleared.announce, false, 'and Announce on Discord');
+    const withdrawn = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${flagged.id}/withdraw`, { version: cleared.version }));
+    assert.equal(withdrawn.announce, false, 'so a draft never carries the flag');
   });
 
   it('sends articles back with a note, takes them back and redrafts rejected ones, always at a version', async () => {

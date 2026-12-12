@@ -81,7 +81,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - **Pinning:** Chief Editors and the Admin pin one published level-0 article; unpublishing or deleting it unpins it.
   - **Deletion:** authors request the deletion of their approved articles; Chief Editors and the Admin decide, and
     delete and restore articles. A deleted article disappears at once, stays restorable for 30 days, and is then
-    removed for good by a daily job.
+    removed for good by the article job, which runs every five minutes.
   - **History:** every change is at the article's version (`409 conflict` otherwise) and adds a history entry.
   - **API:** `/api/member/articles*` (with `GET /api/member/articles/counts` for the header) and the Admin's
     `/api/admin/articles*`, which moderate every level but never edit content; error code `revision_open`.

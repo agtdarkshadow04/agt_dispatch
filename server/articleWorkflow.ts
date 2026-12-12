@@ -144,7 +144,7 @@ export class ArticleService {
     if (scope === 'queue' && !isEditor(viewer)) throw forbidden();
     if ((scope === 'deletions' || scope === 'deleted') && !isChief(viewer)) throw forbidden();
     const level = maxLevel(viewer);
-    const repoScope: ArticleScope = scope === 'mine' ? { kind: 'mine', authorId: actor.member.id } : { kind: scope, maxLevel: level };
+    const repoScope: ArticleScope = scope === 'mine' ? { kind: 'mine', authorId: actor.member.id, maxLevel: level } : { kind: scope, maxLevel: level };
     return this.page(actor, repoScope, query);
   }
 
@@ -168,7 +168,7 @@ export class ArticleService {
     const viewer = viewerOf({ kind: 'member', member });
     const level = maxLevel(viewer);
     return {
-      changesRequested: repo.changesRequestedCount(this.db, member.id),
+      changesRequested: repo.changesRequestedCount(this.db, member.id, level),
       review: isEditor(viewer) ? repo.countManagedArticles(this.db, { kind: 'queue', maxLevel: level }) : null,
       deletionRequests: isChief(viewer) ? repo.countManagedArticles(this.db, { kind: 'deletions', maxLevel: level }) : null,
     };
@@ -416,7 +416,7 @@ export class ArticleService {
 
   /** Puts a scheduled article back in the review queue. */
   unschedule(actor: ArticleActor, id: string, version: number): ManagedArticle {
-    return this.transition(actor, id, version, 'unschedule', { status: 'submitted' }, 'unscheduled');
+    return this.transition(actor, id, version, 'unschedule', { status: 'submitted', securityLevel: null, announce: false }, 'unscheduled');
   }
 
   /** Takes a published article down: it is unpinned, and a proposed edit is closed with it. */

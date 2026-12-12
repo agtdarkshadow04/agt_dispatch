@@ -26,6 +26,8 @@ describe('canSeeArticle (plan §3)', () => {
     assert.equal(canSeeArticle(member('Editor', 2), high), false);
     assert.equal(canSeeArticle(member('Editor', 3), high), true);
     assert.equal(canSeeArticle(member('Reporter', 2, 'author'), high), false);
+    const approvedAbove = article({ status: 'published', suggestedLevel: 1, securityLevel: 3 });
+    assert.equal(canSeeArticle(member('Reporter', 1, 'author'), approvedAbove), false, 'approved above its author: invisible to them too');
     assert.equal(canSeeArticle(ADMIN, article({ securityLevel: 5 })), true);
     assert.equal(articleLevel(article({ suggestedLevel: 4, securityLevel: 1 })), 1, 'the final level wins once set');
   });

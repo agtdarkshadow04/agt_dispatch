@@ -86,7 +86,7 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `POST /api/member/articles/{id}/request-changes`, `…/reject` | Editors, with a `note` (required when asking for changes) |
 | `POST /api/member/articles/{id}/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish` | Editors: publish a scheduled article today; put it back in the queue; take a published one down (it is unpinned); publish it again |
 | `POST /api/member/articles/{id}/pin`, `…/unpin` | Chief Editors: pin a published level-0 article (the one pinned before is unpinned) |
-| `POST /api/member/articles/{id}/delete`, `…/restore` | Chief Editors: delete (restorable for 30 days, then removed for good by a daily job); restore |
+| `POST /api/member/articles/{id}/delete`, `…/restore` | Chief Editors: delete (restorable for 30 days, then removed for good by the article job, which runs every five minutes); restore |
 | `POST /api/member/articles/{id}/request-deletion`, `…/accept-deletion`, `…/decline-deletion` | The author asks for their approved article's deletion with an optional `reason`; Chief Editors decide |
 | `PUT /api/member/articles/{id}/revision` | A Reporter proposes an edit of their published article (`title`, `summary`, `body`, `location`), or replaces their open one with its `revisionVersion` |
 | `POST /api/member/articles/{id}/revision/accept`, `…/request-changes`, `…/reject`, `…/withdraw` | Editors decide a proposed edit; its author takes it back |

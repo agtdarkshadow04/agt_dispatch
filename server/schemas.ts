@@ -488,7 +488,7 @@ export const ArticleCreateSchema = Type.Object(articleFields, { additionalProper
 
 export const ArticleReplaceSchema = Type.Object({
   ...articleFields,
-  securityLevel: Type.Optional(Type.Integer({ description: 'Approved articles only (Editors): at most the caller\'s own level.' })),
+  securityLevel: Type.Optional(Type.Integer({ minimum: 0, maximum: 5, description: 'Approved articles only (Editors): at most the caller\'s own level.' })),
   announce: Type.Optional(Type.Boolean({ description: 'Approved articles only (Editors): Announce on Discord, level 0 only.' })),
   version: Version,
 }, { additionalProperties: false });
@@ -500,7 +500,7 @@ export const DeletionRequestBodySchema = Type.Object({ version: Version, reason:
 
 export const ArticleApproveSchema = Type.Object({
   version: Version,
-  securityLevel: Type.Integer({ description: 'The final level: at most the approver\'s own (any for the Admin).' }),
+  securityLevel: Type.Integer({ minimum: 0, maximum: 5, description: 'The final level: at most the approver\'s own (any for the Admin).' }),
   releaseDate: Type.String({ maxLength: 64, description: 'Today or earlier publishes at once; a later date schedules it.' }),
   categoryId: Type.String({ maxLength: 64 }),
   civilizationId: Nullable(Type.String({ maxLength: 64 })),

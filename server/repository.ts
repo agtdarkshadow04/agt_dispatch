@@ -602,7 +602,7 @@ export function getArticleRecord(db: Db, id: string): ArticleRecord | null {
 
 /** The lists of the writing pages and the Admin's Articles tab (plan §6). */
 export type ArticleScope =
-  | { kind: 'mine'; authorId: string }
+  | { kind: 'mine'; authorId: string; maxLevel: number }
   | { kind: 'queue'; maxLevel: number }
   | { kind: 'deletions'; maxLevel: number }
   | { kind: 'deleted'; maxLevel: number }
@@ -615,8 +615,8 @@ export interface ManagedArticlePosition { key: string; id: string }
 const IN_QUEUE = "(a.status = 'submitted' OR (a.status = 'published' AND r.status = 'submitted'))";
 
 const SCOPES: Record<ArticleScope['kind'], { where: string; key: string; order: 'ASC' | 'DESC' }> = {
-  // The author's own articles, last changed first.
-  mine: { where: 'a.deleted_at IS NULL AND a.author_id = @authorId', key: 'a.updated_at', order: 'DESC' },
+  // The author's own articles within their level (plan §3: above it they are invisible), last changed first.
+  mine: { where: `a.deleted_at IS NULL AND a.author_id = @authorId AND ${ARTICLE_LEVEL} <= @maxLevel`, key: 'a.updated_at', order: 'DESC' },
   // The review queue, oldest first: by submission, or by the proposed edit's last change.
   queue: {
     where: `a.deleted_at IS NULL AND ${ARTICLE_LEVEL} <= @maxLevel AND ${IN_QUEUE}`,
@@ -665,9 +665,9 @@ export function countManagedArticles(db: Db, scope: ArticleScope): number {
 }
 
 /** The member's own articles and proposed edits sent back to them. */
-export function changesRequestedCount(db: Db, authorId: string): number {
+export function changesRequestedCount(db: Db, authorId: string, maxLevel: number): number {
   const row = db.prepare(`SELECT count(*) AS count ${RECORD_FROM} WHERE a.deleted_at IS NULL AND a.author_id = ?
-    AND (a.status = 'changes_requested' OR r.status = 'changes_requested')`).get(authorId) as { count: number };
+    AND ${ARTICLE_LEVEL} <= ? AND (a.status = 'changes_requested' OR r.status = 'changes_requested')`).get(authorId, maxLevel) as { count: number };
   return row.count;
 }
 
