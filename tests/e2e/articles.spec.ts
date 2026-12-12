@@ -61,6 +61,7 @@ test.beforeAll(async ({ browser }) => {
   ]);
   // Enough older articles for two pages of news.pageSize (25).
   seedArticles(Array.from({ length: 26 }, (_, index) => ({ title: `E2E older archive ${index + 1}`, releaseDate: daysAgo(101 + index) })));
+  seedArticles([{ title: 'E2E restricted archive', releaseDate: daysAgo(99), level: 3 }]);
   ids = { pinned, recent, older, restricted, draft, markdown };
   await createMember(browser, 'level3.reader', 'Reader', 3);
   await createMember(browser, 'chief.editor', 'Chief Editor', 0);
@@ -152,6 +153,39 @@ test.describe('reading', () => {
     await expect(page.getByRole('status').filter({ hasText: 'You are signed out.' })).toBeVisible();
     await expect(page.getByText('E2E restricted briefing')).toHaveCount(0);
     await expect(page.getByRole('table', { name: 'Latest news' }).getByRole('link', { name: 'E2E recent expedition' })).toBeVisible();
+  });
+});
+
+test.describe('a changing reader', () => {
+  test('a page of older articles still loading when the member signs out is never shown to the visitor', async ({ page }) => {
+    await signIn(page.request, 'level3.reader');
+    await page.goto('/');
+    await expect(page.getByRole('table', { name: 'Latest news' })).toBeVisible();
+    // Hold the member's older page until the member has signed out.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let handled: Promise<void> = Promise.resolve();
+    await page.route('**/api/articles/older?*', (route) => {
+      // An aborted request can no longer be continued.
+      handled = held.then(() => route.continue()).catch(() => undefined);
+      return handled;
+    });
+    await page.getByRole('button', { name: 'Show older articles' }).click();
+    await page.getByRole('button', { name: /Your account/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'You are signed out.' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Latest news' })).toBeVisible();
+    // Let the member's request go on (it may have been aborted already), then let any answer be handled.
+    release();
+    await handled;
+    await page.waitForLoadState('networkidle');
+    await page.unroute('**/api/articles/older?*');
+    await expect(page.getByRole('table', { name: 'Older articles' })).toHaveCount(0);
+    await expect(page.getByText('E2E restricted archive')).toHaveCount(0);
+    // The visitor's own older articles still load, without the restricted one.
+    await page.getByRole('button', { name: 'Show older articles' }).click();
+    await expect(page.getByRole('table', { name: 'Older articles' }).getByRole('link')).toHaveCount(25);
+    await expect(page.getByText('E2E restricted archive')).toHaveCount(0);
   });
 });
 

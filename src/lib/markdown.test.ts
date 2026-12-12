@@ -50,6 +50,16 @@ describe('Markdown rendering', () => {
     assert.match(html, /src="http:\/\/images\.example\.com\/a\.gif" alt="Image"/);
   });
 
+  it('keeps GFM footnotes working as same-page links, and no other fragment-like URL', () => {
+    const html = render('A claim.[^1]\n\n[^1]: The source.\n\n[bad](#a"b) [script](#javascript:alert(1))');
+    assertInert(html);
+    assert.match(html, /<a href="#user-content-fn-1" id="user-content-fnref-1"[^>]*>1<\/a>/);
+    assert.match(html, /<a href="#user-content-fnref-1"[^>]*>↩<\/a>/);
+    assert.doesNotMatch(html, /target="_blank"[^>]*>1</);
+    assert.match(html, /<span>bad<\/span>/);
+    assert.match(html, /<span>script<\/span>/);
+  });
+
   it('renders GFM tables, strikethrough and code with HTML as text', () => {
     const html = render('| A | B |\n| - | - |\n| 1 | 2 |\n\n~~old~~ `<b>code</b>`');
     assert.match(html, /<table>/);

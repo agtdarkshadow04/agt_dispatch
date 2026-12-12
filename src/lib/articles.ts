@@ -41,10 +41,10 @@ export interface Article extends ArticleListItem {
 export interface FrontPage {
   pinned: ArticleListItem | null;
   articles: ArticleListItem[];
-  /** The first release date the table covers (YYYY-MM-DD); older articles are paged from before it. */
+  /** The first release date the table covers (YYYY-MM-DD). */
   since: string;
-  /** Whether any older article exists for the reader. */
-  hasOlder: boolean;
+  /** Where Older articles starts, or null when the reader has nothing older (API-8). */
+  olderCursor: string | null;
 }
 
 export interface ArticlePage { items: ArticleListItem[]; nextCursor: string | null }

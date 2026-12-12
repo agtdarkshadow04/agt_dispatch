@@ -352,12 +352,13 @@ export const FrontPageSchema = Type.Object({
   pinned: Nullable(ArticleListItemSchema),
   articles: Type.Array(ArticleListItemSchema),
   since: IsoDate,
-  hasOlder: Type.Boolean(),
+  olderCursor: Nullable(Type.String({
+    description: 'Where Older articles starts (GET /api/articles/older?cursor=); null when there is nothing older.',
+  })),
 });
 
 export const OlderArticlesQuery = Type.Object({
-  before: Type.String({ maxLength: 10, description: 'The front page\'s `since`: articles released before it.' }),
-  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  cursor: Type.String({ maxLength: 512, description: 'The front page\'s `olderCursor`, then each page\'s `nextCursor`.' }),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
 }, { additionalProperties: false });
 

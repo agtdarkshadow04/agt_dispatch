@@ -4,12 +4,9 @@ import { apiRequest } from './client';
 
 export const getFrontPage = (signal?: AbortSignal) => apiRequest<FrontPage>('/api/articles/front-page', { signal });
 
-/** A page of the articles released before `before` (the front page's `since`), from `cursor` on (API-8). */
-export function getOlderArticles(before: string, cursor: string | null, signal?: AbortSignal) {
-  const query = new URLSearchParams({ before });
-  if (cursor) query.set('cursor', cursor);
-  return apiRequest<ArticlePage>(`/api/articles/older?${query}`, { signal });
-}
+/** A page of older articles from `cursor`: the front page's `olderCursor`, then each page's `nextCursor` (API-8). */
+export const getOlderArticles = (cursor: string, signal?: AbortSignal) =>
+  apiRequest<ArticlePage>(`/api/articles/older?${new URLSearchParams({ cursor })}`, { signal });
 
 export const getArticle = (id: string, signal?: AbortSignal) =>
   apiRequest<Article>(`/api/articles/${encodeURIComponent(id)}`, { signal });

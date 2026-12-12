@@ -8,7 +8,8 @@ import { safeHttpUrl } from '../lib/validation';
  * The one Markdown renderer (SEC-12), as the AGT Event Calendar's. Article bodies can never load or run scripts:
  *  - raw HTML is never turned into elements: `remarkHtmlAsText` turns every raw-HTML node into plain text, which
  *    React escapes (never add rehype-raw, never use dangerouslySetInnerHTML, SEC-11);
- *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13), neutralising `javascript:`, `data:` and relative ones;
+ *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13) and same-page `#fragment` links (GFM footnotes),
+ *    neutralising `javascript:`, `data:` and relative ones;
  *  - links open in a new tab with `rel="noopener noreferrer"`;
  *  - images load from their own hosts lazily, with no referrer, and a broken one shows its alt text (plan §5.2).
  */
@@ -33,7 +34,10 @@ export function remarkHtmlAsText() {
   return (tree: MdNode) => visit(tree);
 }
 
-export const markdownUrlTransform = (value: string): string => safeHttpUrl(value) ?? '';
+/** A link within the article, such as GFM's footnote references and back-links: `#` and a fragment, nothing else. */
+const isFragment = (value: string) => /^#[\w-]+$/.test(value);
+
+export const markdownUrlTransform = (value: string): string => isFragment(value) ? value : safeHttpUrl(value) ?? '';
 
 function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; fallbackAlt: string }) {
   const [failed, setFailed] = useState(false);
@@ -56,7 +60,9 @@ function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; 
 
 export function Markdown({ children, imageAlt }: { children: string; imageAlt: string }) {
   const components: Components = {
-    a: ({ href, children: linkChildren }) => {
+    a: ({ href, children: linkChildren, node: _node, ...rest }) => {
+      // Footnotes stay on the page, with the attributes GFM gives them (their ids and ARIA labels).
+      if (href && isFragment(href)) return <a href={href} {...rest}>{linkChildren}</a>;
       const safe = href ? safeHttpUrl(href) : null;
       return safe ? (
         <a href={safe} target="_blank" rel="noopener noreferrer">{linkChildren}</a>

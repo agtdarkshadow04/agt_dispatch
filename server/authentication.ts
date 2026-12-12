@@ -47,13 +47,15 @@ export function registerAuthentication(app: FastifyInstance, context: AppContext
     const mode = authMode(route);
     // The Admin's sign-in checks its own CSRF header and credentials (AUTH-9).
     if (mode === 'none' || route === '/api/admin/login') return;
+    // Every write needs the CSRF header (SEC-5), a viewer route's included should one ever take a write.
+    if (isWrite(request)) requireCsrfHeader(request);
     if (mode === 'viewer') {
-      // Reading only: the session is looked up without renewing it, and a visitor reads level 0.
+      // The session is looked up without renewing it, and a visitor reads level 0. A route that needs a member
+      // checks `request.viewer` itself.
       request.viewer = new MemberAuthService(context).session(memberTokenHash(request));
       if (request.viewer) setAudit(request, { actorType: 'member', actor: request.viewer.username });
       return;
     }
-    if (isWrite(request)) requireCsrfHeader(request);
     if (mode === 'admin' && !hasValidSession(context, request)) {
       throw new HttpError(401, 'unauthorized', 'Sign in as the admin to continue.');
     }

@@ -364,7 +364,8 @@ export function reorderCategories(db: Db, ids: string[]): void {
   const timestamp = now();
   const update = db.prepare(`UPDATE categories SET position = ?, version = version + 1, updated_at = ?
     WHERE id = ? AND position IS NOT ?`);
-  ids.forEach((id, index) => update.run(index + 1, timestamp, id, index + 1));
+  // All or nothing: the data-write lock is not a transaction.
+  db.transaction(() => ids.forEach((id, index) => update.run(index + 1, timestamp, id, index + 1)))();
 }
 
 // ---------------------------------------------------------------- articles (#7, plan §4–§6, §9)
@@ -419,27 +420,40 @@ function toListItem(row: ArticleRow): ArticleListItem {
 export const FRONT_PAGE_LIMIT = 500;
 
 /**
- * The front page for a reader at `level` (plan §6): the pinned article, then the readable articles released on or
- * after `since`, newest release date first (the pinned one is not repeated), and whether older ones exist.
+ * Where a list of articles stopped: the last article's release date and ID (API-8). Paging continues with the
+ * articles after it in the order release date, then ID, both descending. An empty `id` stands for the start of
+ * `releaseDate`: everything released before that day.
  */
-export function frontPageArticles(db: Db, level: number, since: string): { pinned: ArticleListItem | null; articles: ArticleListItem[]; hasOlder: boolean } {
-  const pinned = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 1`).get({ level }) as ArticleRow | undefined;
-  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 0 AND a.release_date >= @since
-    ORDER BY a.release_date DESC, a.id DESC LIMIT @limit`).all({ level, since, limit: FRONT_PAGE_LIMIT }) as ArticleRow[];
-  const older = db.prepare(`SELECT 1 FROM articles a WHERE ${READABLE} AND a.pinned = 0 AND a.release_date < @since LIMIT 1`).get({ level, since });
-  return { pinned: pinned ? toListItem(pinned) : null, articles: rows.map(toListItem), hasOlder: older !== undefined };
-}
-
-/** Where a page of older articles ended: the last article's release date and ID (API-8). */
 export interface ArticlePosition { releaseDate: string; id: string }
 
-/** A page of the readable articles released before `before`, newest first, after `after` (API-8); the pinned one is on top of the front page instead. */
-export function olderArticles(db: Db, options: { level: number; before: string; after: ArticlePosition | null; limit: number }): { items: ArticleListItem[]; next: ArticlePosition | null } {
-  const { level, before, after, limit } = options;
-  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 0 AND a.release_date < @before
-      ${after ? 'AND (a.release_date < @afterDate OR (a.release_date = @afterDate AND a.id < @afterId))' : ''}
+/**
+ * The front page for a reader at `level` (plan §6): the pinned article, then the readable articles released on or
+ * after `since`, newest release date first (the pinned one is not repeated), and where Older articles continues:
+ * after the last row when the window holds more than `limit` articles, so none of them is lost, else at the start of
+ * `since`; null when there is nothing older.
+ */
+export function frontPageArticles(db: Db, level: number, since: string, limit = FRONT_PAGE_LIMIT):
+  { pinned: ArticleListItem | null; articles: ArticleListItem[]; older: ArticlePosition | null } {
+  const pinned = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 1`).get({ level }) as ArticleRow | undefined;
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 0 AND a.release_date >= @since
+    ORDER BY a.release_date DESC, a.id DESC LIMIT @take`).all({ level, since, take: limit + 1 }) as ArticleRow[];
+  const articles = rows.slice(0, limit).map(toListItem);
+  const last = articles.at(-1);
+  let older: ArticlePosition | null = null;
+  if (rows.length > limit && last) older = { releaseDate: last.releaseDate, id: last.id };
+  else if (db.prepare(`SELECT 1 FROM articles a WHERE ${READABLE} AND a.pinned = 0 AND a.release_date < @since LIMIT 1`).get({ level, since })) {
+    older = { releaseDate: since, id: '' };
+  }
+  return { pinned: pinned ? toListItem(pinned) : null, articles, older };
+}
+
+/** A page of the readable articles after `after`, newest first (API-8); the pinned one is on top of the front page instead. */
+export function olderArticles(db: Db, options: { level: number; after: ArticlePosition; limit: number }): { items: ArticleListItem[]; next: ArticlePosition | null } {
+  const { level, after, limit } = options;
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.pinned = 0
+      AND (a.release_date < @afterDate OR (a.release_date = @afterDate AND a.id < @afterId))
     ORDER BY a.release_date DESC, a.id DESC LIMIT @take`)
-    .all({ level, before, take: limit + 1, ...(after ? { afterDate: after.releaseDate, afterId: after.id } : {}) }) as ArticleRow[];
+    .all({ level, take: limit + 1, afterDate: after.releaseDate, afterId: after.id }) as ArticleRow[];
   const items = rows.slice(0, limit).map(toListItem);
   const last = items.at(-1);
   return { items, next: rows.length > limit && last ? { releaseDate: last.releaseDate, id: last.id } : null };

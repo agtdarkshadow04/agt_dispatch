@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { agtDate, formatReleaseDate } from '../lib/articles';
 import type { ArticleListItem, FrontPage as FrontPageData } from '../lib/articles';
 import { getFrontPage, getOlderArticles } from '../lib/articleApi';
@@ -78,14 +78,22 @@ export function FrontPage({ readerKey, ...list }: FrontPageProps) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState('');
+  /** Aborted when the reader changes, so a page loaded for the previous reader is never shown to the next (plan §3). */
+  const readerRequests = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    readerRequests.current = controller;
     setFront(null);
     setError('');
     setOlder(null);
     setCursor(null);
-    getFrontPage(controller.signal).then(setFront).catch((caught: unknown) => {
+    setLoadingOlder(false);
+    setOlderError('');
+    getFrontPage(controller.signal).then((page) => {
+      setFront(page);
+      setCursor(page.olderCursor);
+    }).catch((caught: unknown) => {
       if (!controller.signal.aborted) setError(errorText(caught, translations));
     });
     return () => controller.abort();
@@ -93,17 +101,19 @@ export function FrontPage({ readerKey, ...list }: FrontPageProps) {
   }, [readerKey]);
 
   async function loadOlder() {
-    if (!front) return;
+    const controller = readerRequests.current;
+    if (!cursor || !controller) return;
     setLoadingOlder(true);
     setOlderError('');
     try {
-      const page = await getOlderArticles(front.since, cursor);
+      const page = await getOlderArticles(cursor, controller.signal);
+      if (controller.signal.aborted) return;
       setOlder((current) => [...(current ?? []), ...page.items]);
       setCursor(page.nextCursor);
     } catch (caught) {
-      setOlderError(errorText(caught, translations));
+      if (!controller.signal.aborted) setOlderError(errorText(caught, translations));
     } finally {
-      setLoadingOlder(false);
+      if (!controller.signal.aborted) setLoadingOlder(false);
     }
   }
 
@@ -111,7 +121,7 @@ export function FrontPage({ readerKey, ...list }: FrontPageProps) {
   if (!front) return <p className="loading-note" role="status">{translations.loadingArticles}</p>;
 
   const pinned = front.pinned;
-  const moreOlder = older === null ? front.hasOlder : cursor !== null;
+  const moreOlder = cursor !== null;
 
   return (
     <>
@@ -141,7 +151,7 @@ export function FrontPage({ readerKey, ...list }: FrontPageProps) {
         )}
       </section>
 
-      {(front.hasOlder || older !== null) && (
+      {(front.olderCursor !== null || older !== null) && (
         <section className="article-section" aria-labelledby="older-heading">
           <h2 id="older-heading">{translations.olderArticles}</h2>
           {older !== null && older.length > 0 && (

@@ -59,8 +59,8 @@ clients render them without raw HTML (SEC-12).
 | `PUT /api/admin/members/{id}`, `DELETE /api/admin/members/{id}` | Change a member's display name, role, security level and activation, or delete them (MEM-7, IAM-8) |
 | `POST /api/admin/members/{id}/password`, `POST /api/admin/members/{id}/logout` | Set a local member's password; sign a member out on every device (MEM-7, MEM-11) |
 | `GET /api/admin/iam` | AGT sign-in's status: `{ enabled, available, missing }` (IAM-1) |
-| `GET /api/articles/front-page` | The front page (#7): `{ pinned, articles, since, hasOlder }`: the pinned article, then the articles released on or after `since` (the last `news.frontPageDays` days, today included), newest first |
-| `GET /api/articles/older?before=&cursor=&limit=` | Articles released before `before` (the front page's `since`), newest first, `limit` (default `news.pageSize`) at a time: `{ items, nextCursor }` (API-8). A wrong date or cursor is `400 invalid_request` |
+| `GET /api/articles/front-page` | The front page (#7): `{ pinned, articles, since, olderCursor }`: the pinned article, then the articles released on or after `since` (the last `news.frontPageDays` days, today included), newest first, at most 500. `olderCursor` is where Older articles starts (after the last row when the window held more), or null when there is nothing older |
+| `GET /api/articles/older?cursor=&limit=` | The articles after `cursor` (the front page's `olderCursor`, then each page's `nextCursor`), newest first, `limit` (default `news.pageSize`) at a time: `{ items, nextCursor }` (API-8). A missing or wrong cursor is `400` |
 | `GET /api/articles/{id}` | One article with its Markdown `body` |
 | `GET /api/categories` | The active categories, in order |
 | `GET /api/member/categories`, `POST /api/member/categories` | Chief Editors: every category with its `version` and article count; add one at the end (`201 { category, notices }`) |

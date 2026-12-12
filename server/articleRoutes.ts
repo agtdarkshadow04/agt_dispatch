@@ -43,8 +43,9 @@ export const encodeArticleCursor = (position: repo.ArticlePosition) =>
 export function decodeArticleCursor(cursor: string): repo.ArticlePosition | null {
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    // An empty ID is the start of a day (`ArticlePosition`): the front page hands that out when it was not cut short.
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isIsoDate(value[0])
-      && typeof value[1] === 'string' && isUuidV4(value[1])) {
+      && typeof value[1] === 'string' && (value[1] === '' || isUuidV4(value[1]))) {
       return { releaseDate: value[0], id: value[1] };
     }
   } catch {
@@ -88,24 +89,23 @@ export function registerArticleRoutes(fastify: FastifyInstance, context: AppCont
     },
   }, async (request) => {
     const since = frontPageSince(setting(context, 'news.frontPageDays'));
-    return { ...repo.frontPageArticles(context.db, readerLevel(request), since), since };
+    const { pinned, articles, older } = repo.frontPageArticles(context.db, readerLevel(request), since);
+    return { pinned, articles, since, olderCursor: older ? encodeArticleCursor(older) : null };
   });
 
   app.get('/api/articles/older', {
     config: { writesData: false },
     schema: {
       operationId: 'listOlderArticles', tags: ['articles'], security: SECURITY.viewer,
-      summary: 'Pages through the articles released before the front page\'s first day, newest first.',
+      summary: 'Pages through the articles after the front page\'s, newest first, from its olderCursor.',
       querystring: OlderArticlesQuery,
       response: { 200: ArticlePageSchema, ...errorResponses },
     },
   }, async (request) => {
-    const { before, cursor } = request.query;
-    if (!isIsoDate(before)) throw new HttpError(400, 'invalid_request', 'before must be a date written as YYYY-MM-DD.');
-    const after = cursor === undefined ? null : decodeArticleCursor(cursor);
-    if (cursor !== undefined && !after) throw new HttpError(400, 'invalid_request', 'The cursor is not valid.');
+    const after = decodeArticleCursor(request.query.cursor);
+    if (!after) throw new HttpError(400, 'invalid_request', 'The cursor is not valid.');
     const limit = request.query.limit ?? setting(context, 'news.pageSize');
-    const page = repo.olderArticles(context.db, { level: readerLevel(request), before, after, limit });
+    const page = repo.olderArticles(context.db, { level: readerLevel(request), after, limit });
     return { items: page.items, nextCursor: page.next ? encodeArticleCursor(page.next) : null };
   });
 

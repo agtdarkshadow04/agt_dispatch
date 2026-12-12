@@ -5,7 +5,8 @@ import type { MemberRole, SecurityLevel } from '../../src/lib/api';
 import { MEMBER_ROLES } from '../../src/lib/api';
 import { decodeArticleCursor, encodeArticleCursor, frontPageSince } from '../articleRoutes';
 import { asOperationOwner } from '../dataWrite';
-import { deleteMember, listCivilizations } from '../repository';
+import { deleteMember, frontPageArticles, listCivilizations, olderArticles } from '../repository';
+import type { ArticlePosition } from '../repository';
 import { createMember, createTestServer, memberCookie } from './helpers';
 import type { TestServer } from './helpers';
 import { seedArticle } from './helpers';
@@ -38,9 +39,7 @@ describe('visibility (plan §3)', () => {
     seedArticle(test, { title: 'Old level 3', securityLevel: 3, releaseDate: '2020-01-01' });
     const front = (await get(test, '/api/articles/front-page')).json();
     assert.deepEqual(front.articles.map((article: { title: string }) => article.title), ['Level 0']);
-    assert.equal(front.hasOlder, false, 'an older article above the visitor\'s level is not hinted at');
-    const older = (await get(test, `/api/articles/older?before=${front.since}`)).json();
-    assert.deepEqual(older.items, []);
+    assert.equal(front.olderCursor, null, 'an older article above the visitor\'s level is not hinted at');
     assert.equal((await get(test, `/api/articles/${ids[0]}`)).statusCode, 200);
     for (const id of ids.slice(1)) {
       const response = await get(test, `/api/articles/${id}`);
@@ -118,7 +117,9 @@ describe('the front page (plan §6)', () => {
     assert.equal(front.pinned.id, pinned);
     assert.equal(front.pinned.pinned, true);
     assert.deepEqual(front.articles.map((article: { id: string }) => article.id), [newest, first]);
-    assert.equal(front.hasOlder, true);
+    assert.ok(front.olderCursor);
+    const older = (await get(test, `/api/articles/older?cursor=${front.olderCursor}`)).json();
+    assert.deepEqual(older.items.map((article: { title: string }) => article.title), ['Too old']);
   });
 
   it('returns the public fields, the byline with the civilization, and the summary fallback', async () => {
@@ -156,34 +157,66 @@ describe('older articles (API-8)', () => {
     seedArticle(test, { title: 'Recent', releaseDate: today });
     seedArticle(test, { title: 'Pinned, not repeated', releaseDate: daysBefore(since, 3), pinned: true });
     const seen: { id: string; releaseDate: string }[] = [];
-    let url = `/api/articles/older?before=${since}`;
+    const front = (await get(test, '/api/articles/front-page')).json();
+    let url = `/api/articles/older?cursor=${front.olderCursor}`;
     for (let page = 0; page < 5; page += 1) {
       const body = (await get(test, url)).json();
       seen.push(...body.items);
       assert.ok(body.items.length <= 10);
       if (!body.nextCursor) break;
-      url = `/api/articles/older?before=${since}&cursor=${body.nextCursor}`;
+      url = `/api/articles/older?cursor=${body.nextCursor}`;
     }
     assert.equal(seen.length, 23);
     assert.deepEqual(new Set(seen.map((item) => item.id)), ids);
     const sorted = [...seen].sort((a, b) => b.releaseDate.localeCompare(a.releaseDate) || b.id.localeCompare(a.id));
     assert.deepEqual(seen, sorted);
-    const limited = (await get(test, `/api/articles/older?before=${since}&limit=5`)).json();
+    const limited = (await get(test, `/api/articles/older?cursor=${front.olderCursor}&limit=5`)).json();
     assert.equal(limited.items.length, 5);
   });
 
-  it('refuses a wrong cursor or date with 400 invalid_request', async () => {
+  it('continues after the front page when its window holds more than it shows, so no article is lost', async () => {
     const test = await server();
-    for (const query of ['before=2026-02-30', 'before=yesterday', `before=${today}&cursor=abc`,
-      `before=${today}&cursor=${Buffer.from('["2026-01-01","x"]').toString('base64url')}`]) {
-      const response = await get(test, `/api/articles/older?${query}`);
-      assert.equal(response.statusCode, 400, query);
-      assert.equal(response.json().error, 'invalid_request', query);
+    const since = frontPageSince(60, today);
+    const ids = new Set<string>();
+    for (let index = 0; index < 7; index += 1) ids.add(seedArticle(test, { title: `Window ${index}`, releaseDate: daysBefore(today, index % 3) }));
+    for (let index = 0; index < 2; index += 1) ids.add(seedArticle(test, { title: `Before ${index}`, releaseDate: daysBefore(since, 1) }));
+    // A front page that can show only 4 rows hands Older articles the rest of the window, then what came before.
+    const front = frontPageArticles(test.context.db, 0, since, 4);
+    assert.equal(front.articles.length, 4);
+    assert.ok(front.older && front.older.id === front.articles[3].id);
+    const seen = front.articles.map((article) => article.id);
+    let after: ArticlePosition | null = front.older;
+    while (after) {
+      const page = olderArticles(test.context.db, { level: 0, after, limit: 2 });
+      seen.push(...page.items.map((article) => article.id));
+      after = page.next;
+    }
+    assert.equal(seen.length, 9, 'nothing repeated');
+    assert.deepEqual(new Set(seen), ids, 'nothing lost');
+    const sinceStart = frontPageArticles(test.context.db, 0, since);
+    assert.deepEqual(sinceStart.older, { releaseDate: since, id: '' }, 'an uncut front page continues at the start of its first day');
+  });
+
+  it('refuses a missing or wrong cursor with 400', async () => {
+    const test = await server();
+    assert.equal((await get(test, '/api/articles/older')).statusCode, 400);
+    for (const cursor of ['abc', Buffer.from('["2026-01-01","x"]').toString('base64url'), Buffer.from('["2026-02-30",""]').toString('base64url')]) {
+      const response = await get(test, `/api/articles/older?cursor=${cursor}`);
+      assert.equal(response.statusCode, 400, cursor);
+      assert.equal(response.json().error, 'invalid_request', cursor);
     }
   });
 
   it('round-trips its cursor', () => {
-    const position = { releaseDate: '2026-01-02', id: '5f0c3a1e-2b4d-4c6e-8f10-123456789abc' };
-    assert.deepEqual(decodeArticleCursor(encodeArticleCursor(position)), position);
+    for (const position of [{ releaseDate: '2026-01-02', id: '5f0c3a1e-2b4d-4c6e-8f10-123456789abc' }, { releaseDate: '2026-01-02', id: '' }]) {
+      assert.deepEqual(decodeArticleCursor(encodeArticleCursor(position)), position);
+    }
+  });
+
+  it('needs the CSRF header for any write under /api/articles (SEC-5)', async () => {
+    const test = await server();
+    const response = await test.app.inject({ method: 'POST', url: '/api/articles/front-page', payload: {} });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().error, 'csrf');
   });
 });
