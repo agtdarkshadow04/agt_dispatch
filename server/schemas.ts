@@ -1,0 +1,193 @@
+/**
+ * TypeBox schemas for every API request and response. Fastify uses them to
+ * validate requests and serialize responses, and @fastify/swagger turns them
+ * into the OpenAPI document at /api/openapi.json (see server/openapi.ts).
+ *
+ * Response schemas list every field: Fastify's serializer drops properties a
+ * schema does not declare, which keeps internal fields out of public responses.
+ * Request schemas only check shape; the shared rules in src/lib/validation.ts
+ * still produce the per-field messages.
+ */
+import { Type } from '@sinclair/typebox';
+import type { TSchema } from '@sinclair/typebox';
+import { ADMIN_ERROR_CODES, ERROR_CODES, FIELD_CODES } from '../src/lib/errors';
+
+const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
+const Uuid = Type.String({ format: 'uuid', description: 'Lowercase RFC 9562 version 4 UUID.' });
+const Timestamp = Type.String({ description: 'ISO 8601 UTC timestamp ending in Z.' });
+
+// ------------------------------------------------------------------ shared
+
+const codeList = (codes: readonly string[]) => codes.map((code) => `\`${code}\``).join(', ');
+const ParamsSchema = Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]));
+
+/** A field-level validation error, also used for `notices` (API-2, API-6). */
+export const FieldErrorSchema = Type.Object({
+  field: Type.String({ description: 'The request property; dotted for nested ones (`links.2`).' }),
+  code: Type.String({ description: `Field code: ${codeList(FIELD_CODES)}. Clients translate it (I18N-6).` }),
+  message: Type.String({ description: 'English text; clients show it only for a code they do not know.' }),
+  params: Type.Optional(ParamsSchema),
+}, { description: 'Field error or notice.' });
+
+export const ErrorBodySchema = Type.Object({
+  error: Type.String({
+    description: `Stable snake_case error code: ${codeList([...ERROR_CODES, ...ADMIN_ERROR_CODES])}. Clients translate it (I18N-6).`,
+  }),
+  message: Type.String({ description: 'English, human-readable message; clients show it only for a code they do not know.' }),
+  fields: Type.Optional(Type.Array(FieldErrorSchema, { description: 'Per-field errors, for `validation_failed`.' })),
+  params: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]), {
+    description: 'Values the translated text needs: `{ retryAfterSeconds }` for `rate_limited` and `maintenance` (with a '
+      + '`Retry-After` header), `{ maxBytes }` for `file_too_large` and `field_too_large`, `{ key }` for `defined_in_config`.',
+  })),
+}, { description: 'Error response.' });
+
+export const OkSchema = Type.Object({ ok: Type.Literal(true) });
+export const IdParams = Type.Object({ id: Type.String({ maxLength: 64 }) }, { additionalProperties: false });
+export const NoContent = Type.Null({ description: 'No content.' });
+export const BinaryFile = Type.String({ format: 'binary' });
+
+/** A binary success response with the given media types (errors stay JSON through the `default` response). */
+export const binaryResponse = (description: string, mediaTypes: string[]) => ({
+  description,
+  content: Object.fromEntries(mediaTypes.map((mediaType) => [mediaType, { schema: BinaryFile }])),
+});
+
+// ------------------------------------------------------------------ settings
+
+export const PublicSettingsSchema = Type.Object({
+  siteTitle: Type.String(),
+  supportUrl: Type.String(),
+  publicUrl: Type.Union([Type.String(), Type.Null()], { description: 'The address visitors use (`site.publicUrl`, config file only), or null when unset (CFG-10).' }),
+});
+
+export const SettingStateSchema = Type.Object({
+  key: Type.String(),
+  value: Type.Unknown(),
+  source: Type.Union([Type.Literal('config'), Type.Literal('dashboard'), Type.Literal('default')]),
+  locked: Type.Boolean({ description: 'True when config.yaml defines the key; the dashboard cannot change it.' }),
+  default: Type.Unknown(),
+  description: Type.String(),
+});
+
+export const SettingsUpdateSchema = Type.Object({
+  values: Type.Record(Type.String(), Type.Unknown(), {
+    description: 'Setting key → new value, or null to reset it to its default.',
+  }),
+}, { additionalProperties: false });
+
+// ------------------------------------------------------------------ auth & setup
+
+export const SetupStatusSchema = Type.Object({ adminExists: Type.Boolean(), setupPasswordConfigured: Type.Boolean() });
+export const UsernameSchema = Type.Object({ username: Type.String() });
+export const SessionSchema = Type.Object({
+  username: Nullable(Type.String()),
+  setupPasswordStillSet: Type.Boolean({ description: 'True while the setup password is still in the environment.' }),
+  csrfHeader: Type.String(),
+  version: Type.String({ description: 'The app version (SemVer), as in `package.json`.' }),
+});
+
+// ------------------------------------------------------------------ backup & restore
+
+export const RestoreFormSchema = Type.Object({
+  backup: Type.String({ format: 'binary', description: 'Backup ZIP downloaded from GET /api/admin/backup.' }),
+  action: Type.Optional(Type.Union([Type.Literal('preview'), Type.Literal('restore')], { default: 'preview' })),
+});
+
+export const RestoreReportSchema = Type.Object({
+  createdAt: Timestamp,
+  appVersion: Type.String(),
+  schemaVersion: Type.Integer(),
+  upgradedFromSchemaVersion: Nullable(Type.Integer()),
+  counts: Type.Record(Type.String(), Type.Integer(), { description: 'Rows per content table of the backup.' }),
+  adminUsername: Nullable(Type.String()),
+  ignoredSettings: Type.Array(Type.Object({ key: Type.String(), reason: Type.String() })),
+  droppedFiles: Type.Array(Type.String()),
+  config: Type.Object({
+    included: Type.Boolean(),
+    applied: Type.Literal(false, { description: 'config.yaml is never restored.' }),
+    text: Nullable(Type.String()),
+    identical: Type.Boolean(),
+    diff: Type.Array(Type.String()),
+  }),
+  preRestoreBackup: Nullable(Type.String()),
+  warnings: Type.Array(Type.String(), {
+    description: 'Restore only: set-aside paths that could not be deleted and must be deleted by hand (BAK-4 step 6.2).',
+  }),
+});
+
+// ------------------------------------------------------------------ logs
+
+const Details = Type.Record(Type.String(), Type.Unknown(), { description: 'JSON summary; never secrets or bulk content.' });
+const LogLevelSchema = Type.Union([Type.Literal('info'), Type.Literal('warn'), Type.Literal('error'), Type.Literal('fatal')]);
+const OutcomeSchema = Type.Union([
+  Type.Literal('success'), Type.Literal('denied'), Type.Literal('rate_limited'), Type.Literal('failure'),
+]);
+const ActorTypeSchema = Type.Union([Type.Literal('admin'), Type.Literal('member'), Type.Literal('anonymous')]);
+const FilterText = Type.String({ minLength: 1, maxLength: 200 });
+const TimeFilter = Type.String({ minLength: 1, maxLength: 40, description: 'ISO 8601 UTC timestamp.' });
+const ExportFormat = Type.Union([Type.Literal('jsonl'), Type.Literal('csv')], { default: 'jsonl' });
+const paging = {
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
+  cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: 'Opaque cursor from nextCursor.' })),
+};
+
+export const ServerLogEntrySchema = Type.Object({
+  id: Uuid,
+  at: Timestamp,
+  level: LogLevelSchema,
+  source: Type.String({ description: 'Subsystem: startup, shutdown, config, migrations, retention, backup, http or server.' }),
+  message: Type.String(),
+  requestId: Nullable(Type.String({ description: 'Request ID shared with the audit entry of the same request.' })),
+  details: Details,
+}, { additionalProperties: false });
+
+export const AuditEntrySchema = Type.Object({
+  id: Uuid,
+  at: Timestamp,
+  lastAt: Timestamp,
+  count: Type.Integer({ description: 'Number of identical events; failed attempts within 60 seconds are coalesced.' }),
+  actorType: ActorTypeSchema,
+  actor: Nullable(Type.String({ description: 'Admin username, or the AGT username of an anonymous submitter.' })),
+  ipHash: Nullable(Type.String({ description: 'Pseudonymous client address (HMAC); never the raw IP.' })),
+  client: Type.Union([Type.Literal('web'), Type.Literal('api')]),
+  action: Type.String({ description: 'The operationId of the route.' }),
+  method: Type.String(),
+  route: Type.String({ description: 'Route pattern, without the query string.' }),
+  targetType: Nullable(Type.String()),
+  targetId: Nullable(Type.String()),
+  outcome: OutcomeSchema,
+  statusCode: Type.Integer(),
+  requestId: Nullable(Type.String()),
+  details: Details,
+}, { additionalProperties: false });
+
+const serverLogFilters = {
+  level: Type.Optional(LogLevelSchema),
+  source: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  from: Type.Optional(TimeFilter),
+  to: Type.Optional(TimeFilter),
+  q: Type.Optional(FilterText),
+};
+
+const auditLogFilters = {
+  actorType: Type.Optional(ActorTypeSchema),
+  action: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+  outcome: Type.Optional(OutcomeSchema),
+  targetType: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  targetId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  from: Type.Optional(TimeFilter),
+  to: Type.Optional(TimeFilter),
+  q: Type.Optional(FilterText),
+};
+
+export const ServerLogQuerySchema = Type.Object({ ...serverLogFilters, ...paging }, { additionalProperties: false });
+export const ServerLogExportQuerySchema = Type.Object({ ...serverLogFilters, format: Type.Optional(ExportFormat) }, { additionalProperties: false });
+export const AuditLogQuerySchema = Type.Object({ ...auditLogFilters, ...paging }, { additionalProperties: false });
+export const AuditLogExportQuerySchema = Type.Object({ ...auditLogFilters, format: Type.Optional(ExportFormat) }, { additionalProperties: false });
+
+export const ServerLogPageSchema = Type.Object({ items: Type.Array(ServerLogEntrySchema), nextCursor: Nullable(Type.String()) });
+export const AuditLogPageSchema = Type.Object({ items: Type.Array(AuditEntrySchema), nextCursor: Nullable(Type.String()) });
+export const ServerLogSummarySchema = Type.Object({
+  unseenWarnings: Type.Integer({ description: 'warn entries since the last "seen" marker.' }),
+  unseenErrors: Type.Integer({ description: 'error and fatal entries since the last "seen" marker.' }),
+});

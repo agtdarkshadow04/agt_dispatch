@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: npm run check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Every install script has a decision (STACK-7)
+        run: |
+          npm install-scripts ls
+          npm install-scripts ls --json | node -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).allowScripts.length ? 1 : 0)'
+      - run: npm run check
+
+  e2e:
+    name: npm run test:e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The project's own Playwright installs the matching Chromium and its system libraries (TEST-6).
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  docker:
+    name: Docker Compose smoke test (TEST-8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # As the README's Installation says: config.yaml and .env first.
+      - name: Configuration
+        run: |
+          cp config.example.yaml config.yaml
+          cp .env.example .env
+          sed -i 's/^AGT_DISPATCH_SETUP_PASSWORD=$/AGT_DISPATCH_SETUP_PASSWORD=ci-smoke-test-setup-password/' .env
+          grep -qx 'AGT_DISPATCH_SETUP_PASSWORD=ci-smoke-test-setup-password' .env
+      - run: docker compose config --quiet
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: The service is healthy, answers on loopback only, and is ready for first-run setup
+        run: |
+          set -x
+          docker compose ps
+          app="$(docker compose ps -q dispatch)"
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$app")" = healthy
+          test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' "$app")" = 'node true'
+          curl -fsS http://127.0.0.1:8084/api/health | grep -q '"status":"ok"'
+          status="$(curl -fsS http://127.0.0.1:8084/api/setup/status)"
+          echo "$status" | grep -q '"adminExists":false'
+          echo "$status" | grep -q '"setupPasswordConfigured":true'
+          test "$(docker port "$app")" = '8084/tcp -> 127.0.0.1:8084'
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - run: docker compose down -v
+        if: always()
+
+  local-install:
+    name: Local installation smoke test (TEST-8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # The README's own commands, so the test cannot drift from the docs: the four indented bash blocks under
+      # "### Local installation (Ubuntu/Debian)", in order, with this checkout instead of a clone of a release tag, and
+      # the two "Edit" steps between blocks 3 and 4 done for the test. Each change must apply, or the README changed
+      # and this job needs a look.
+      - name: Install scripts from the README
+        run: |
+          awk '
+            /^### / { section = ($0 ~ /^### Local installation/) }
+            section && /^   ```bash$/ { block += 1; file = "step-" block ".sh"; printf "" > file; inside = 1; next }
+            section && inside && /^   ```$/ { inside = 0; next }
+            section && inside { sub(/^   /, ""); print >> file }
+          ' README.md
+          test -f step-4.sh && test ! -f step-5.sh
+          grep -qx 'sudo git clone https://github.com/agtdarkshadow04/agt_dispatch.git /opt/agt-dispatch' step-2.sh
+          grep -qx 'sudo git -C /opt/agt-dispatch checkout vX.Y.Z' step-2.sh
+          sed -i \
+            -e 's|^sudo git clone https://github.com/agtdarkshadow04/agt_dispatch.git /opt/agt-dispatch$|sudo cp -a "$GITHUB_WORKSPACE" /opt/agt-dispatch|' \
+            -e '/^sudo git -C \/opt\/agt-dispatch checkout vX.Y.Z$/d' \
+            step-2.sh
+          # The two "Edit" steps the README describes after step 3.
+          {
+            echo 'printf "storage:\n  dataDir: /var/lib/agt-dispatch\n" | sudo tee -a /etc/agt-dispatch/config.yaml > /dev/null'
+            echo 'sudo sed -i "s/^AGT_DISPATCH_SETUP_PASSWORD=$/AGT_DISPATCH_SETUP_PASSWORD=ci-smoke-test-setup-password/" /etc/agt-dispatch/.env'
+            echo 'sudo grep -qx "AGT_DISPATCH_SETUP_PASSWORD=ci-smoke-test-setup-password" /etc/agt-dispatch/.env'
+          } >> step-3.sh
+          head -n 100 step-*.sh
+      # The runner's own Node.js in /usr/local/bin comes first in sudo's PATH and would shadow the README's NodeSource
+      # install in /usr/bin, which the unit runs.
+      - name: Remove the runner's preinstalled Node.js
+        run: sudo rm -f /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+      # Steps 2 and 3 run in /opt/agt-dispatch, as the README's `cd` leaves the reader there.
+      - name: Install as the README says
+        run: |
+          cat step-1.sh step-2.sh step-3.sh step-4.sh > install.sh
+          bash -euxo pipefail install.sh
+      - name: The service runs, answers on loopback only, keeps its data in /var/lib/agt-dispatch, and is ready for first-run setup
+        run: |
+          set -x
+          for attempt in $(seq 30); do curl -fsS http://127.0.0.1:8084/api/health && break; sleep 1; done
+          systemctl is-active agt-dispatch
+          test "$(node --version | cut -d. -f1)" = v26
+          curl -fsS http://127.0.0.1:8084/api/health | grep -q '"status":"ok"'
+          status="$(curl -fsS http://127.0.0.1:8084/api/setup/status)"
+          echo "$status" | grep -q '"adminExists":false'
+          echo "$status" | grep -q '"setupPasswordConfigured":true'
+          test "$(ss -Hltn 'sport = :8084' | awk '{ print $4 }')" = '127.0.0.1:8084'
+          sudo test -f /var/lib/agt-dispatch/agt-dispatch.sqlite
+          sudo test -f /var/lib/agt-dispatch/logs.sqlite
+          test -z "$(sudo find /var/lib/agt-dispatch ! -user agt-dispatch)"
+          ! sudo journalctl -u agt-dispatch -o cat | grep -E '"level":(50|60)'
+      - name: Service status, hardening and logs
+        if: always()
+        run: |
+          systemctl status agt-dispatch --no-pager || true
+          systemd-analyze security agt-dispatch --no-pager || true
+          sudo journalctl -u agt-dispatch --no-pager -o cat || true

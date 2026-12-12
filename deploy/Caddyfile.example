@@ -1,0 +1,15 @@
+# Example Caddy configuration: HTTPS in front of AGT Dispatch.
+# Caddy obtains and renews the TLS certificate automatically.
+#
+# Replace log.example.org with your domain, then in config.yaml set
+# server.trustProxy to the address the app sees Caddy connect from:
+#   server:
+#     trustProxy: 127.0.0.1     # local installation
+#     # trustProxy: 172.16.0.0/12  # Docker: the Docker network's gateway or Caddy's container address/CIDR
+# The defaults already keep the app reachable from this host only (server.host
+# 127.0.0.1, or the port published on 127.0.0.1 with Docker), which suits Caddy
+# on the same host. Keep session.secureCookie: auto so the admin cookie is Secure.
+
+log.example.org {
+	reverse_proxy 127.0.0.1:8084
+}

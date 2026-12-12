@@ -1,0 +1,43 @@
+# systemd unit for a local (non-Docker) installation of AGT Dispatch.
+# Install: sudo cp deploy/agt-dispatch.service /etc/systemd/system/
+# See "Local installation (Ubuntu/Debian)" in README.md.
+
+[Unit]
+Description=AGT Dispatch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agt-dispatch
+Group=agt-dispatch
+WorkingDirectory=/opt/agt-dispatch
+Environment=NODE_ENV=production
+Environment=AGT_DISPATCH_CONFIG_FILE=/etc/agt-dispatch/config.yaml
+# Secrets and bootstrap values (AGT_DISPATCH_SETUP_PASSWORD). Optional: the leading "-".
+EnvironmentFile=-/etc/agt-dispatch/.env
+ExecStart=/usr/bin/node dist-server/index.mjs
+Restart=on-failure
+RestartSec=5
+
+# /var/lib/agt-dispatch: database, uploads and backups (storage.dataDir).
+StateDirectory=agt-dispatch
+StateDirectoryMode=0750
+UMask=0027
+
+# Hardening. Do not add MemoryDenyWriteExecute=true: it breaks the V8 JIT.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
