@@ -71,6 +71,7 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
       tags: [
         { name: 'public', description: 'Anonymous reads.' },
         { name: 'articles', description: 'Reading articles, each at or below the reader\'s security level, and categories.' },
+        { name: 'writing', description: 'Writing and review: drafts, the review queue, approval, proposed edits, deletion (members and the Admin).' },
         { name: 'auth', description: 'First-run setup, admin sign-in, and members\' sign-in, session and password.' },
         { name: 'members', description: 'The Admin\'s Members tab: member accounts and AGT sign-in\'s status.' },
         { name: 'admin', description: 'Admin account and dashboard settings.' },

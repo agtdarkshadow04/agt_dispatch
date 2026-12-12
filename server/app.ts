@@ -14,6 +14,8 @@ import type { FieldError } from '../src/lib/errors';
 import type { PublicSettings } from '../src/lib/api';
 import { registerAdminRoutes } from './adminRoutes';
 import { registerArticleRoutes } from './articleRoutes';
+import { registerArticleWriteRoutes } from './articleWriteRoutes';
+import { scheduleArticleJob } from './articleWorkflow';
 import { iamStatus } from './iam';
 import { registerMemberRoutes } from './memberRoutes';
 import { applyRememberMeLimits } from './members';
@@ -130,6 +132,8 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
     genReqId: () => randomUUID(),
     trustProxy: context.config.trustProxy,
     bodyLimit: BODY_LIMIT_BYTES,
+    // An undeclared property answers 400 validation_failed instead of being dropped (docs/API.md, Conventions).
+    ajv: { customOptions: { removeAdditional: false } },
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   // Cookies first: the lock's onRequest hook reads the session cookie of a failed restore's recovery session.
@@ -140,6 +144,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   await registerOpenApi(app, context.version);
   registerAudit(app, context);
   scheduleRetention(app, context);
+  scheduleArticleJob(app, context);
   await app.register(fastifyMultipart, { throwFileSizeLimit: true });
   await app.register(fastifyRateLimit, {
     global: false,
@@ -340,6 +345,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   await app.register(async (admin) => registerAdminRoutes(admin, context));
   registerMemberRoutes(app, context);
   registerArticleRoutes(app, context);
+  registerArticleWriteRoutes(app, context);
 
   // ------------------------------------------------------------- built SPA
 

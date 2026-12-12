@@ -65,3 +65,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     `GET /api/categories`, and the Chief Editors' `/api/member/categories` routes.
   - New runtime dependencies `react-markdown` and `remark-gfm` render article bodies, as in the AGT Event Calendar.
   - Backups count articles in their summary.
+- **Writing and review: the API** ([#8](https://github.com/agtdarkshadow04/agt_dispatch/issues/8), plan §3, §4; the
+  writing pages and the Admin's Articles tab follow):
+  - **Drafts:** Reporters and above write drafts, saved on the server; only their author sees one, and deletes it
+    for good. The release date and category are required even in a draft.
+  - **Review:** submitting, withdrawing, asking for changes with a note, rejecting and redrafting. The review queue
+    is oldest first; Editors approve (their own drafts too) with the final level, release date, category,
+    civilization and **Announce on Discord** (level 0 only, sent from #11). A release date after today schedules the
+    article, and a job publishes it at the start of that day (UTC); Editors publish it now or unschedule it.
+  - **Levels:** nobody sets a level above their own, and moderation covers only articles at or below the member's
+    level; Reporters may not submit a past release date.
+  - **After approval:** Editors edit in place ("Updated"), unpublish and publish again; a Reporter proposes edits of
+    their own published article, which an Editor accepts, sends back or rejects. Raising an article above level 0
+    clears Announce on Discord and unpins it.
+  - **Pinning:** Chief Editors and the Admin pin one published level-0 article; unpublishing or deleting it unpins it.
+  - **Deletion:** authors request the deletion of their approved articles; Chief Editors and the Admin decide, and
+    delete and restore articles. A deleted article disappears at once, stays restorable for 30 days, and is then
+    removed for good by the article job, which runs every five minutes.
+  - **History:** every change is at the article's version (`409 conflict` otherwise) and adds a history entry.
+  - **API:** `/api/member/articles*` (with `GET /api/member/articles/counts` for the header) and the Admin's
+    `/api/admin/articles*`, which moderate every level but never edit content; error code `revision_open`.

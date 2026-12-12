@@ -130,8 +130,8 @@ const hasControlCharacters = (value: string) => /[\u0000-\u0008\u000b\u000c\u000
 const isSingleLine = (value: string) => !/[\r\n]/.test(value);
 
 /**
- * An article's fields (plan §5.1). A draft may leave the title, body, release date and category empty; submitting
- * and approving check the complete article. Text is trimmed except the body, which stays as written. Whether the
+ * An article's fields (plan §5.1). A draft may leave the title and body empty; submitting and approving check the
+ * complete article. The release date and category are required even in a draft, which the table stores with both. Text is trimmed except the body, which stays as written. Whether the
  * category is active, the civilization selected, the level within the writer's own and a past release date allowed
  * are the server's checks, since they depend on the database and the writer (plan §3, §4).
  */
@@ -167,16 +167,16 @@ export function validateArticleInput(raw: unknown, options: { draft?: boolean } 
   else if (hasControlCharacters(body)) errors.push(fieldError('body', 'invalid_format', 'The body'));
 
   const releaseDate = text('releaseDate', 'The release date').trim();
-  if (!releaseDate && required) errors.push(fieldError('releaseDate', 'required', 'The release date'));
-  else if (releaseDate && !isIsoDate(releaseDate)) errors.push(fieldError('releaseDate', 'invalid_format', 'The release date'));
+  if (!releaseDate) errors.push(fieldError('releaseDate', 'required', 'The release date'));
+  else if (!isIsoDate(releaseDate)) errors.push(fieldError('releaseDate', 'invalid_format', 'The release date'));
 
   const location = text('location', 'The location').trim();
   if (lengthOf(location) > ARTICLE_LIMITS.location.max) errors.push(fieldError('location', 'too_long', 'The location', { max: ARTICLE_LIMITS.location.max }));
   else if (hasControlCharacters(location) || !isSingleLine(location)) errors.push(fieldError('location', 'invalid_format', 'The location'));
 
   const categoryId = text('categoryId', 'The category').trim().toLowerCase();
-  if (!categoryId && required) errors.push(fieldError('categoryId', 'required', 'The category'));
-  else if (categoryId && !isUuidV4(categoryId)) errors.push(fieldError('categoryId', 'invalid_format', 'The category'));
+  if (!categoryId) errors.push(fieldError('categoryId', 'required', 'The category'));
+  else if (!isUuidV4(categoryId)) errors.push(fieldError('categoryId', 'invalid_format', 'The category'));
 
   const civilization = text('civilizationId', 'The civilization').trim().toLowerCase();
   if (civilization && !isUuidV4(civilization)) errors.push(fieldError('civilizationId', 'invalid_format', 'The civilization'));

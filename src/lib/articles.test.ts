@@ -50,12 +50,15 @@ describe('validateArticleInput (plan §5.1)', () => {
     });
   });
 
-  it('requires the title, body, date and category, except in a draft', () => {
+  it('requires the title, body, date and category; a draft only the date and category', () => {
     const result = validateArticleInput({});
     assert.ok(!result.ok);
     assert.deepEqual(result.errors.map((error) => [error.field, error.code]),
       [['title', 'required'], ['body', 'required'], ['releaseDate', 'required'], ['categoryId', 'required']]);
-    assert.ok(validateArticleInput({}, { draft: true }).ok);
+    const draft = validateArticleInput({}, { draft: true });
+    assert.ok(!draft.ok);
+    assert.deepEqual(draft.errors.map((error) => [error.field, error.code]), [['releaseDate', 'required'], ['categoryId', 'required']]);
+    assert.ok(validateArticleInput({ releaseDate: complete.releaseDate, categoryId: complete.categoryId }, { draft: true }).ok);
   });
 
   it('refuses unknown fields, long or multi-line text, wrong dates, IDs and levels', () => {

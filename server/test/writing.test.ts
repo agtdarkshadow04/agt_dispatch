@@ -1,0 +1,407 @@
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import type { MemberRole, SecurityLevel } from '../../src/lib/api';
+import { daysBefore, utcToday } from '../../src/lib/articles';
+import { ArticleService } from '../articleWorkflow';
+import { asOperationOwner } from '../dataWrite';
+import { getArticleRecord, listCategories, listCivilizations } from '../repository';
+import { CSRF, createMember, createTestServer, memberCookie, seedArticle, setupAdmin } from './helpers';
+import type { TestServer } from './helpers';
+
+// Writing and review (#8, docs/PLAN.md §3, §4): drafts, the review queue, approval and scheduling, the state machine
+// at a version, moderation within the actor's level, editing in place, proposed edits, pinning, deletion with its
+// requests and the Deleted list, the Admin's Articles tab, and the jobs.
+
+const servers: TestServer[] = [];
+after(async () => { for (const server of servers) await server.close(); });
+async function server() {
+  const created = await createTestServer();
+  servers.push(created);
+  return created;
+}
+
+const today = utcToday();
+const tomorrow = daysBefore(today, -1);
+const yesterday = daysBefore(today, 1);
+
+interface Article { id: string; status: string; version: number; actions: string[]; securityLevel: number | null; pinned: boolean; announce: boolean; lastEditedAt: string | null; deletedAt: string | null; title: string; body: string; events: { action: string; note: string; details: Record<string, unknown> }[]; revision: { version: number; status: string; content: { title: string } } | null; deletionRequest: { status: string } | null }
+
+interface Fixture {
+  test: TestServer;
+  category: string;
+  cookies: Record<string, string>;
+  admin: string;
+}
+
+/** A server with a Reporter, an Editor and a Chief Editor at the given levels, and a Reader, all signed in. */
+async function fixture(levels: { reporter?: number; editor?: number; chief?: number } = {}): Promise<Fixture> {
+  const test = await server();
+  const admin = await setupAdmin(test);
+  const people: [string, MemberRole, number][] = [
+    ['reporter', 'Reporter', levels.reporter ?? 1], ['editor', 'Editor', levels.editor ?? 1],
+    ['chief', 'Chief Editor', levels.chief ?? 5], ['reader', 'Reader', 5], ['other', 'Reporter', 5],
+  ];
+  const cookies: Record<string, string> = {};
+  for (const [username, role, level] of people) {
+    await createMember(test, { username, displayName: `${role} ${username}`, role, securityLevel: level as SecurityLevel });
+    cookies[username] = await memberCookie(test, username);
+  }
+  return { test, category: listCategories(test.context.db)[0].id, cookies, admin };
+}
+
+const call = (f: Fixture, who: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: unknown) =>
+  f.test.app.inject({
+    method, url: who === 'admin' ? url.replace('/api/member/', '/api/admin/') : url,
+    headers: { ...CSRF, cookie: who === 'admin' ? f.admin : f.cookies[who] }, ...(payload === undefined ? {} : { payload: payload as object }),
+  });
+
+async function ok(response: Awaited<ReturnType<typeof call>>, status = 200): Promise<Article> {
+  assert.equal(response.statusCode, status, response.body);
+  return response.statusCode === 204 ? (undefined as unknown as Article) : (response.json().article ?? response.json());
+}
+
+const draftBody = (f: Fixture, extra: Record<string, unknown> = {}) => ({
+  title: 'Crash landing on Eissentam', body: 'The **whole** story.', releaseDate: today, categoryId: f.category, ...extra,
+});
+
+async function draft(f: Fixture, who = 'reporter', extra: Record<string, unknown> = {}): Promise<Article> {
+  return ok(await call(f, who, 'POST', '/api/member/articles', draftBody(f, extra)), 201);
+}
+
+async function submitted(f: Fixture, who = 'reporter', extra: Record<string, unknown> = {}): Promise<Article> {
+  const article = await draft(f, who, extra);
+  return ok(await call(f, who, 'POST', `/api/member/articles/${article.id}/submit`, { version: article.version }));
+}
+
+const approval = (f: Fixture, article: Article, extra: Record<string, unknown> = {}) => ({
+  version: article.version, securityLevel: 0, releaseDate: today, categoryId: f.category, civilizationId: null, announce: false, ...extra,
+});
+
+async function published(f: Fixture, extra: Record<string, unknown> = {}): Promise<Article> {
+  const article = await submitted(f);
+  return ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, extra)));
+}
+
+const readable = async (f: Fixture, id: string) => (await f.test.app.inject({ method: 'GET', url: `/api/articles/${id}` })).statusCode === 200;
+const fieldCodes = (response: Awaited<ReturnType<typeof call>>) =>
+  (response.json().fields ?? []).map((field: { field: string; code: string }) => `${field.field}:${field.code}`);
+
+describe('drafts (plan §4)', () => {
+  it('are created by Reporters, seen and autosaved only by their author, and discarded for good', async () => {
+    const f = await fixture();
+    const article = await draft(f);
+    assert.equal(article.status, 'draft');
+    assert.deepEqual(article.actions, ['edit', 'submit', 'discard']);
+    for (const who of ['editor', 'chief', 'other', 'reader', 'admin']) {
+      assert.equal((await call(f, who, 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, `${who} does not see the draft`);
+    }
+    assert.equal(await readable(f, article.id), false);
+    const saved = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), title: '', body: '', version: article.version }));
+    assert.equal(saved.title, '', 'a draft may be incomplete');
+    assert.equal(saved.events.filter((event) => event.action === 'edited').length, 0, 'the author\'s own edits are not history');
+    const mine = (await call(f, 'reporter', 'GET', '/api/member/articles')).json();
+    assert.deepEqual(mine.items.map((item: Article) => item.id), [article.id]);
+    assert.equal((await call(f, 'reporter', 'DELETE', `/api/member/articles/${article.id}?version=${article.version}`)).statusCode, 409, 'a stale version');
+    await ok(await call(f, 'reporter', 'DELETE', `/api/member/articles/${article.id}?version=${saved.version}`), 204);
+    assert.equal(getArticleRecord(f.test.context.db, article.id), null);
+  });
+
+  it('are refused to Readers, and never above the writer\'s own level', async () => {
+    const f = await fixture({ reporter: 1 });
+    assert.equal((await call(f, 'reader', 'POST', '/api/member/articles', draftBody(f))).statusCode, 403);
+    const response = await call(f, 'reporter', 'POST', '/api/member/articles', draftBody(f, { suggestedLevel: 2 }));
+    assert.equal(response.statusCode, 400);
+    assert.deepEqual(fieldCodes(response), ['suggestedLevel:not_allowed']);
+    assert.deepEqual(fieldCodes(await call(f, 'reporter', 'POST', '/api/member/articles', draftBody(f, { categoryId: undefined }))), ['categoryId:required']);
+  });
+
+  it('only offer active categories and selected civilizations', async () => {
+    const f = await fixture();
+    const retired = listCategories(f.test.context.db)[1];
+    asOperationOwner(() => f.test.context.db.prepare('UPDATE categories SET active = 0 WHERE id = ?').run(retired.id));
+    const civilization = listCivilizations(f.test.context.db)[0];
+    asOperationOwner(() => f.test.context.db.prepare('UPDATE civilizations SET selected = 0 WHERE id = ?').run(civilization.id));
+    const response = await call(f, 'reporter', 'POST', '/api/member/articles', draftBody(f, { categoryId: retired.id, civilizationId: civilization.id }));
+    assert.deepEqual(fieldCodes(response), ['categoryId:not_allowed', 'civilizationId:not_allowed']);
+  });
+});
+
+describe('submission and review (plan §4)', () => {
+  it('refuses a Reporter\'s past release date, but lets an Editor approve with one', async () => {
+    const f = await fixture();
+    const article = await draft(f, 'reporter', { releaseDate: yesterday });
+    const refused = await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/submit`, { version: article.version });
+    assert.deepEqual(fieldCodes(refused), ['releaseDate:not_allowed']);
+    const fixed = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), version: article.version }));
+    const sent = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/submit`, { version: fixed.version }));
+    assert.equal(sent.status, 'submitted');
+    const approved = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, sent, { releaseDate: yesterday })));
+    assert.equal(approved.status, 'published');
+    assert.equal(await readable(f, article.id), true);
+  });
+
+  it('keeps the queue oldest first, within the Editor\'s level, with the header counts', async () => {
+    const f = await fixture({ reporter: 5, editor: 1 });
+    const first = await submitted(f, 'reporter', { title: 'First' });
+    const restricted = await submitted(f, 'reporter', { title: 'Restricted', suggestedLevel: 3 });
+    const second = await submitted(f, 'reporter', { title: 'Second', suggestedLevel: 1 });
+    const queue = (await call(f, 'editor', 'GET', '/api/member/articles?scope=queue')).json();
+    assert.deepEqual(queue.items.map((item: Article) => item.title), ['First', 'Second']);
+    assert.equal((await call(f, 'editor', 'GET', `/api/member/articles/${restricted.id}`)).statusCode, 404, 'above the Editor\'s level');
+    assert.equal((await call(f, 'editor', 'POST', `/api/member/articles/${restricted.id}/approve`, approval(f, restricted))).statusCode, 404);
+    assert.deepEqual((await call(f, 'editor', 'GET', '/api/member/articles/counts')).json(), { changesRequested: 0, review: 2, deletionRequests: null });
+    assert.deepEqual((await call(f, 'chief', 'GET', '/api/member/articles/counts')).json(), { changesRequested: 0, review: 3, deletionRequests: 0 });
+    assert.deepEqual((await call(f, 'reporter', 'GET', '/api/member/articles/counts')).json(), { changesRequested: 0, review: null, deletionRequests: null });
+    assert.equal((await call(f, 'reporter', 'GET', '/api/member/articles?scope=queue')).statusCode, 403);
+    const page = (await call(f, 'chief', 'GET', '/api/member/articles?scope=queue&limit=2')).json();
+    const rest = (await call(f, 'chief', 'GET', `/api/member/articles?scope=queue&cursor=${page.nextCursor}`)).json();
+    assert.deepEqual([...page.items, ...rest.items].map((item: Article) => item.id), [first.id, restricted.id, second.id]);
+    assert.equal(rest.nextCursor, null);
+  });
+
+  it('sets the final level no higher than the approver\'s, and Announce on Discord at level 0 only', async () => {
+    const f = await fixture({ editor: 1 });
+    const article = await submitted(f);
+    assert.deepEqual(fieldCodes(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel: 2 }))), ['securityLevel:not_allowed']);
+    assert.deepEqual(fieldCodes(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel: 1, announce: true }))), ['announce:not_allowed']);
+    const approved = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel: 5 })));
+    assert.equal(approved.securityLevel, 5, 'the Admin sets any level');
+    assert.equal((await call(f, 'editor', 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, 'now above the Editor');
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, 'and above its author');
+    const mine = (await call(f, 'reporter', 'GET', '/api/member/articles?scope=mine')).json();
+    assert.equal(mine.items.some((item: { id: string }) => item.id === article.id), false, 'not in the author\'s list either (plan §3)');
+  });
+
+  it('refuses a level outside 0–5 with 400, never 500', async () => {
+    const f = await fixture({ editor: 5 });
+    const article = await submitted(f);
+    for (const securityLevel of [-1, 6]) {
+      const response = await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article, { securityLevel }));
+      assert.equal(response.statusCode, 400, response.body);
+    }
+    const live = await published(f);
+    const response = await call(f, 'editor', 'PUT', `/api/member/articles/${live.id}`, { ...draftBody(f), version: live.version, securityLevel: -1 });
+    assert.equal(response.statusCode, 400, response.body);
+  });
+
+  it('schedules a future release date, which the job publishes on its day; publish now and unschedule', async () => {
+    const f = await fixture();
+    const article = await published(f, { releaseDate: tomorrow, announce: true });
+    assert.equal(article.status, 'scheduled');
+    assert.equal(article.announce, true);
+    assert.equal(await readable(f, article.id), false);
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`)).json().actions.includes('edit'), false, 'the author no longer edits it');
+    const service = new ArticleService(f.test.context);
+    assert.equal(asOperationOwner(() => service.publishDue(today)), 0);
+    assert.equal(asOperationOwner(() => service.publishDue(tomorrow)), 1);
+    const live = await ok(await call(f, 'editor', 'GET', `/api/member/articles/${article.id}`));
+    assert.equal(live.status, 'published');
+    assert.equal(live.events.at(-1)?.action, 'published');
+
+    const later = await published(f, { releaseDate: tomorrow });
+    const back = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${later.id}/unschedule`, { version: later.version }));
+    assert.equal(back.status, 'submitted');
+
+    const again = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${later.id}/approve`, approval(f, back, { releaseDate: tomorrow })));
+    const now = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${later.id}/publish-now`, { version: again.version }));
+    assert.equal(now.status, 'published');
+    assert.equal(await readable(f, later.id), true);
+  });
+
+  it('clears the final level and Announce on Discord when unscheduling, so the author can fix it again', async () => {
+    const f = await fixture({ editor: 3 });
+    const high = await published(f, { releaseDate: tomorrow, securityLevel: 3 });
+    assert.equal(high.status, 'scheduled');
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles/${high.id}`)).statusCode, 404, 'above its level-1 author');
+    const unscheduled = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${high.id}/unschedule`, { version: high.version }));
+    assert.equal(unscheduled.securityLevel, null, 'unscheduling clears the final level');
+    const sentBack = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${high.id}/request-changes`, { version: unscheduled.version, note: 'More detail.' }));
+    assert.equal(sentBack.status, 'changes_requested');
+    const own = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${high.id}`));
+    assert.ok(own.actions.includes('edit'), 'its author can fix it again');
+
+    const flagged = await published(f, { releaseDate: tomorrow, announce: true });
+    const cleared = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${flagged.id}/unschedule`, { version: flagged.version }));
+    assert.equal(cleared.announce, false, 'and Announce on Discord');
+    const withdrawn = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${flagged.id}/withdraw`, { version: cleared.version }));
+    assert.equal(withdrawn.announce, false, 'so a draft never carries the flag');
+  });
+
+  it('sends articles back with a note, takes them back and redrafts rejected ones, always at a version', async () => {
+    const f = await fixture();
+    const article = await submitted(f);
+    assert.deepEqual(fieldCodes(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/request-changes`, { version: article.version })), ['note:required']);
+    const back = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/request-changes`, { version: article.version, note: 'Add a source.' }));
+    assert.equal(back.status, 'changes_requested');
+    const stale = await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/reject`, { version: article.version });
+    assert.equal(stale.statusCode, 409);
+    assert.equal(stale.json().error, 'conflict');
+    const seen = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`));
+    assert.equal(seen.events.at(-1)?.note, 'Add a source.');
+    assert.equal((await call(f, 'reporter', 'GET', '/api/member/articles/counts')).json().changesRequested, 1);
+    const again = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/submit`, { version: seen.version }));
+    assert.equal(again.events.at(-1)?.action, 'resubmitted');
+    const rejected = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/reject`, { version: again.version }));
+    assert.deepEqual(rejected.actions, [], 'an Editor does nothing more with a rejected article');
+    assert.deepEqual((await ok(await call(f, 'chief', 'GET', `/api/member/articles/${article.id}`))).actions, ['edit', 'delete']);
+    const mine = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`));
+    assert.deepEqual(mine.actions, ['redraft', 'discard']);
+    const redrafted = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/redraft`, { version: mine.version }));
+    assert.equal(redrafted.status, 'draft');
+    const sent = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/submit`, { version: redrafted.version }));
+    const withdrawn = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/withdraw`, { version: sent.version }));
+    assert.equal(withdrawn.status, 'draft');
+    assert.equal((await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, withdrawn))).statusCode, 404, 'a draft again');
+  });
+
+  it('lets Editors approve their own drafts directly', async () => {
+    const f = await fixture();
+    const article = await draft(f, 'editor');
+    assert.ok(article.actions.includes('approve'));
+    const approved = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article)));
+    assert.equal(approved.status, 'published');
+  });
+});
+
+describe('editing, pinning and proposed edits (plan §4)', () => {
+  it('lets Editors edit published articles in place; a higher level clears the flag and unpins', async () => {
+    const f = await fixture();
+    const article = await published(f, { announce: true });
+    const pinned = await ok(await call(f, 'chief', 'POST', `/api/member/articles/${article.id}/pin`, { version: article.version }));
+    assert.equal(pinned.pinned, true);
+    assert.equal((await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/pin`, { version: pinned.version })).statusCode, 403, 'Chief Editors pin');
+    const edited = await ok(await call(f, 'editor', 'PUT', `/api/member/articles/${article.id}`, {
+      ...draftBody(f), title: 'Corrected title', securityLevel: 1, version: pinned.version,
+    }));
+    assert.equal(edited.title, 'Corrected title');
+    assert.ok(edited.lastEditedAt, 'shown as Updated');
+    assert.deepEqual([edited.securityLevel, edited.pinned, edited.announce], [1, false, false]);
+    assert.deepEqual(edited.events.slice(-3).map((event) => event.action), ['edited', 'announce_cleared', 'unpinned']);
+    assert.deepEqual(edited.events.at(-3)?.details, { changed: ['title', 'securityLevel', 'announce'], level: { from: 0, to: 1 } });
+    assert.deepEqual(fieldCodes(await call(f, 'editor', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), securityLevel: 2, version: edited.version })), ['securityLevel:not_allowed']);
+    assert.deepEqual(fieldCodes(await call(f, 'editor', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), releaseDate: tomorrow, version: edited.version })), ['releaseDate:not_allowed']);
+    assert.equal((await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), version: edited.version })).statusCode, 403, 'the author proposes edits instead');
+  });
+
+  it('pins one article at a time; unpublishing unpins it', async () => {
+    const f = await fixture();
+    const one = await published(f);
+    const two = await published(f);
+    await ok(await call(f, 'chief', 'POST', `/api/member/articles/${one.id}/pin`, { version: one.version }));
+    const second = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${two.id}/pin`, { version: two.version }));
+    assert.equal(second.pinned, true);
+    const first = await ok(await call(f, 'chief', 'GET', `/api/member/articles/${one.id}`));
+    assert.equal(first.pinned, false);
+    assert.equal(first.events.at(-1)?.action, 'unpinned');
+    const down = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${two.id}/unpublish`, { version: second.version, note: 'Outdated' }));
+    assert.deepEqual([down.status, down.pinned], ['unpublished', false]);
+    assert.equal(await readable(f, two.id), false);
+    const up = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${two.id}/republish`, { version: down.version }));
+    assert.equal(up.status, 'published');
+  });
+
+  it('keeps a Reporter\'s proposed edit beside the live text until an Editor decides it', async () => {
+    const f = await fixture();
+    const article = await published(f);
+    const mine = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`));
+    assert.ok(mine.actions.includes('propose'));
+    const proposed = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}/revision`, {
+      version: mine.version, title: 'Better title', body: 'New body',
+    }));
+    assert.equal(proposed.revision?.content.title, 'Better title');
+    assert.equal(proposed.title, 'Crash landing on Eissentam', 'the published text stays live');
+    assert.equal((await call(f, 'editor', 'GET', '/api/member/articles/counts')).json().review, 1);
+    const blocked = await call(f, 'editor', 'PUT', `/api/member/articles/${article.id}`, { ...draftBody(f), version: proposed.version });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.json().error, 'revision_open');
+    assert.deepEqual(fieldCodes(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}/revision`, { version: proposed.version, releaseDate: today })), ['releaseDate:not_allowed']);
+    const back = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/revision/request-changes`, { revisionVersion: proposed.revision!.version, note: 'Shorter' }));
+    assert.equal(back.revision?.status, 'changes_requested');
+    assert.equal((await call(f, 'reporter', 'GET', '/api/member/articles/counts')).json().changesRequested, 1);
+    assert.equal((await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}/revision`, { version: back.version, title: 'Best title', body: 'New body' })).statusCode, 409, 'the open revision\'s version is needed');
+    const resent = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}/revision`, {
+      version: back.version, revisionVersion: back.revision!.version, title: 'Best title', body: 'New body',
+    }));
+    const accepted = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/revision/accept`, { revisionVersion: resent.revision!.version }));
+    assert.deepEqual([accepted.title, accepted.body, accepted.revision], ['Best title', 'New body', null]);
+    assert.ok(accepted.lastEditedAt);
+    assert.equal((await f.test.app.inject({ method: 'GET', url: `/api/articles/${article.id}` })).json().title, 'Best title');
+    const another = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${article.id}/revision`, { version: accepted.version, title: 'Oops', body: 'x' }));
+    const taken = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/revision/withdraw`, { revisionVersion: another.revision!.version }));
+    assert.equal(taken.revision, null);
+    assert.equal((await call(f, 'admin', 'POST', `/api/member/articles/${article.id}/revision/accept`, { revisionVersion: 1 })).statusCode, 404, 'the Admin decides no proposed edits');
+  });
+});
+
+describe('deletion (plan §4)', () => {
+  it('lets authors request it and Chief Editors decide; deleted articles vanish, restore within 30 days, then go', async () => {
+    const f = await fixture();
+    const article = await published(f);
+    assert.equal((await call(f, 'reporter', 'DELETE', `/api/member/articles/${article.id}?version=${article.version}`)).statusCode, 403, 'approved: no longer the author\'s to delete');
+    const current = await ok(await call(f, 'reporter', 'GET', `/api/member/articles/${article.id}`));
+    const requested = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/request-deletion`, { version: current.version, reason: 'Wrong system' }));
+    assert.equal(requested.deletionRequest?.status, 'open');
+    assert.equal(requested.actions.includes('requestDeletion'), false, 'one open request');
+    assert.equal((await call(f, 'chief', 'GET', '/api/member/articles/counts')).json().deletionRequests, 1);
+    assert.equal((await call(f, 'editor', 'GET', '/api/member/articles?scope=deletions')).statusCode, 403);
+    const declined = await ok(await call(f, 'chief', 'POST', `/api/member/articles/${article.id}/decline-deletion`, { version: requested.version, note: 'Still useful' }));
+    assert.equal(declined.deletionRequest?.status, 'declined');
+    const again = await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${article.id}/request-deletion`, { version: declined.version }));
+    const deleted = await ok(await call(f, 'chief', 'POST', `/api/member/articles/${article.id}/accept-deletion`, { version: again.version }));
+    assert.ok(deleted.deletedAt);
+    assert.deepEqual(deleted.actions, ['restore']);
+    assert.equal(await readable(f, article.id), false);
+    for (const who of ['reporter', 'editor']) assert.equal((await call(f, who, 'GET', `/api/member/articles/${article.id}`)).statusCode, 404, `${who} no longer sees it`);
+    const list = (await call(f, 'chief', 'GET', '/api/member/articles?scope=deleted')).json();
+    assert.deepEqual(list.items.map((item: Article) => item.id), [article.id]);
+    const restored = await ok(await call(f, 'chief', 'POST', `/api/member/articles/${article.id}/restore`, { version: deleted.version }));
+    assert.equal(restored.deletedAt, null);
+    assert.equal(await readable(f, article.id), true);
+
+    const gone = await ok(await call(f, 'admin', 'POST', `/api/member/articles/${article.id}/delete`, { version: restored.version }));
+    const service = new ArticleService(f.test.context);
+    assert.equal(asOperationOwner(() => service.purgeDeleted(new Date(Date.parse(gone.deletedAt!) + 29 * 86_400_000))), 0);
+    assert.equal(asOperationOwner(() => service.purgeDeleted(new Date(Date.parse(gone.deletedAt!) + 31 * 86_400_000))), 1);
+    assert.equal(getArticleRecord(f.test.context.db, article.id), null);
+  });
+
+  it('keeps Chief Editors to their own level', async () => {
+    const f = await fixture({ chief: 1 });
+    const high = seedArticle(f.test, { securityLevel: 3 });
+    assert.equal((await call(f, 'chief', 'POST', `/api/member/articles/${high}/delete`, { version: 1 })).statusCode, 404);
+    await ok(await call(f, 'admin', 'POST', `/api/member/articles/${high}/delete`, { version: 1 }));
+    assert.equal((await call(f, 'chief', 'GET', '/api/member/articles?scope=deleted')).json().items.length, 0);
+  });
+});
+
+describe('the Admin\'s Articles tab (plan §3)', () => {
+  it('lists every article but drafts, at every level, with counts, and never edits content', async () => {
+    const f = await fixture();
+    await draft(f);
+    const sent = await submitted(f, 'reporter', { title: 'Sent', suggestedLevel: 1 });
+    seedArticle(f.test, { title: 'Secret', securityLevel: 5 });
+    const list = (await call(f, 'admin', 'GET', '/api/admin/articles')).json();
+    assert.deepEqual(list.items.map((item: Article) => item.title).sort(), ['Secret', 'Sent']);
+    assert.deepEqual(list.counts, { review: 1, deletionRequests: 0, statuses: { published: 1, submitted: 1 } });
+    const queue = (await call(f, 'admin', 'GET', '/api/admin/articles?filter=queue')).json();
+    assert.deepEqual(queue.items.map((item: Article) => item.id), [sent.id]);
+    assert.equal((await call(f, 'admin', 'GET', '/api/admin/articles?filter=draft')).statusCode, 400);
+    const admin = await ok(await call(f, 'admin', 'GET', `/api/admin/articles/${sent.id}`));
+    assert.deepEqual(admin.actions, ['approve', 'requestChanges', 'reject', 'delete']);
+    assert.equal((await f.test.app.inject({ method: 'PUT', url: `/api/admin/articles/${sent.id}`, headers: { ...CSRF, cookie: f.admin }, payload: { version: 2 } })).statusCode, 404);
+    const unauthorised = await f.test.app.inject({ method: 'GET', url: '/api/admin/articles', headers: { cookie: f.cookies.chief } });
+    assert.equal(unauthorised.statusCode, 401, 'the member cookie is not the Admin\'s');
+  });
+});
+
+describe('audit (LOG-14)', () => {
+  it('records articles by ID, status and changed field names, never their text or notes', async () => {
+    const f = await fixture();
+    const article = await submitted(f);
+    await ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/request-changes`, { version: article.version, note: 'A private note' }));
+    const entries = f.test.context.logs.listAudit({}, 200).items;
+    const text = JSON.stringify(entries);
+    assert.ok(entries.some((entry) => entry.targetType === 'article' && entry.targetId === article.id));
+    for (const secret of ['Crash landing', 'whole', 'A private note']) assert.ok(!text.includes(secret), `${secret} is not audited`);
+  });
+});
