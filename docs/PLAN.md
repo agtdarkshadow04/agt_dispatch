@@ -2,9 +2,10 @@
 
 Status: reviewed, ready to build. This plan is for the maintainer, the reviewers from the AGT Discord thread, and the
 agents that build the app. It follows the
-[AGT Web Application Specification](https://github.com/agtdarkshadow04/agt_webapp_specification) **v8.0.0**
-(pinned at [`agt-webapp-spec.md`](agt-webapp-spec.md)); rule IDs below refer to that version. Step 1 (§11) adds three
-optional sections to the spec in 8.1.0, and the app moves to that version before it uses them (SPEC-3).
+[AGT Web Application Specification](https://github.com/agtdarkshadow04/agt_webapp_specification) **v8.1.0**
+(pinned at [`agt-webapp-spec.md`](agt-webapp-spec.md)); rule IDs below refer to that version. Step 1 (§11) added the
+three optional sections this app needs to the spec in 8.1.0: Discord webhooks (§10.9), fetching a public list
+(§10.10) and embeds (§10.11).
 
 ## 1. What we are building
 
@@ -190,14 +191,18 @@ load them from their hosts (SEC-14).
   - A new installation starts with the 44 current AGT affiliates selected:
     [`civilizations-seed.csv`](civilizations-seed.csv), as supplied by the maintainer (a migration seeds them).
   - **Sync now**, or automatically every `civilizations.syncIntervalHours` hours (`0`, the default, means manual
-    only), fetches `civilizations.syncUrl` (default `https://civ.nms-agt.com/civilizations.csv`). The sync reads the
-    `Civilization Name` column by its header and ignores other columns.
+    only), fetches `civilizations.sourceUrl` (default `https://civ.nms-agt.com/civilizations.csv`; empty turns
+    syncing off, FET-1). The sync reads the `Civilization Name` column by its header and ignores other columns.
+    Entries are keyed by their name only (`name_key`), so a renamed entry arrives as a new one and FET-4 has no
+    changed entries to hold.
   - New entries arrive unselected and marked **New**. An entry that left the directory becomes inactive: no longer
     offered, but kept on existing articles. A sync deletes nothing and never touches entries Chief Editors added by
     hand.
-  - Each sync writes one server log entry (source `civilizations`) with the counts added and deactivated. A failed
-    sync changes nothing and logs the reason (status or error class, never the response body).
-  - The fetch is an outbound request: it follows the spec section that step 1 adds (§11).
+  - The request and parsing happen outside the write lock; the changes and the sync's status are data writes
+    (FET-4, FET-5). Each sync writes one server log entry (source `fetch`, FET-6) with the counts added and
+    deactivated. A failed sync changes no entry, records its reason code on the tab and logs it, never the response
+    body.
+  - The fetch is an outbound request under spec §10.10 (FET-1..FET-7).
   - The directory's real output is checked against the fixture before the sync is built (step 9).
 
 ## 6. Reading
@@ -213,10 +218,10 @@ load them from their hosts (SEC-14).
 | Writing pages | `?page=write`, `?page=my-articles`, `?page=review`, `?page=deletions`, `?page=deleted` | The form with preview, the author's list, the Editors' queue, the Chief Editors' deletion requests and deleted articles |
 
 **Share links** on every level-0 article open X, Reddit, Facebook or Bluesky with the title and URL filled in, plus
-**Copy link**. The URL is built on `site.publicUrl`, which `GET /api/settings/public` returns (CFG-10), or on
-`location.origin` when it is not set. They are plain `<a target="_blank" rel="noopener noreferrer">` links built in
-the browser: the server contacts nothing and no third-party script loads (SEC-13, SEC-14). Restricted articles offer
-**Copy link** only.
+**Copy link**. The URL is built on `site.publicUrl`, which `GET /api/settings/public` returns as `publicUrl` (CFG-10),
+or on `location.origin` when it is not set. They are plain `<a target="_blank" rel="noopener noreferrer">` links built
+in the browser: the server contacts nothing and no third-party script loads (SEC-13, SEC-14). Restricted articles
+offer **Copy link** only.
 
 ## 7. Discord
 
@@ -255,15 +260,16 @@ Other websites show a live headline list in an `<iframe>`, only on origins the o
         title="AGT Dispatch headlines" width="100%" height="480"></iframe>
 ```
 
-- A third Vite entry, `embed.html` → `src/embed/`, served at `/embed`: no header, footer, sign-in or settings.
+- A third Vite entry, `embed.html` → `src/embed/`, served only at `/embed` (`/embed.html` and `/embed/` answer `404`,
+  EMB-1, SRV-9): no header, footer, sign-in or settings.
 - Shows the latest level-0 articles: Earth and AGT date, title, summary, optional cover thumbnail; each headline
   opens the article in a new tab (`target="_blank"`, `rel="noopener noreferrer"`).
 - Query options: `count` (1–20, default 5), `category`, `images` (`0`/`1`), `theme` (`dark` default, `transparent`).
 - `embed.allowedOrigins` (config file only), default `["https://nms-agt.com", "https://*.nms-agt.com"]`, as the
   maintainer decided for AGT's own installation (`https://*.nms-agt.com` does not match the bare domain, so both
   are listed). `*` allows any origin; `[]` none. The README tells operators outside AGT to set their own list.
-  Only the `/embed` HTML document gets `frame-ancestors <origins>` and no `X-Frame-Options`; every other response
-  keeps SEC-1 and SEC-2 unchanged.
+  Only the `GET /embed` HTML document gets `frame-ancestors <origins>` and no `X-Frame-Options`; every other
+  response keeps SEC-1 and SEC-2 unchanged (EMB-2).
 - The embed's API call is a public read that never reads cookies, and the page has no forms or actions, so framing
   cannot be used against a signed-in member.
 - Works from 280 px wide; axe WCAG 2.2 AA and the layout checks run on it (TEST-6).
@@ -295,11 +301,13 @@ tab → default (CFG-7); keys that decide where the server connects or who may f
 | --- | --- | --- | --- |
 | `news.frontPageDays` | `60` | Dashboard | Days the front-page table covers (1–365) |
 | `news.pageSize` | `25` | Dashboard | Articles per page of older articles and search results (10–100) |
-| `site.publicUrl` | none | Config file | Absolute URL for links in Discord, the Atom feed and share links; returned by `GET /api/settings/public` |
+| `site.publicUrl` | none | Config file (CFG-5) | Absolute URL for links in Discord, the Atom feed and share links; returned by `GET /api/settings/public` as `publicUrl` (CFG-10) |
 | `discord.announce.enabled` | `false` | Dashboard | Public announcements |
 | `discord.staff.enabled` | `false` | Dashboard | Editor notifications |
 | `discord.timeoutSeconds` | `10` | Config file | Discord request timeout |
-| `civilizations.syncUrl` | `https://civ.nms-agt.com/civilizations.csv` | Config file | Directory CSV; empty turns syncing off |
+| `civilizations.sourceUrl` | `https://civ.nms-agt.com/civilizations.csv` | Config file | Directory CSV; empty turns syncing off (FET-1) |
+| `civilizations.timeoutSeconds` | `10` | Config file | Fetch timeout, 1–30 (FET-1) |
+| `civilizations.maxBytes` | `1048576` | Config file | Largest answer read, 1024–10485760 (FET-1) |
 | `civilizations.syncIntervalHours` | `0` | Dashboard | Hours between automatic syncs (0 = manual only, else 1–168) |
 | `embed.allowedOrigins` | `["https://nms-agt.com", "https://*.nms-agt.com"]` | Config file | Origins allowed to frame `/embed` |
 | `iam.*`, `session.rememberMe*`, `uploads.membersManage` | spec defaults | as the spec says | §9.5, MEM-11, UPL-5 |
@@ -309,14 +317,15 @@ fetched only when the Admin clicks **Sync now**.
 
 ## 11. Spec changes and deviations
 
-Three features break today's spec rules. They go into the spec as optional sections first, in one PR to
-`agtdarkshadow04/agt_webapp_specification` (SPEC-4, minor: **8.1.0**), together with the registry row:
+Three features broke the 8.0.0 spec rules. They went into the spec as optional sections first, in one PR to
+`agtdarkshadow04/agt_webapp_specification` (SPEC-4, minor: **8.1.0**, released 2026-12-08), together with the
+registry row (agtdarkshadow04/agt_webapp_specification#97):
 
-| Change | Rule today | Proposed optional section |
+| Change | Rule in 8.0.0 | Optional section in 8.1.0 |
 | --- | --- | --- |
-| **Discord announcements** | SEC-14, Principle 1 | Modelled on HTF's permanent deviation (#36 there): webhook URLs as secrets, Discord hosts only, no redirects, timeout, answer limit, bounded retries, outbox outside the data write, no mentions, public fields only. HTF can then drop its deviation row |
-| **Fetching a public list** | SEC-14, Principle 1 | `https://` URL in `config.yaml` only, no redirects, timeout and size limit, no credentials or cookies sent, manual or on a schedule the Admin turns on, parsed as data and validated, a failed fetch changes nothing |
-| **Embeds** | SEC-1, SEC-2 (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) | One embed page per app, framable only by configured origins, read-only, public content only, no cookies, its own Vite entry |
+| **Discord announcements** | SEC-14, Principle 1 | §10.9 (DSC-1..DSC-7), modelled on HTF's permanent deviation (#36 there): webhook URLs as secrets, Discord hosts only, no redirects, timeout, answer limit, bounded retries, outbox outside the data write, no mentions, public fields only. HTF can then drop its deviation row |
+| **Fetching a public list** | SEC-14, Principle 1 | §10.10 (FET-1..FET-7): `https://` URL in `config.yaml` only, no redirects, timeout and size limit, no credentials or cookies sent, manual or on a schedule the Admin turns on, parsed as data and validated, a failed fetch changes nothing |
+| **Embeds** | SEC-1, SEC-2 (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) | §10.11 (EMB-1..EMB-3): one embed page per app, framable only by configured origins, read-only, public content only, no cookies, its own Vite entry |
 | **App registry** | NAME-1 | `dispatch`, AGT Dispatch, `agtdarkshadow04/agt_dispatch`, port 8084, SQLite |
 
 **Deviation to record in `AGENTS.md`**, copied from the AGT Knowledge Base: STACK-3, UI-9, A11Y-2 for
@@ -349,8 +358,8 @@ at `0.1.0` (VER-7) and releases everything here as `1.0.0`. Every PR runs `npm r
 | 6. Writing and review | The editor and its deviation, drafts, queue, approval, scheduling, revisions, history, unpublish, deletion requests, deleted list and purge, Chief Editor tools | 5 |
 | 7. Images | Uploads, cover images, §7.4 (Images tab, My images, expiry) | 6 |
 | 8. Discovery | Search, author pages, statistics, Atom feed, share links | 5 |
-| 9. Discord and civilizations | Both webhooks; the Civilizations tab with selection and sync | 1, 6; the app on spec 8.1.0 |
-| 10. Embed | `embed.html`, origins, headers | 1, 5; the app on spec 8.1.0 |
+| 9. Discord and civilizations | Both webhooks; the Civilizations tab with selection and sync | 1, 6 |
+| 10. Embed | `embed.html`, origins, headers | 1, 5 |
 | 11. Release 1.0.0 | Release PR with TEST-6..TEST-9 and deployment | all |
 
 Steps 7–10 can run in parallel once their dependencies are done.
