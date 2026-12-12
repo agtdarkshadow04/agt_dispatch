@@ -189,6 +189,21 @@ test.describe('members', () => {
       await other.reload();
       await expect(other.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
+      // From a device whose session has already ended, Sign out on all devices cannot end the others, and says so.
+      await signIn(page, 'e2e.remember', PASSWORD);
+      await expect(account).toBeVisible();
+      await signIn(other, 'e2e.remember', PASSWORD);
+      const otherAccount = other.getByRole('button', { name: 'Your account: E2E Remember Reader' });
+      await expect(otherAccount).toBeVisible();
+      expect((await other.request.post('/api/member/logout', { headers })).status()).toBe(204);
+      await otherAccount.click();
+      await other.getByRole('dialog', { name: 'Your account' }).getByRole('button', { name: 'Sign out on all devices' }).click();
+      await other.getByRole('alertdialog', { name: 'Sign out on all devices' }).getByRole('button', { name: 'Sign out on all devices' }).click();
+      await expect(other.getByRole('alert')).toHaveText(/your other devices are still signed in/);
+      await expect(other.getByRole('link', { name: 'Sign in' })).toBeVisible();
+      await page.reload();
+      await expect(account).toBeVisible();
+
       // The Admin signs a member out from the Members tab.
       await signIn(other, 'e2e.remember', PASSWORD);
       await expect(other.getByRole('button', { name: 'Your account: E2E Remember Reader' })).toBeVisible();

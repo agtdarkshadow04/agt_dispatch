@@ -21,14 +21,16 @@ export const memberIamSignIn = (travellerName: string, password: string, remembe
 
 /** Ends this session, or with `allDevices` every session of the member (MEM-11). */
 /**
- * Signs the member out (MEM-11: every session with `allDevices`). A `401` means the session had already ended (it
- * expired, or the Admin, a role change or `iam.enabled` ended it), so the member is signed out all the same.
+ * Signs the member out (MEM-11: every session with `allDevices`). A `401` means this session had already ended (it
+ * expired, or the Admin, a role change or `iam.enabled` ended it): this device is signed out all the same, so a
+ * single-device sign-out succeeds. With `allDevices` the `401` is thrown, because the server ended none of the
+ * member's other sessions; the caller says so.
  */
 export async function memberSignOut(allDevices = false): Promise<void> {
   try {
     await apiRequest<null>('/api/member/logout', { method: 'POST', ...(allDevices ? { json: { allDevices: true } } : {}) });
   } catch (error) {
-    if (!(error instanceof ApiError && error.status === 401)) throw error;
+    if (allDevices || !(error instanceof ApiError && error.status === 401)) throw error;
   }
 }
 

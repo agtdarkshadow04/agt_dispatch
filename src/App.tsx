@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MemberSession, PublicSettings } from './lib/api';
-import { apiRequest } from './lib/client';
+import { ApiError, apiRequest } from './lib/client';
 import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
 import { pageFromSearch, pageHref } from './lib/pages';
@@ -99,7 +99,13 @@ function App() {
       setMember(null);
       setStatus(translations.signedOutEverywhere);
     } catch (error) {
-      setStatusError(errorText(error, translations));
+      if (error instanceof ApiError && error.status === 401) {
+        // This device's session had already ended, so the server signed out none of the others.
+        setMember(null);
+        setStatusError(translations.signOutEverywhereEnded);
+      } else {
+        setStatusError(errorText(error, translations));
+      }
     }
   }
 
