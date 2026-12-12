@@ -241,6 +241,8 @@ limit, `allowed_mentions: { parse: [] }`).
 | Which articles | Level 0 only; the checkbox is not offered above level 0 and the server refuses it | Every level, with only the kind of item, its level and category and a link to the queue; never the title, summary, body or author, because an unapproved item is content visitors may not read (DSC-3, the exception named in §3) |
 | Message | One embed: title, summary, cover image (absolute URL), AGT and Earth date, link | "A level-0 article in Events is waiting for review" or "A deletion request for a level-3 article in Events is waiting", with the link |
 
+- Text members typed (an announcement's title and summary, a category name in either message) is escaped for
+  Discord Markdown and cut to Discord's limits (DSC-3).
 - Webhook URLs are secrets (CFG-2, SEC-8): never in `config.yaml`, the database, backups, logs or responses. Only
   `https://discord.com` or `discordapp.com` `/api/webhooks/<id>/<token>` (and `http://` to loopback for tests);
   anything else refuses startup with one line (SRV-8).
