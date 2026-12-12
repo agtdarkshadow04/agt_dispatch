@@ -10,6 +10,7 @@
  */
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
+import { MEMBER_ROLES } from '../src/lib/api';
 import { ADMIN_ERROR_CODES, ERROR_CODES, FIELD_CODES } from '../src/lib/errors';
 
 const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
@@ -58,6 +59,14 @@ export const PublicSettingsSchema = Type.Object({
   siteTitle: Type.String(),
   supportUrl: Type.String(),
   publicUrl: Type.Union([Type.String(), Type.Null()], { description: 'The address visitors use (`site.publicUrl`, config file only), or null when unset (CFG-10).' }),
+  iam: Type.Object({
+    signIn: Type.Boolean({ description: 'True while AGT sign-in is on and configured (IAM-1).' }),
+    url: Type.Optional(Type.String({ description: 'AGT IAM\'s address (`iam.baseUrl`), only while `signIn` is true (IAM-10).' })),
+  }),
+  rememberMe: Type.Object({
+    enabled: Type.Boolean({ description: 'Whether the sign-in page offers Keep me signed in on this device (MEM-11).' }),
+    days: Type.Integer({ description: '`session.rememberMeDays`.' }),
+  }),
 });
 
 export const SettingStateSchema = Type.Object({
@@ -191,3 +200,90 @@ export const ServerLogSummarySchema = Type.Object({
   unseenWarnings: Type.Integer({ description: 'warn entries since the last "seen" marker.' }),
   unseenErrors: Type.Integer({ description: 'error and fatal entries since the last "seen" marker.' }),
 });
+
+// ------------------------------------------------------------------ members (#6, spec §9.4, §9.5)
+
+const MemberRoleSchema = Type.Union(
+  [Type.Literal('Reader'), Type.Literal('Reporter'), Type.Literal('Editor'), Type.Literal('Chief Editor')],
+  { description: 'Reader < Reporter < Editor < Chief Editor (MEM-1).' },
+) satisfies { anyOf: { const: (typeof MEMBER_ROLES)[number] }[] };
+const SecurityLevelSchema = Type.Integer({
+  minimum: 0, maximum: 5, description: 'AGT security level (MEM-2): the member reads content at this level or below.',
+});
+const AuthSourceSchema = Type.Union([Type.Literal('local'), Type.Literal('agt_iam')]);
+
+export const MemberSessionSchema = Type.Object({
+  id: Uuid,
+  username: Type.String({ description: 'A local member\'s username; an AGT member\'s Traveller Name (MEM-6).' }),
+  displayName: Type.String({ description: 'The byline: set by the Admin for a local member, the Traveller Name for an AGT member.' }),
+  role: MemberRoleSchema,
+  securityLevel: SecurityLevelSchema,
+  authSource: AuthSourceSchema,
+}, { description: 'The signed-in member.' });
+
+export const AdminMemberSchema = Type.Object({
+  ...MemberSessionSchema.properties,
+  isActive: Type.Boolean(),
+  agtTravellerId: Nullable(Type.String({ description: 'AGT members only: their AGT traveller ID (IAM-7).' })),
+  iamPermission: Nullable(Type.String({ description: 'AGT members only: their AGT IAM tier at the last sign-in.' })),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+}, { description: 'A member as the Admin sees them (MEM-7).' });
+
+const RememberMe = Type.Optional(Type.Boolean({
+  default: false, description: 'Stay signed in on this device (MEM-11); treated as false while `session.rememberMe` is off.',
+}));
+
+export const MemberLoginSchema = Type.Object({
+  username: Type.String({ maxLength: 256 }),
+  password: Type.String({ maxLength: 1024 }),
+  rememberMe: RememberMe,
+}, { additionalProperties: false });
+
+export const IamLoginSchema = Type.Object({
+  travellerName: Type.String({ minLength: 1, maxLength: 42, description: 'Sent to AGT IAM unchanged, never trimmed (IAM-6).' }),
+  password: Type.String({ minLength: 1, maxLength: 42 }),
+  rememberMe: RememberMe,
+}, { additionalProperties: false });
+
+export const MemberLogoutSchema = Type.Object({
+  allDevices: Type.Optional(Type.Boolean({ description: 'End every session of the member, the current one included (MEM-11).' })),
+}, { additionalProperties: false });
+
+export const MemberPasswordChangeSchema = Type.Object({
+  currentPassword: Type.String({ maxLength: 1024 }),
+  password: Type.String({ maxLength: 1024 }),
+}, { additionalProperties: false });
+
+export const MemberListQuery = Type.Object({
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
+  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  q: Type.Optional(Type.String({ maxLength: 100, description: 'Searches usernames and display names.' })),
+}, { additionalProperties: false });
+
+export const MemberPageSchema = Type.Object({ items: Type.Array(AdminMemberSchema), nextCursor: Nullable(Type.String()) });
+
+export const MemberCreateSchema = Type.Object({
+  username: Type.String({ maxLength: 256 }),
+  displayName: Type.String({ maxLength: 256, description: 'The byline: 1–42 characters, unique ignoring case.' }),
+  role: MemberRoleSchema,
+  securityLevel: Type.Optional(SecurityLevelSchema),
+  password: Type.String({ maxLength: 1024 }),
+}, { additionalProperties: false });
+
+export const MemberReplaceSchema = Type.Object({
+  displayName: Type.String({ maxLength: 256 }),
+  role: MemberRoleSchema,
+  securityLevel: SecurityLevelSchema,
+  isActive: Type.Boolean(),
+}, { additionalProperties: false });
+
+export const MemberPasswordSchema = Type.Object({ password: Type.String({ maxLength: 1024 }) }, { additionalProperties: false });
+
+export const MemberResultSchema = Type.Object({ member: AdminMemberSchema, notices: Type.Array(FieldErrorSchema) });
+
+export const IamStatusSchema = Type.Object({
+  enabled: Type.Boolean({ description: 'The effective `iam.enabled` setting.' }),
+  available: Type.Boolean({ description: 'Enabled and configured: members can sign in with their AGT account.' }),
+  missing: Type.Array(Type.Union([Type.Literal('baseUrl'), Type.Literal('appId'), Type.Literal('apiKey')])),
+}, { description: 'AGT sign-in\'s status (IAM-1).' });

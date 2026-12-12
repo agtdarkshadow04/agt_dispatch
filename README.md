@@ -9,13 +9,14 @@ security level.
 It runs completely locally, with **Docker Compose** or as a **systemd service** on Ubuntu/Debian: a Fastify server
 with a SQLite database serves the public pages and an admin dashboard.
 
-> **Status: 0.1.0, in development.** This version is the app's skeleton: first-run setup, the admin dashboard
-> (settings, logs, backup & restore), the public page and deployment. Members, articles, the review workflow, images,
-> search, Discord, the civilization list and the embed arrive step by step; see the
+> **Status: 0.1.0, in development.** This version has first-run setup, the admin dashboard (members, settings, logs,
+> backup & restore), member accounts with optional AGT sign-in, the public page and deployment. Articles, the review
+> workflow, images, search, Discord, the civilization list and the embed arrive step by step; see the
 > [development plan](docs/PLAN.md) and the tracking issue
 > [#2](https://github.com/agtdarkshadow04/agt_dispatch/issues/2).
 
-- No cloud services, no third-party CDNs, and no outbound requests from the server.
+- No cloud services, no third-party CDNs, and no outbound requests from the server, except to AGT IAM while
+  [AGT sign-in](#agt-sign-in) is on (it is off by default).
 - All data lives in one data directory: a Docker volume, or `/var/lib/agt-dispatch` for a local installation.
 
 ## Contents
@@ -24,6 +25,8 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [First run](#first-run)
 - [Configuration reference](#configuration-reference)
 - [Admin dashboard](#admin-dashboard)
+- [Members](#members)
+- [AGT sign-in](#agt-sign-in)
 - [Backup & restore](#backup--restore)
 - [Logs](#logs)
 - [Content safety](#content-safety)
@@ -221,6 +224,7 @@ Configuration comes from three places:
 | Variable | Set by | Purpose |
 | --- | --- | --- |
 | `AGT_DISPATCH_SETUP_PASSWORD` | You, in `.env` | First-run setup only (see [First run](#first-run)). At most 1024 characters: while no admin exists, a longer value stops the server. |
+| `AGT_DISPATCH_IAM_API_KEY` | You, in `.env` | The API key of the App ID that `iam.appId` names, for [AGT sign-in](#agt-sign-in). Sent only to `iam.baseUrl`; never logged or returned. |
 | `AGT_DISPATCH_CONFIG_FILE` | `Dockerfile` / systemd unit | Path of `config.yaml` (default `./config.yaml`). |
 | `AGT_DISPATCH_SERVER_HOST` | `Dockerfile` | Listen address when `server.host` is not in `config.yaml`. The Docker image sets `0.0.0.0`. |
 | `AGT_DISPATCH_STATIC_DIR` | Development only | Override path to the built `dist/`. |
@@ -250,11 +254,16 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `storage.uploadsDir` | `uploads` | Uploaded files, relative to `dataDir`. |
 | `storage.backupsDir` | `backups` | Automatic pre-restore backups and temporary files, relative to `dataDir`. |
 | `storage.logDatabaseFile` | `logs.sqlite` | Log store (server log and audit log), relative to `dataDir`. Never part of a backup. |
-| `session.ttlHours` | `12` | Admin session lifetime. |
+| `session.ttlHours` | `12` | Admin and member session lifetime. |
 | `session.secureCookie` | `auto` | `auto` marks the cookie `Secure` for HTTPS requests; `true`/`false` force it. |
-| `rateLimits.login` | `max: 10`, `windowMinutes: 15` | Sign-in and password-change attempts per client. |
+| `rateLimits.login` | `max: 10`, `windowMinutes: 15` | Sign-in and password-change attempts per client; the Admin's sign-in, the member sign-in, AGT sign-in and each password change count separately. |
 | `rateLimits.setup` | `max: 10`, `windowMinutes: 15` | First-run setup attempts per client. |
 | `rateLimits.adminUploads` | `max: 120`, `windowMinutes: 15` | Admin uploads per client. |
+| `iam.baseUrl` | none | AGT IAM's address: `https://`, or `http://` only to a loopback host; no credentials, query or fragment. Also the address of the AGT IAM links on the sign-in page and in the account dialog. |
+| `iam.appId` | none | The App ID registered for this app in AGT IAM. |
+| `iam.timeoutSeconds` | `10` | How long to wait for AGT IAM's answer (1–60). |
+| `iam.defaultRole` | `Reader` | The role of an AGT IAM tier `iam.roleMap` does not list. |
+| `iam.roleMap` | `{}` | AGT IAM tier → role (`Reader`, `Reporter`, `Editor` or `Chief Editor`), as AGT IAM sends the tier, case included. See [AGT sign-in](#agt-sign-in). |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -265,6 +274,9 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `site.supportUrl` | `https://www.nms-agt.com/support` | Support link in the header and footer. |
 | `news.frontPageDays` | `60` | Days the front page covers (1–365). |
 | `news.pageSize` | `25` | Articles per page of older articles and search results (10–100). |
+| `session.rememberMe` | `false` | Offer **Keep me signed in on this device** on the sign-in page. See [Remember me](#remember-me). |
+| `session.rememberMeDays` | `30` | How long a remembered sign-in lasts (1–90 days). |
+| `iam.enabled` | `false` | [AGT sign-in](#agt-sign-in). Turning it off signs every AGT member out. |
 | `backup.maxZipBytes` | `209715200` | Maximum backup ZIP upload (200 MB). |
 | `backup.maxUncompressedBytes` | `1073741824` | Maximum total uncompressed ZIP size (zip-bomb protection). |
 | `backup.maxEntries` | `10000` | Maximum number of ZIP entries. |
@@ -277,11 +289,115 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 
 Open `/admin` and sign in. The dashboard has these tabs:
 
-- **Settings**: the dashboard-editable keys above. Keys defined in `config.yaml` are read-only.
+- **Members**: create, edit, deactivate, sign out and delete member accounts. See [Members](#members).
+- **Settings**: the dashboard-editable keys above. Keys defined in `config.yaml` are read-only. Under `iam.enabled`, it
+  shows whether AGT sign-in works and, if not, what is missing.
 - **Server log**: warnings, errors and other entries the server recorded by itself. A badge on the tab (red when there are errors) and a link in the header show new warnings and errors; opening the tab marks them as seen. See [Logs](#logs).
 - **Audit log**: what users did, read-only. See [Logs](#logs).
 - **Backup & restore**: see below.
 - **Account**: change the admin password (other sessions are signed out).
+
+## Members
+
+Members sign in on the public site, with **Sign in** in the header (`/?page=login`). There are four roles, each with
+everything the one before it can do:
+
+| Role | Can |
+| --- | --- |
+| **Reader** | Read the articles at or below their security level |
+| **Reporter** | Write articles, keep drafts and submit them for review |
+| **Editor** | Review articles: approve, request changes or reject, and set their final level; edit published articles directly |
+| **Chief Editor** | Manage categories, pin a featured article, delete and restore articles and handle deletion requests |
+
+Articles, and with them what each role can do beyond reading, arrive with
+[#7](https://github.com/agtdarkshadow04/agt_dispatch/issues/7) and the steps after it ([the plan's](docs/PLAN.md) §3).
+
+Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
+are not signed in read level 0 only.
+
+The Admin is not a member, and a member is never the Admin. There is no self-registration: you create **local
+members** in the **Members** tab, with a username (3–64 characters: `a`–`z`, digits, `.`, `_` and `-`; sign-in ignores
+case and surrounding spaces), a **display name** (the byline of their articles: 1–42 characters, no control characters,
+unique among all members ignoring case, AGT members' Traveller Names included), a role, a security level and a first
+password (at least 12 characters). **AGT members** are created by their first [AGT sign-in](#agt-sign-in).
+
+While signed in, a member's name and role are in the header; the account button opens their account: their details
+(security level included), **Change password** (local members; their other sessions are signed out, this one stays),
+**Sign out**, and **Sign out on all devices**, which ends every session of theirs, this one included.
+
+In the **Members** tab you can search members, change a local member's display name, role, security level and whether
+they are active, set their password, sign them out on all devices, and delete them. Changing a role or a security
+level, deactivating a member and setting their password sign them out everywhere. Deleting a member signs them out and
+removes their account; their articles stay, with their name kept as text. An AGT member's name, role, security level
+and password come from AGT IAM: you can only activate, deactivate, sign out or delete them.
+
+### Remember me
+
+With `session.rememberMe` on (off by default), the sign-in page offers **Keep me signed in on this device**. A
+remembered sign-in lasts `session.rememberMeDays` (default 30), or `session.ttlHours` if that is longer, and survives
+closing the browser. A local member's remembered sign-in is renewed while they use it; an AGT member's never outlasts
+what AGT IAM allows and is never renewed, so they sign in again with AGT IAM.
+
+The trade-off: anyone with the device, or a copy of its cookies, stays signed in as that member for that long. Members
+should not use it on shared or public devices; the checkbox says so. Turning `session.rememberMe` off ends every
+remembered AGT sign-in and shortens every remembered local one to `session.ttlHours`; lowering
+`session.rememberMeDays` shortens every remembered sign-in to the new limit. Both apply at once, and at startup when
+`config.yaml` changed. **Sign out on all devices**, the Admin's sign-out, a password change and every change that ends
+a member's access end remembered sign-ins too.
+
+## AGT sign-in
+
+With AGT sign-in on, members can also sign in with their **AGT account**: their Traveller Name and AGT password, checked
+by AGT IAM, the AGT community's identity service. It is **off by default**; while it is off, the server makes no
+outbound request at all.
+
+### Setting it up
+
+1. In AGT IAM, register an App ID for this app **without** the `census:update` capability, and assign tiers to the
+   travellers who may sign in. Note the App ID and its API key.
+2. In `config.yaml`, set `iam.baseUrl` (AGT IAM's address, `https://`), `iam.appId`, and, if you like, `iam.roleMap`
+   and `iam.defaultRole` (below).
+3. In `.env`, set `AGT_DISPATCH_IAM_API_KEY` to the App ID's API key, and restart.
+4. Turn on `iam.enabled` in **Settings** (or set `iam.enabled: true` in `config.yaml`). Settings shows whether AGT
+   sign-in works and, if not, what is missing; so does a warning in the server log at startup.
+
+The sign-in page then offers a choice between **Local account** and **AGT account**, with a link to reset a forgotten
+AGT password at AGT IAM; an AGT member's account dialog links to AGT IAM to change it.
+
+### Roles and security levels
+
+Every AGT sign-in sets the member's role and security level again from AGT IAM. `iam.roleMap` maps a tier, exactly as
+AGT IAM sends it (case included), to a role; any other tier gets `iam.defaultRole` (`Reader`). The tier `NOACCESS`
+never signs in, and no tier ever makes anyone the installation Admin. The security level is the traveller's AGT
+security level as AGT IAM sends it. For example:
+
+```yaml
+iam:
+  roleMap:
+    WRITE: Reporter
+    SUBADMIN1: Editor
+    SUBADMIN2: Editor
+    ADMIN: Chief Editor
+```
+
+A changed role or security level signs the member out of their other sessions.
+
+### What is sent and stored
+
+At each AGT sign-in, and only then, the server sends one request to `<iam.baseUrl>/api/v1/auth/verify` with the
+Traveller Name and password as typed, `iam.appId`, and the API key. It waits at most `iam.timeoutSeconds`, follows no
+redirect and never retries. The password goes only to AGT IAM: it is never stored or logged, and neither are AGT IAM's
+token or the API key.
+
+The app stores only the member's AGT traveller ID, Traveller Name, tier, role, security level and the time of their
+last sign-in. A member's session ends after `session.ttlHours`, or sooner when AGT IAM says so; there is no automatic
+re-sign-in.
+
+### Turning it off
+
+Turning `iam.enabled` off signs every AGT member out at once. Their accounts stay, and they can sign in again when it is
+back on. While AGT sign-in is on but not working (for example without the API key), AGT members cannot use their
+sessions either.
 
 ## Backup & restore
 
@@ -294,7 +410,7 @@ Open `/admin` and sign in. The dashboard has these tabs:
 - `config.yaml`: the current file exactly as mounted,
 - `manifest.json`: the backup format and its version, the app version, the database schema version, the creation time, and the size and SHA-256 checksum of every other file.
 
-`.env` and the logs (`logs.sqlite`) are **never** included. The backup **does** contain sensitive data (the admin's password hash), so store it securely, and only restore backups made by an instance you trust.
+`.env` and the logs (`logs.sqlite`) are **never** included, and neither are admin or member sessions. The backup **does** contain sensitive data (the admin's and local members' password hashes), so store it securely, and only restore backups made by an instance you trust.
 
 The backup is consistent: while it is made, the app keeps serving pages and reads, and changes (for example a settings change) wait until the snapshot of the database and the uploads is done. A change that is already running when you click **Download backup** finishes first and is in the backup. If a change is still running after 30 seconds, the backup is cancelled with "The server is busy. Try again." and nothing is affected; a change that waits more than 30 seconds for a backup gets "Maintenance in progress" and can simply be repeated. Only one backup or restore runs at a time; another one gets "A backup or restore is already running."
 
@@ -304,7 +420,7 @@ Upload a backup under **Backup & restore → Restore** and review the preview. B
 
 While the restore runs, every API request gets `503` "Maintenance in progress" and the pages show a notice that retries automatically; `GET /api/health` answers `{ "status": "maintenance" }`, so Docker does not restart the container. The restore first waits up to 30 seconds for requests already in progress; if one is still running then, it is cancelled with "The server is busy. Try again." and nothing changes.
 
-Restoring replaces the database, uploads and dashboard settings, **including the admin account**, and signs everyone out. An automatic backup of the current state is saved first to `backups/pre-restore-backup-<timestamp>.zip` in the data directory (`/app/data` with Docker, `/var/lib/agt-dispatch` for a local installation) and kept. The new database and uploads are then put in place, the current ones are set aside as `<name>.restore-old-<timestamp>`, and the restored data is migrated and checked (integrity, references, schema version, and tables) before it is committed. If any of that fails, the set-aside files are put back and the restore reports "The restore failed and was rolled back. Nothing was changed."; your session stays valid. After a successful restore the set-aside files are deleted; any that cannot be deleted are listed in the result and the server log, for you to delete by hand (see [Troubleshooting](#leftover-restore-old-files)).
+Restoring replaces the database, uploads and dashboard settings, **including the admin account and the members**, and signs everyone out, members included. An automatic backup of the current state is saved first to `backups/pre-restore-backup-<timestamp>.zip` in the data directory (`/app/data` with Docker, `/var/lib/agt-dispatch` for a local installation) and kept. The new database and uploads are then put in place, the current ones are set aside as `<name>.restore-old-<timestamp>`, and the restored data is migrated and checked (integrity, references, schema version, and tables) before it is committed. If any of that fails, the set-aside files are put back and the restore reports "The restore failed and was rolled back. Nothing was changed."; your session stays valid. After a successful restore the set-aside files are deleted; any that cannot be deleted are listed in the result and the server log, for you to delete by hand (see [Troubleshooting](#leftover-restore-old-files)).
 
 If even the rollback fails, the app stays in maintenance instead of serving data it cannot trust: see [A restore failed and the app stays in maintenance](#a-restore-failed-and-the-app-stays-in-maintenance). Dashboard settings in the backup for keys that `config.yaml` now defines are ignored and listed in the report. The server log and audit log are not changed by a restore, and the restore is recorded in the audit log.
 
@@ -454,6 +570,14 @@ Set it in `.env` and restart so the app picks it up: `docker compose up -d` with
 ### I am locked out of the admin account
 
 Restore a backup that contains a known admin account. Otherwise stop the app, open the database (in the `dispatch-data` volume with Docker, or `/var/lib/agt-dispatch/agt-dispatch.sqlite` for a local installation) with the `sqlite3` command-line tool and run `DELETE FROM admin; DELETE FROM sessions;`, then set `AGT_DISPATCH_SETUP_PASSWORD` and start the app again to run first-run setup.
+
+### A member can't sign in
+
+A wrong username or password, a deactivated account and an AGT account used with the local form all get the same
+message, "The username or password is incorrect.", so the message does not tell who exists. Check the member in the
+**Members** tab: that they are active, and whether they are a local or an AGT member. For an AGT member, check that AGT
+sign-in works (**Settings**, under `iam.enabled`) and that their AGT IAM tier is not `NOACCESS`. "Your AGT account is not
+authorized for AGT Dispatch" means AGT IAM gave them no access to this app.
 
 ### Requests are rejected with "Too many requests"
 

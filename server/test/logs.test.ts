@@ -264,7 +264,7 @@ describe('server log', () => {
     const config = resolveConfig(parseConfigText(''), null, path.join(dir, 'config.yaml'), dir);
     const logs = LogStore.open(config.logDatabaseFile, (migration) => logMigrations.push(migration));
     const db = openDatabase(config.databaseFile, { onMigration: (migration) => migrations.push(migration) });
-    const context: AppContext = { config, db, logs, setupPassword: null, version: '9.9.9', operation: new OperationLock() };
+    const context: AppContext = { config, db, logs, setupPassword: null, iamApiKey: null, version: '9.9.9', operation: new OperationLock() };
     let stdout = '';
     const sink = new Writable({ write(chunk, _encoding, done) { stdout += String(chunk); done(); } });
     try {
@@ -555,7 +555,7 @@ describe('logs and backups', () => {
     assert.equal(restore.actorType, 'admin');
     assert.equal(restore.actor, ADMIN.username);
     assert.equal(restore.details.action, 'restore');
-    assert.deepEqual(restore.details.counts, {});
+    assert.deepEqual(restore.details.counts, { members: 0 });
     assert.ok(restore.details.preRestoreBackup);
 
     // The restored instance keeps writing to the same log store.

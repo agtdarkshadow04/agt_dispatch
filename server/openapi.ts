@@ -5,7 +5,7 @@
  */
 import fastifySwagger from '@fastify/swagger';
 import type { FastifyInstance, FastifySchema } from 'fastify';
-import { CSRF_HEADER, SESSION_COOKIE } from './session';
+import { CSRF_HEADER, MEMBER_SESSION_COOKIE, SESSION_COOKIE } from './session';
 import { ErrorBodySchema } from './schemas';
 
 declare module 'fastify' {
@@ -33,6 +33,10 @@ export const SECURITY = {
   adminRead: [{ sessionCookie: [] }],
   /** Admin writes: a valid session cookie and the CSRF header. */
   adminWrite: [{ sessionCookie: [], csrfHeader: [] }],
+  /** Member reads: a valid member session cookie (MEM-10). */
+  memberRead: [{ memberSessionCookie: [] }],
+  /** Member writes: a valid member session cookie and the CSRF header. */
+  memberWrite: [{ memberSessionCookie: [], csrfHeader: [] }],
 } as const;
 
 /** The `default` response every operation declares: the shared error body. */
@@ -57,13 +61,15 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
         title: 'AGT Dispatch API',
         version,
         description:
-          'REST API of the self-hosted AGT Dispatch. Admin routes need the session cookie set by /api/admin/login; '
-          + `state-changing admin, setup and login requests also need the \`${CSRF_HEADER}: 1\` header. `
+          'REST API of the self-hosted AGT Dispatch. Admin routes need the session cookie set by /api/admin/login, '
+          + 'member routes the member session cookie set by /api/member/login or /api/member/iam/login; '
+          + `state-changing admin, member, setup and sign-in requests also need the \`${CSRF_HEADER}: 1\` header. `
           + 'Errors use the ErrorBody shape. Server messages are English.',
       },
       tags: [
         { name: 'public', description: 'Anonymous reads.' },
-        { name: 'auth', description: 'First-run setup and admin sign-in.' },
+        { name: 'auth', description: 'First-run setup, admin sign-in, and members\' sign-in, session and password.' },
+        { name: 'members', description: 'The Admin\'s Members tab: member accounts and AGT sign-in\'s status.' },
         { name: 'admin', description: 'Admin account and dashboard settings.' },
         { name: 'backup', description: 'Backup and restore.' },
         { name: 'logs', description: 'Server log and audit log. Audit entries can be read and exported, never changed.' },
@@ -71,6 +77,7 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
       components: {
         securitySchemes: {
           sessionCookie: { type: 'apiKey', in: 'cookie', name: SESSION_COOKIE },
+          memberSessionCookie: { type: 'apiKey', in: 'cookie', name: MEMBER_SESSION_COOKIE },
           csrfHeader: { type: 'apiKey', in: 'header', name: CSRF_HEADER, description: 'Must be "1".' },
         },
       },

@@ -8,6 +8,9 @@ export const E2E_ADMIN = { username: 'e2e-admin', password: 'correct horse batte
 /** Signed-in browser state saved by the setup project. */
 export const ADMIN_STATE = 'tests/e2e/.auth/admin.json';
 export const WIDTHS = [300, 520, 640, 760, 1180];
+/** The fake AGT IAM (tests/e2e/fake-iam.ts) and the API key the app sends it (IAM-11). */
+export const E2E_IAM_PORT = 4182;
+export const E2E_IAM_API_KEY = 'e2e-iam-api-key-0123';
 
 /**
  * Collects console errors, uncaught page errors and CSP violations for every test, and fails the test if there are

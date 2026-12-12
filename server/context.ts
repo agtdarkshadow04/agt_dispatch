@@ -14,6 +14,8 @@ export interface AppContext {
   logs: LogStore;
   /** `AGT_DISPATCH_SETUP_PASSWORD` from the environment; used only while no admin exists. */
   setupPassword: string | null;
+  /** `AGT_DISPATCH_IAM_API_KEY` (IAM-1, SEC-8): the App ID's API key for AGT sign-in, or null. */
+  iamApiKey: string | null;
   version: string;
   /** The backup/restore operation lock and data-write barrier (BAK-8). */
   operation: OperationLock;

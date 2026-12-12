@@ -20,13 +20,17 @@ not: the conventions every route shares. It follows §7 of the [AGT Web Applicat
 | Who | How | Routes |
 | --- | --- | --- |
 | Visitors | Nothing | `GET /api/health`, `GET /api/settings/public`, `GET /api/setup/status`, `GET /api/openapi.json` |
+| Members | The HttpOnly cookie `agt_dispatch_member_session` from `POST /api/member/login` or `POST /api/member/iam/login` (MEM-4) | `/api/member/*` |
 | The Admin | The HttpOnly cookie `agt_dispatch_session` from `POST /api/admin/login` (or `POST /api/setup`) | `/api/admin/*` |
 
-Members and their cookie `agt_dispatch_member_session` arrive with step 4 of the plan (MEM-4, MEM-5); the Admin
-cookie is never accepted on member routes, nor the member cookie on admin routes. No route accepts a bearer token.
+The Admin cookie is never accepted on member routes, nor the member cookie on admin routes; a request carrying both
+is judged by the route alone (MEM-5). No route accepts a bearer token. A member at security level *N* (0–5, MEM-2)
+reads content at level *N* or below; what they may do depends only on their role (`Reader < Reporter < Editor < Chief
+Editor`, MEM-1). A remembered member session (MEM-11) is renewed by use, and the answer then sets the cookie again
+with its new `Max-Age`; an AGT member's is never renewed.
 
 **CSRF (AUTH-9, SEC-5):** every request that changes something (`POST`, `PUT`, `PATCH`, `DELETE`) to `/api/admin/*`,
-`/api/setup` and the sign-in routes must carry the header `x-agt-request: 1`; without it the answer is `403 csrf`.
+`/api/member/*`, `/api/setup` and the sign-in routes must carry the header `x-agt-request: 1`; without it the answer is `403 csrf`.
 
 **Rate limits (SEC-7):** sign-in, password changes, setup and admin uploads are limited per client
 (`rateLimits.*` in `config.yaml`). Over the limit the answer is `429 rate_limited` with a `Retry-After` header and
@@ -37,11 +41,18 @@ cookie is never accepted on member routes, nor the member cookie on admin routes
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | Health check for Docker and monitoring |
-| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl` (CFG-10) |
+| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl`, `iam: { signIn, url? }` (IAM-1, IAM-10), `rememberMe: { enabled, days }` (MEM-11) (CFG-10) |
 | `GET /api/setup/status` | Whether the Admin exists and the setup password is configured |
 | `POST /api/setup` | First-run setup: creates the Admin with the setup password (AUTH-5, AUTH-6) |
 | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | The Admin's session (AUTH-3, AUTH-8) |
 | `POST /api/admin/password` | The Admin's password change; other sessions end (AUTH-4) |
+| `POST /api/member/login`, `POST /api/member/iam/login` | A member signs in with a local or an AGT account, optionally `rememberMe` (MEM-6, IAM-6, MEM-11) |
+| `POST /api/member/logout`, `GET /api/member/session` | Ends the session, or with `{ "allDevices": true }` every session of the member (MEM-11); the signed-in member |
+| `POST /api/member/password` | A local member's own password change; their other sessions end (MEM-6). `409 managed_by_iam` for AGT members |
+| `GET /api/admin/members`, `POST /api/admin/members` | The Members tab: list (`limit`, `cursor`, `q`) and create a local member (MEM-7) |
+| `PUT /api/admin/members/{id}`, `DELETE /api/admin/members/{id}` | Change a member's display name, role, security level and activation, or delete them (MEM-7, IAM-8) |
+| `POST /api/admin/members/{id}/password`, `POST /api/admin/members/{id}/logout` | Set a local member's password; sign a member out on every device (MEM-7, MEM-11) |
+| `GET /api/admin/iam` | AGT sign-in's status: `{ enabled, available, missing }` (IAM-1) |
 | `GET /api/admin/settings`, `PUT /api/admin/settings` | Dashboard settings with their source and lock (CFG-6..CFG-9) |
 | `GET /api/admin/backup`, `POST /api/admin/restore` | Backup download and restore, with a preview mode (§12) |
 | `GET /api/admin/logs/server`, `…/summary`, `…/export`, `POST …/seen`, `DELETE /api/admin/logs/server` | The server log (§13) |
@@ -80,8 +91,16 @@ code. `params` holds values the message needs (`retryAfterSeconds`, `maxBytes`, 
 | `internal` | 500 | An unexpected error; the server log has the details under the request ID |
 | `setup_password_missing` | 503 | `AGT_DISPATCH_SETUP_PASSWORD` is not set |
 | `maintenance` | 503 | A backup or restore is running (`params.retryAfterSeconds`) |
+| `forbidden` | 403 | The member's role is too low for the route (MEM-1) |
+| `managed_by_iam` | 409 | AGT IAM owns this AGT member's name, role, level and password (IAM-8, MEM-6) |
+| `iam_disabled` | 403 | AGT sign-in is turned off (`iam.enabled`, IAM-6) |
+| `app_access_denied` | 403 | The AGT account is not authorized for AGT Dispatch (IAM-5) |
+| `iam_bad_gateway` | 502 | AGT IAM answered unexpectedly (IAM-5) |
+| `iam_unavailable` | 503 | AGT sign-in is on but not configured, or AGT IAM refused this app (IAM-5, IAM-6) |
+| `iam_timeout` | 504 | AGT IAM did not answer within `iam.timeoutSeconds` (IAM-5) |
 | `unexpected_file` | 400 | An upload contained a file the route does not take |
 | `file_required` | 400 | A restore was sent without its archive |
 
 Field codes (`fields[].code`): `required`, `too_long`, `too_short`, `out_of_range`, `too_many`, `invalid_format`,
-`invalid_url`, `not_allowed`, `duplicate`, `mismatch`, `same_as_setup_password`.
+`invalid_url`, `not_allowed`, `duplicate`, `mismatch`, `same_as_setup_password`, and `email_not_allowed` (an AGT sign-in
+with an email address in place of a Traveller Name, IAM-5).

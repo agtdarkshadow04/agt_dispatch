@@ -53,7 +53,7 @@ describe('database migrations', () => {
         const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
         assert.ok(columns.includes('created_at'), `${table} has created_at`);
         // Session rows are created and deleted, never updated.
-        if (table !== 'sessions') assert.ok(columns.includes('updated_at'), `${table} has updated_at`);
+        if (table !== 'sessions' && table !== 'member_sessions') assert.ok(columns.includes('updated_at'), `${table} has updated_at`);
       }
     } finally {
       db.close();

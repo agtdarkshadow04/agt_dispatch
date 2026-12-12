@@ -62,6 +62,7 @@ async function main() {
     db,
     logs,
     setupPassword: setupPassword.value,
+    iamApiKey: process.env.AGT_DISPATCH_IAM_API_KEY?.trim() || null,
     operation: new OperationLock(),
     version: appVersion(root),
   };

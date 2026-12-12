@@ -8,7 +8,8 @@ headline list (`embed.html` → `src/embed/`), served with the REST API under `/
 
 The work is tracked in #2, with one sub-issue per step of [`docs/PLAN.md`](docs/PLAN.md) §13. Read the plan before any
 work: it records every decision taken with the maintainer and the reviewers (roles, workflow, fields, Discord,
-civilizations, embed). The code is at step 3 (#5): the skeleton, with no member or article code yet.
+civilizations, embed). The code is at step 4 (#6): the skeleton (#5) and members with AGT sign-in, with no article
+code yet.
 
 **Database: SQLite** (`better-sqlite3`, DATA-2): a few article writes a day, one process, no need for PostgreSQL
 features. The server opens `storage.dataDir/storage.databaseFile` (default `data/agt-dispatch.sqlite`) and applies
@@ -72,29 +73,32 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
 | `docs/civilizations-seed.csv` | The 44 civilizations a new installation starts with selected (plan §5.3), as supplied by the maintainer. The seed migration (step 5) is generated from it; never edit by hand |
 | `CHANGELOG.md` | Release notes (Keep a Changelog 1.1.0), newest first; `server/test/version.test.ts` checks it against `package.json` |
 | `config.example.yaml` | Every `config.yaml` key, commented out, with its default (CFG-4; `server/test/config.test.ts` checks it) |
-| `server/index.ts` | Entry point and the only file that reads `process.env`: `AGT_DISPATCH_CONFIG_FILE`, `_SETUP_PASSWORD`, `_STATIC_DIR`; opens the log store and the database, refuses to start with one line (SRV-8) on a bad config, a failed restore, a newer or damaged database or log store, or a port in use, listens, shuts down on SIGTERM/SIGINT |
+| `server/index.ts` | Entry point and the only file that reads `process.env`: `AGT_DISPATCH_CONFIG_FILE`, `_SETUP_PASSWORD`, `_IAM_API_KEY`, `_STATIC_DIR`; opens the log store and the database, refuses to start with one line (SRV-8) on a bad config, a failed restore, a newer or damaged database or log store, or a port in use, listens, shuts down on SIGTERM/SIGINT |
 | `server/startup.ts` | Server log entries written at startup (version, migrations, config and setup-password warnings), the setup password check, the `restore-failed.json` check, and `refusalMessage()`, the one SRV-8 line `server/index.ts` prints before it exits 1 (`server/test/startup.test.ts` runs the bundled server against each case) |
-| `server/config.ts` | `config.yaml`: its TypeBox schema (unknown keys are errors), defaults (port 8084), and `EDITABLE_SETTINGS` (CFG-6), including `news.frontPageDays` and `news.pageSize`; `site.publicUrl` is config-file only (CFG-5) and resolved to `publicUrl` |
+| `server/config.ts` | `config.yaml`: its TypeBox schema (unknown keys are errors), defaults (port 8084), and `EDITABLE_SETTINGS` (CFG-6), including `news.frontPageDays`, `news.pageSize`, `session.rememberMe`, `session.rememberMeDays` and `iam.enabled`; `site.publicUrl` is config-file only (CFG-5) and resolved to `publicUrl` |
 | `server/context.ts` | `AppContext` and the settings precedence: **config file > dashboard > default** (`settingStates()`, `setting()`, CFG-7) |
 | `server/app.ts` | `buildApp()`: security headers and CSP (SEC-1..SEC-3), rate limits, the error handler, the public routes (`/api/health`, `/api/settings/public`), setup and admin sign-in, the static UI |
-| `server/authentication.ts` | The one `onRequest` hook (AUTH-9): the Admin cookie `agt_dispatch_session` on `/api/admin/*`, the CSRF header on every admin write |
+| `server/authentication.ts` | The one `onRequest` hook (AUTH-9, MEM-5): `authMode()` from the path; the Admin cookie `agt_dispatch_session` on `/api/admin/*`, the member cookie `agt_dispatch_member_session` on `/api/member/*` (one never grants the other; a renewed remembered session re-sends the cookie, MEM-11), `request.member`, the CSRF header on every admin and member write and the sign-ins |
+| `server/members.ts`, `server/memberRoutes.ts` | Members (#6, §9.4): `MemberAuthService` (local sign-in, sessions with Remember me, MEM-11, the password change, sign-out on all devices; AGT sign-in: `verifyIam()` in the route's `prepare` step, outside the write lock, `completeIamLogin()` inside the data write), `applyRememberMeLimits()` (at startup and on every settings change) and `AdminMemberService` (the Members tab; every access change ends the member's sessions, AUTH-4); the `/api/member/*` routes, `/api/admin/members*` (with `POST …/{id}/logout`) and `GET /api/admin/iam` |
+| `server/iam.ts` | AGT sign-in (§9.5): `IamClient`, the only code that makes an outbound request (IAM-2), its answer mapping (IAM-4, IAM-5; the role from `iam.roleMap`, the security level as AGT IAM sends it), `iamStatus()` and `parseExpiresIn()` |
 | `server/adminRoutes.ts`, `server/logRoutes.ts` | Admin API: session, logout, password, settings, backup and restore; the log routes (`/api/admin/logs/*`), which never edit or delete audit entries |
-| `server/session.ts`, `server/passwords.ts` | Cookie sessions and the recovery session (BAK-11); scrypt hashes and the stored-hash check (AUTH-2) |
+| `server/session.ts`, `server/passwords.ts` | Admin and member cookie sessions and the recovery session (BAK-11); scrypt hashes and the stored-hash check (AUTH-2) |
 | `server/schemas.ts`, `server/openapi.ts` | TypeBox schemas of every route and `@fastify/swagger` (`/api/openapi.json`, API-10..API-13) |
 | `server/db.ts`, `server/migrations/*.sql` | Numbered plain-SQL migrations (`MIGRATIONS`, `EXPECTED_TABLES`), version in `PRAGMA user_version` |
-| `server/repository.ts` | All SQL of the main database (SRV-4): settings, the Admin, sessions, `app_secrets` |
+| `server/repository.ts` | All SQL of the main database (SRV-4): settings, the Admin, sessions, `app_secrets`, members (display names unique by `name_key`, `nameKey()` in `src/lib/validation.ts`) and `member_sessions` |
 | `server/dataWrite.ts` | The operation lock (`idle`/`backup`/`restore`/`restore_failed`), `withDataWrite()`, `assertDataWrite()`, `503 maintenance`, the job runner (BAK-8) |
 | `server/backup.ts`, `server/zip.ts` | Backup and restore (§12): the archive, its checks, the pre-restore backup, swap, rollback and `restore-failed.json`; the only ZIP reader and writer (SEC-10) |
 | `server/logs.ts`, `server/audit.ts`, `server/migrations/logs/*.sql` | The log store (§13): server log and audit log, pino logger, retention, exports, the IP hash; the one `onResponse` audit hook |
-| `server/test/` | `node:test` + Fastify `inject()`; `helpers.ts` has `createTestServer()`, `setupAdmin()`, `multipart()`, `makeZip()` |
-| `src/App.tsx` | The public page: UI-7 chrome, the support link, the settings dialog |
+| `server/test/` | `node:test` + Fastify `inject()`; `helpers.ts` has `createTestServer()`, `setupAdmin()`, `multipart()`, `makeZip()`, `createMember()` and `memberCookie()`; `members.test.ts` (MEM-1..MEM-10), `remember-me.test.ts` (MEM-11) and `iam.test.ts` (IAM-1..IAM-11, against a fake AGT IAM on a loopback port) |
+| `src/App.tsx` | The public page: UI-7 chrome with **Sign in** or the account button, the support link, the settings and account dialogs, and the view: the home page or the sign-in page `?page=login` (`src/lib/pages.ts`, FE-4, no router) |
+| `src/components/SignInPage.tsx`, `AccountDialog.tsx`, `ConfirmDialog.tsx`, `TextField.tsx` | The member sign-in with the choice of a local or an AGT account, Remember me and the AGT IAM link (MEM-8, MEM-11, IAM-10), the account dialog (details, password change, sign out, sign out on all devices), the shared confirmation dialog (A11Y-2, also used by the admin), and a labelled field with its help and error (A11Y-5) |
 | `src/translations.ts`, `src/admin/i18n.ts` | Public and admin strings for all 10 locales (I18N-1..I18N-3); brand names in `COMMON_TRANSLATIONS` |
-| `src/lib/` | Code shared with the server where it needs it: `api.ts` (API types), `client.ts` (`apiRequest()`, FE-2), `errors.ts` (error and field codes, `errorText()`), `validation.ts` (shared validators), `settings.ts` (the `agt_dispatch_settings` `localStorage` object), `maintenance.ts` (FE-5), `logs.ts` |
+| `src/lib/` | Code shared with the server where it needs it: `api.ts` (API types; `MEMBER_ROLES`, `roleAtLeast()` and `SECURITY_LEVELS`, MEM-1, MEM-2), `memberApi.ts` (the member UI's calls), `pages.ts` (the `?page=` pages), `client.ts` (`apiRequest()`, FE-2), `errors.ts` (error and field codes, `errorText()`), `validation.ts` (shared validators, including the member, display-name and AGT credential rules), `settings.ts` (the `agt_dispatch_settings` `localStorage` object), `maintenance.ts` (FE-5), `logs.ts` |
 | `src/components/` | `SettingsModal.tsx`, `MaintenanceNotice.tsx`, `Icons.tsx` (FE-7), `useDialog.ts` (A11Y-2) |
-| `src/admin/` | Admin dashboard: `AdminApp.tsx` (setup, sign-in, tabs: Settings, Server log, Audit log, Backup & restore, Account), the panels, `admin.css` |
+| `src/admin/` | Admin dashboard: `AdminApp.tsx` (setup, sign-in, tabs: Members, Settings, Server log, Audit log, Backup & restore, Account), the panels (`MembersPanel.tsx`: MEM-7), `admin.css` |
 | `src/agt-base.css`, `src/styles.css` | The AGT base stylesheet, copied unmodified (UI-16), and the app's own rules |
 | `public/` | The AGT logo, the fonts and their licence files, copied unmodified from the spec's `assets/` (UI-15; `server/test/assets.test.ts` checks them by SHA-256) |
-| `tests/e2e/`, `playwright.config.ts` | Browser tests (TEST-6): `setup.e2e.ts` runs first-run setup; `fixtures.ts` fails a test on any console error or CSP violation |
+| `tests/e2e/`, `playwright.config.ts` | Browser tests (TEST-6): `setup.e2e.ts` runs first-run setup; `fixtures.ts` fails a test on any console error or CSP violation; `fake-iam.ts` is a fake AGT IAM that `playwright.config.ts` starts on port 4182 for `iam.spec.ts` (IAM-11) |
 | `Dockerfile`, `docker-compose.yml`, `.env.example`, `deploy/` | DEP-1 image, DEP-2 Compose stack, the secrets template (DEP-4), the systemd unit (DEP-7) and the Caddy example (DEP-10) |
 
 ## Conventions and gotchas
@@ -132,14 +136,22 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
 - **Security (do not weaken, WF-4):** the API is the authorization boundary. Articles above a reader's security level
   are invisible (`404`), never redacted. Never widen the CSP (only `/embed` changes `frame-ancestors`, EMB-2), never
   add CORS (SEC-6), never use `dangerouslySetInnerHTML` (SEC-11), no CDN assets (SEC-14). No outbound requests from
-  the server except `IamClient` (§9.5), `DiscordClient` (§10.9) and the civilization list's `ListFetcher` (§10.10),
-  all to come. Never log, store or return passwords, IAM tokens, `AGT_DISPATCH_IAM_API_KEY` or the Discord webhook
+  the server except `IamClient` to `iam.baseUrl` while AGT sign-in is on (§9.5, IAM-2) and, to come, `DiscordClient`
+  (§10.9) and the civilization list's `ListFetcher` (§10.10); tests use fake services on a loopback port. Never log, store or return passwords, IAM tokens, `AGT_DISPATCH_IAM_API_KEY` or the Discord webhook
   URLs. Links from settings or content are shown only as absolute `http:`/`https:` URLs with
   `rel="noopener noreferrer"` (SEC-13, `safeHttpUrl()`).
 - **Frontend (§14–§16):** no router, no state library (STACK-2), no CSS framework (STACK-3). Call the API only
   through `apiRequest()`; every dialog uses `useDialog()` (A11Y-2); `localStorage` only through `src/lib/settings.ts`.
   CSS adds to `src/agt-base.css` and never edits it or redefines its tokens (UI-16): Dispatch uses the standard AGT
   theme.
+- **Members (§9.4, §9.5):** roles are `Reader < Reporter < Editor < Chief Editor` (`src/lib/api.ts`); authorize member
+  routes with `roleAtLeast()` on the server (`403 forbidden`), never by hiding UI, and reading by the member's
+  `securityLevel` (0–5, MEM-2). Handlers read `request.member`, never cookies. Anything that ends a member's access
+  (password set, deactivation, a role or security level change, deletion, the Admin's sign-out, `iam.enabled` off)
+  deletes their `member_sessions` rows in the same write (AUTH-4); role and level handling needs regression tests. A
+  member's `displayName` is their byline, unique ignoring case (`name_key`); an AGT member's is their Traveller Name,
+  and their role and level come from AGT IAM at every sign-in. Deleting a member keeps their articles, with the name
+  as text. Member sessions are never backed up and every restore empties them (MEM-9).
 - **Translations (§17):** every string the UI shows comes from `src/translations.ts` or `src/admin/i18n.ts`, in all 10
   locales, with the same `{{placeholders}}`; `src/lib/translations.test.ts` and `adminTranslations.test.ts` fail on a
   missing key. Article content and setting values (names, titles) stay as entered.

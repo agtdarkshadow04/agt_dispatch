@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import Database from 'better-sqlite3';
 import { build } from 'esbuild';
 import { SCHEMA_VERSION } from '../db';
+import { LOG_SCHEMA_VERSION } from '../logs';
 import { refusalMessage } from '../startup';
 
 // SRV-8: the server refuses to start with exit code 1 and one clear line, never a stack trace.
@@ -30,6 +31,8 @@ describe('the server process (SRV-8)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'dispatch-startup-'));
   // Inside the repository, so the bundle resolves its external packages from node_modules.
   const entry = path.resolve('.test-build/startup/server.mjs');
+
+  after(() => rmSync(dir, { recursive: true, force: true }));
 
   before(async () => {
     await build({
@@ -72,6 +75,15 @@ describe('the server process (SRV-8)', () => {
     db.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
     db.close();
     assertRefused(await start('newer', ''), /newer than this application supports/);
+  });
+
+  it('refuses a log store schema newer than the app supports', async () => {
+    const dataDir = path.join(dir, 'newer-logs');
+    mkdirSync(dataDir, { recursive: true });
+    const db = new Database(path.join(dataDir, 'logs.sqlite'));
+    db.pragma(`user_version = ${LOG_SCHEMA_VERSION + 1}`);
+    db.close();
+    assertRefused(await start('newer-logs', ''), /the log store .* cannot be opened/);
   });
 
   it('refuses a damaged database file', async () => {

@@ -6,6 +6,7 @@ test.use({ storageState: ADMIN_STATE });
 
 test('saving a setting is announced', async ({ page }) => {
   await page.goto('/admin');
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await expect(page.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
   const title = page.getByRole('textbox', { name: 'site.title' });
   await title.fill('AGT Dispatch (test)');

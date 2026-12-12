@@ -14,7 +14,7 @@ Group=agt-dispatch
 WorkingDirectory=/opt/agt-dispatch
 Environment=NODE_ENV=production
 Environment=AGT_DISPATCH_CONFIG_FILE=/etc/agt-dispatch/config.yaml
-# Secrets and bootstrap values (AGT_DISPATCH_SETUP_PASSWORD). Optional: the leading "-".
+# Secrets and bootstrap values (AGT_DISPATCH_SETUP_PASSWORD, AGT_DISPATCH_IAM_API_KEY). Optional: the leading "-".
 EnvironmentFile=-/etc/agt-dispatch/.env
 ExecStart=/usr/bin/node dist-server/index.mjs
 Restart=on-failure
