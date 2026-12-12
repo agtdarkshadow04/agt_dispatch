@@ -109,7 +109,7 @@ describe('backup restore', () => {
 
     const preview = await test.restore(backup, 'preview');
     assert.equal(preview.statusCode, 200, preview.body);
-    assert.deepEqual(preview.json().counts, { members: 0 });
+    assert.deepEqual(preview.json().counts, { members: 0, articles: 0 });
     assert.equal(stored(test), 'https://after.example.org/', 'preview changes nothing');
 
     const response = await test.restore(backup, 'restore');

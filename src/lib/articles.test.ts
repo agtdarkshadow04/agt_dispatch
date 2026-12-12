@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { agtDate, articleSummary, daysBefore, isIsoDate, markdownToText, utcToday } from './articles';
+import { categoryNameError, validateArticleInput } from './validation';
+
+const UUID = '5f0c3a1e-2b4d-4c6e-8f10-123456789abc';
+const complete = { title: 'A title', body: 'Body', releaseDate: '2026-07-12', categoryId: UUID };
+
+describe('dates (plan §5.1)', () => {
+  it('writes the AGT date as the Earth year + 1716, then the day and the month', () => {
+    assert.equal(agtDate('2026-07-12'), '3742.12.07');
+    assert.equal(agtDate('2025-01-02'), '3741.02.01');
+    assert.equal(agtDate('not a date'), '');
+  });
+
+  it('checks real calendar dates and counts UTC days', () => {
+    assert.ok(isIsoDate('2024-02-29'));
+    assert.ok(!isIsoDate('2026-02-29'));
+    assert.ok(!isIsoDate('2026-1-01'));
+    assert.equal(daysBefore('2026-03-01', 1), '2026-02-28');
+    assert.equal(daysBefore('2026-01-01', 0), '2026-01-01');
+    assert.equal(utcToday(new Date('2026-05-04T23:59:59Z')), '2026-05-04');
+  });
+});
+
+describe('summaries (plan §5.1)', () => {
+  it('keeps the article\'s own summary', () => {
+    assert.equal(articleSummary('  Own summary ', 'Body'), 'Own summary');
+  });
+
+  it('falls back to the body without Markdown, cut at a word boundary', () => {
+    assert.equal(markdownToText('# Title\n\n> A *quote* with ![image](a.png) and [a link](https://x.y)\n\n- item'), 'Title A quote with and a link item');
+    assert.equal(markdownToText('<b>raw</b> | cell |'), 'raw cell');
+    const long = Array.from({ length: 100 }, (_, index) => `word${index}`).join(' ');
+    const summary = articleSummary('', long, 50);
+    assert.ok([...summary].length <= 50);
+    assert.ok(summary.endsWith('…'));
+    assert.ok(long.startsWith(summary.slice(0, -1)));
+    assert.equal(articleSummary('', 'Short **body**.'), 'Short body.');
+  });
+});
+
+describe('validateArticleInput (plan §5.1)', () => {
+  it('accepts a complete article, trimming everything but the body', () => {
+    const result = validateArticleInput({ ...complete, title: '  A title ', body: '  Body\n', location: ' Euclid ', categoryId: UUID.toUpperCase() });
+    assert.ok(result.ok);
+    assert.deepEqual(result.value, {
+      title: 'A title', summary: '', body: '  Body\n', releaseDate: '2026-07-12', location: 'Euclid', categoryId: UUID,
+      civilizationId: null, suggestedLevel: 0,
+    });
+  });
+
+  it('requires the title, body, date and category, except in a draft', () => {
+    const result = validateArticleInput({});
+    assert.ok(!result.ok);
+    assert.deepEqual(result.errors.map((error) => [error.field, error.code]),
+      [['title', 'required'], ['body', 'required'], ['releaseDate', 'required'], ['categoryId', 'required']]);
+    assert.ok(validateArticleInput({}, { draft: true }).ok);
+  });
+
+  it('refuses unknown fields, long or multi-line text, wrong dates, IDs and levels', () => {
+    const codes = (raw: Record<string, unknown>) => {
+      const result = validateArticleInput({ ...complete, ...raw });
+      return result.ok ? [] : result.errors.map((error) => `${error.field}:${error.code}`);
+    };
+    assert.deepEqual(codes({ status: 'published' }), ['status:not_allowed']);
+    assert.deepEqual(codes({ title: 'x'.repeat(151) }), ['title:too_long']);
+    assert.deepEqual(codes({ title: 'two\nlines' }), ['title:invalid_format']);
+    assert.deepEqual(codes({ summary: 'x'.repeat(301) }), ['summary:too_long']);
+    assert.deepEqual(codes({ location: 'a\nb' }), ['location:invalid_format']);
+    assert.deepEqual(codes({ releaseDate: '2026-02-30' }), ['releaseDate:invalid_format']);
+    assert.deepEqual(codes({ categoryId: 'nope' }), ['categoryId:invalid_format']);
+    assert.deepEqual(codes({ civilizationId: 'nope' }), ['civilizationId:invalid_format']);
+    assert.deepEqual(codes({ suggestedLevel: 6 }), ['suggestedLevel:out_of_range']);
+    assert.deepEqual(codes({ suggestedLevel: 1.5 }), ['suggestedLevel:out_of_range']);
+    assert.deepEqual(codes({ body: 'Lines\n\tand tabs' }), []);
+  });
+});
+
+describe('categoryNameError (plan §5.3)', () => {
+  it('needs 1–40 characters without control characters', () => {
+    assert.equal(categoryNameError(' Lore '), null);
+    assert.equal(categoryNameError('  ')?.code, 'required');
+    assert.equal(categoryNameError('x'.repeat(41))?.code, 'too_long');
+    assert.equal(categoryNameError('ü'.repeat(40)), null, 'counts code points');
+    assert.equal(categoryNameError('a\nb')?.code, 'invalid_format');
+  });
+});

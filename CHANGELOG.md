@@ -50,3 +50,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     `POST /api/admin/members/{id}/logout`, and `GET /api/admin/iam`; `GET /api/settings/public` gains `iam` and
     `rememberMe`.
   - Backups include members and their password hashes, never their sessions; a restore signs every member out (MEM-9).
+- **Articles and reading** ([#7](https://github.com/agtdarkshadow04/agt_dispatch/issues/7), plan §4–§6, §9):
+  - **Front page** (`/`): the pinned article, then a table of the articles released in the last `news.frontPageDays`
+    days, newest first, with the Earth and AGT dates, title and summary, category, location and byline with the
+    civilization; the security level for signed-in members. **Show older articles** pages through the rest,
+    `news.pageSize` at a time.
+  - **Article page** (`/?article=<id>`) with the body rendered from Markdown without raw HTML (SEC-12).
+  - **Visibility:** visitors read level 0, members their own security level; anything above, and anything not
+    published, is invisible everywhere (`404`).
+  - **Categories:** Announcements, Events, Community News and Game News to start with; Chief Editors add, rename,
+    reorder, retire and restore them (`/?page=categories`).
+  - **Civilizations:** the 44 civilizations of the AGT civilization directory, ready for the article form (#8).
+  - **API:** `GET /api/articles/front-page`, `GET /api/articles/older`, `GET /api/articles/{id}`,
+    `GET /api/categories`, and the Chief Editors' `/api/member/categories` routes.
+  - New runtime dependencies `react-markdown` and `remark-gfm` render article bodies, as in the AGT Event Calendar.
+  - Backups count articles in their summary.
