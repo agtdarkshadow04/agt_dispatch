@@ -10,7 +10,8 @@ import { OperationLock, asOperationOwner } from '../dataWrite';
 import { openDatabase } from '../db';
 import { LogStore } from '../logs';
 import { hashPassword } from '../passwords';
-import { insertLocalMember } from '../repository';
+import { insertArticle, insertLocalMember, listCategories } from '../repository';
+import type { NewArticle } from '../repository';
 import { writeZip } from '../zip';
 import type { AdminMember, MemberRole, SecurityLevel } from '../../src/lib/api';
 
@@ -132,4 +133,15 @@ export async function memberCookie(server: TestServer, username = 'reporter1', p
   });
   if (response.statusCode !== 200) throw new Error(`Member sign-in failed: ${response.body}`);
   return cookieFrom(response);
+}
+
+/** Writes an article straight into the database, published at level 0 in the first category unless overridden. */
+export function seedArticle(server: TestServer, overrides: Partial<NewArticle> = {}): string {
+  const db = server.context.db;
+  const published = overrides.status === undefined || ['scheduled', 'published', 'unpublished'].includes(overrides.status);
+  return asOperationOwner(() => insertArticle(db, {
+    status: 'published', authorId: null, authorName: 'Reporter One', title: 'An article', body: 'The body of the article.',
+    releaseDate: new Date().toISOString().slice(0, 10), categoryId: listCategories(db)[0].id, suggestedLevel: 0,
+    securityLevel: published ? 0 : null, publishedAt: published ? new Date().toISOString() : null, ...overrides,
+  }));
 }

@@ -193,7 +193,7 @@ a {
   letter-spacing: -0.025em;
   text-transform: uppercase;
 }
-.intro > p:last-child {
+.intro > p:not(.member-links) {
   max-width: 48rem;
   margin: 0;
   color: var(--muted);
@@ -604,4 +604,317 @@ a {
 
 .iam-link {
   overflow-wrap: anywhere;
+}
+
+
+/* ------------------------------------------------------------------ reading (#7, plan §6) */
+
+.member-links {
+  margin: 1rem 0 0;
+}
+.member-links a,
+.back-link,
+.article-link {
+  color: var(--agt-orange);
+}
+.back-link {
+  font-weight: 700;
+}
+.pinned-article,
+.article-section {
+  margin-bottom: 1.5rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(17, 17, 17, 0.91);
+  box-shadow: var(--shadow);
+}
+.pinned-article {
+  border-color: var(--line-strong);
+}
+.pinned-article h2,
+.article-section h2 {
+  margin: 0.35rem 0 0.75rem;
+  color: #fff;
+  font-size: clamp(1.1rem, 2.6vw, 1.6rem);
+  overflow-wrap: anywhere;
+}
+.article-section h2 {
+  text-transform: uppercase;
+}
+.article-section > .button {
+  margin-top: 1rem;
+}
+.article-summary {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.article-meta {
+  display: flex;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.article-link {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.article-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--text);
+}
+.article-table th {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.article-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  /* Words break only when they cannot fit, so the columns keep their words whole. */
+  overflow-wrap: break-word;
+}
+.article-table tr:last-child td {
+  border-bottom: 0;
+}
+.article-dates {
+  white-space: nowrap;
+}
+.agt-date {
+  display: block;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+.article-title-cell {
+  min-width: 14rem;
+}
+
+/* Below the wide layout each row is a block whose cells name their column (plan §6: no sideways scrolling, UI-12). */
+@media (max-width: 760px) {
+  .article-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .article-table,
+  .article-table tbody,
+  .article-table tr,
+  .article-table td {
+    display: block;
+  }
+  .article-table tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .article-table tr:last-child {
+    border-bottom: 0;
+  }
+  .article-table td {
+    padding: 0.2rem 0;
+    border-bottom: 0;
+  }
+  .article-table td::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+  }
+  .article-table .article-dates,
+  .article-table .article-title-cell {
+    min-width: 0;
+    white-space: normal;
+  }
+  .article-table .article-dates::before,
+  .article-table .article-title-cell::before {
+    content: none;
+  }
+  .article-table .agt-date {
+    display: inline;
+    margin-left: 0.6rem;
+  }
+}
+
+.article-page {
+  max-width: 52rem;
+}
+.article-header h1 {
+  margin: 0.45rem 0 0.6rem;
+  color: #fff;
+  font-size: clamp(1.7rem, 4.5vw, 3rem);
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+.article-byline {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+}
+.article-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  margin: 1rem 0 0;
+}
+.article-facts dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.article-facts dd {
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
+}
+.article-updated {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.markdown-body {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4 {
+  color: #fff;
+  line-height: 1.2;
+}
+.markdown-body a {
+  color: var(--agt-orange);
+}
+.markdown-body blockquote {
+  margin: 1rem 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+.markdown-body code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.3rem;
+  background: var(--surface-raised);
+  font-size: 0.9em;
+}
+.markdown-body pre {
+  overflow-x: auto;
+  padding: 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.markdown-body pre code {
+  padding: 0;
+  background: none;
+}
+.markdown-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.markdown-body th,
+.markdown-body td {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--line);
+}
+.markdown-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+.markdown-image-fallback {
+  color: var(--muted);
+}
+.article-missing h1 {
+  margin: 0 0 0.75rem;
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------ categories (#7, plan §5.3) */
+
+.categories-page {
+  max-width: 48rem;
+}
+.category-list {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(17, 17, 17, 0.91);
+}
+.category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.category-row:last-child {
+  border-bottom: 0;
+}
+.category-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.9rem;
+  min-width: 0;
+}
+.category-name {
+  color: #fff;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.category-row.retired .category-name {
+  color: var(--muted);
+}
+.category-count {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.category-badge {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.category-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.category-rename {
+  flex: 1;
+  min-width: 0;
+}
+.category-add {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(17, 17, 17, 0.91);
+}
+.category-add h2 {
+  margin: 0 0 0.75rem;
+  color: #fff;
+  font-size: 1.2rem;
 }

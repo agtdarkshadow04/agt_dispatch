@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { roleAtLeast } from './lib/api';
 import type { MemberSession, PublicSettings } from './lib/api';
 import { ApiError, apiRequest } from './lib/client';
 import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
-import { pageFromSearch, pageHref } from './lib/pages';
-import type { PageName } from './lib/pages';
-import { loadSettings, saveSettings } from './lib/settings';
+import { pageHref, viewFromSearch, viewHref } from './lib/pages';
+import type { View } from './lib/pages';
+import { loadSettings, resolveTimeZone, saveSettings } from './lib/settings';
 import { safeHttpUrl } from './lib/validation';
 import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
+import { ArticlePage } from './components/ArticlePage';
+import { CategoriesPage } from './components/CategoriesPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { BugIcon, SettingsIcon, UserIcon } from './components/Icons';
+import { FrontPage } from './components/FrontPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
+import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
 import { SignInPage } from './components/SignInPage';
 
@@ -31,7 +36,7 @@ function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [publicSettings, setPublicSettings] = useState<PublicSettings>(DEFAULT_PUBLIC_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
-  const [page, setPage] = useState<PageName | null>(() => pageFromSearch(window.location.search));
+  const [view, setView] = useState<View>(() => viewFromSearch(window.location.search));
   /** The signed-in member; undefined until `GET /api/member/session` answers (MEM-8). */
   const [member, setMember] = useState<MemberSession | null | undefined>(undefined);
   const [showAccount, setShowAccount] = useState(false);
@@ -42,42 +47,44 @@ function App() {
   const returnedHome = useRef(false);
   const translations = getTranslations(settings.locale);
 
-  // No router (STACK-2): `?page=login` opens the sign-in page (FE-4); history navigation follows the URL.
+  // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
   useEffect(() => {
-    const follow = () => setPage(pageFromSearch(window.location.search));
+    const follow = () => setView(viewFromSearch(window.location.search));
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
   }, []);
 
-  const openSignIn = useCallback(() => {
-    window.history.pushState(null, '', pageHref('login'));
-    setPage('login');
+  const navigate = useCallback((next: View) => {
+    window.history.pushState(null, '', viewHref(next));
+    setView(next);
     setStatus('');
     setStatusError('');
     window.scrollTo(0, 0);
   }, []);
 
+  const openSignIn = useCallback(() => navigate({ kind: 'page', page: 'login' }), [navigate]);
+  const openArticle = useCallback((id: string) => navigate({ kind: 'article', id }), [navigate]);
+
   // A signed-in member who reaches `?page=login` (Back, a bookmark) gets the front page, not a second sign-in.
   useEffect(() => {
-    if (member && page === 'login') {
+    if (member && view.kind === 'page' && view.page === 'login') {
       window.history.replaceState(null, '', '/');
-      setPage(null);
+      setView({ kind: 'home' });
     }
-  }, [member, page]);
+  }, [member, view]);
 
   const showHome = useCallback(() => {
-    window.history.pushState(null, '', '/');
+    navigate({ kind: 'home' });
     returnedHome.current = true;
-    setPage(null);
-  }, []);
+  }, [navigate]);
 
   // Back on the front page, focus moves to its heading (A11Y-3).
   useEffect(() => {
-    if (page === null && returnedHome.current) {
+    if (view.kind === 'home' && returnedHome.current) {
       returnedHome.current = false;
       pageHeadingRef.current?.focus();
     }
-  }, [page]);
+  }, [view]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,6 +142,10 @@ function App() {
   }, [settings.fontScale, settings.locale, translations.productName, publicSettings.siteTitle]);
 
   const supportUrl = linkOrNull(publicSettings.supportUrl);
+  /** Who reads: the front page and articles load again when it changes (sign-in, sign-out, plan §3). */
+  const readerKey = member ? `${member.id}:${member.securityLevel}` : member === null ? 'visitor' : 'pending';
+  const chiefEditor = member ? roleAtLeast(member.role, 'Chief Editor') : false;
+  const onLoginPage = view.kind === 'page' && view.page === 'login';
 
   return (
     <div className="app-shell">
@@ -183,7 +194,7 @@ function App() {
                   <span className="account-button-role">{translations[`role.${member.role}`]}</span>
                 </span>
               </button>
-            ) : member === null && page !== 'login' && (
+            ) : member === null && !onLoginPage && (
               <a
                 className="icon-link"
                 href={pageHref('login')}
@@ -220,7 +231,7 @@ function App() {
       <main id="main-content" className="main-content">
         <div role="status" className="member-status">{status && <p className="success-note">{status}</p>}</div>
         {statusError && <p className="error-note" role="alert">{statusError}</p>}
-        {page === 'login' ? (
+        {onLoginPage ? (
           <SignInPage
             translations={translations}
             agtSignIn={publicSettings.iam.signIn}
@@ -232,17 +243,45 @@ function App() {
               setStatus(formatTranslation(translations.signedInAs, { name: signedIn.displayName }));
             }}
           />
+        ) : view.kind === 'page' && view.page === 'categories' ? (
+          <CategoriesPage translations={translations} onHome={showHome} />
+        ) : view.kind === 'article' ? (
+          readerKey !== 'pending' && (
+            <ArticlePage
+              id={view.id}
+              readerKey={readerKey}
+              translations={translations}
+              locale={settings.locale}
+              offsetMinutes={resolveTimeZone(settings.timeZone).offsetMinutes}
+              showLevel={member != null}
+              onHome={showHome}
+            />
+          )
         ) : (
           <>
             <section className="intro" aria-labelledby="page-heading">
               <h1 id="page-heading" ref={pageHeadingRef} tabIndex={-1}>{translations.pageHeading}</h1>
               <p>{translations.pageIntro}</p>
+              {chiefEditor && (
+                <p className="member-links">
+                  <NavLink href={pageHref('categories')} onNavigate={() => navigate({ kind: 'page', page: 'categories' })}>
+                    {translations.manageCategories}
+                  </NavLink>
+                </p>
+              )}
             </section>
 
-            <section className="state-panel" aria-labelledby="news-heading">
-              <h2 id="news-heading">{translations.newsHeading}</h2>
-              <p>{translations.newsComingSoon}</p>
-            </section>
+            {readerKey === 'pending'
+              ? <p className="loading-note" role="status">{translations.loadingArticles}</p>
+              : (
+                <FrontPage
+                  readerKey={readerKey}
+                  translations={translations}
+                  locale={settings.locale}
+                  showLevel={member != null}
+                  onOpenArticle={openArticle}
+                />
+              )}
           </>
         )}
       </main>

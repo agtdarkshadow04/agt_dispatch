@@ -555,7 +555,7 @@ describe('logs and backups', () => {
     assert.equal(restore.actorType, 'admin');
     assert.equal(restore.actor, ADMIN.username);
     assert.equal(restore.details.action, 'restore');
-    assert.deepEqual(restore.details.counts, { members: 0 });
+    assert.deepEqual(restore.details.counts, { members: 0, articles: 0 });
     assert.ok(restore.details.preRestoreBackup);
 
     // The restored instance keeps writing to the same log store.

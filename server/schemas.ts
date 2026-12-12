@@ -287,3 +287,79 @@ export const IamStatusSchema = Type.Object({
   available: Type.Boolean({ description: 'Enabled and configured: members can sign in with their AGT account.' }),
   missing: Type.Array(Type.Union([Type.Literal('baseUrl'), Type.Literal('appId'), Type.Literal('apiKey')])),
 }, { description: 'AGT sign-in\'s status (IAM-1).' });
+
+// ------------------------------------------------------------------ articles and categories (#7, plan §4–§6)
+
+const IsoDate = Type.String({ description: 'A UTC calendar date, YYYY-MM-DD.' });
+
+export const CategorySchema = Type.Object({
+  id: Uuid,
+  name: Type.String(),
+  position: Type.Integer({ description: 'Its place in the order, from 1.' }),
+  active: Type.Boolean({ description: 'False once retired: existing articles keep it, new ones cannot choose it.' }),
+});
+
+export const ManagedCategorySchema = Type.Object({
+  ...CategorySchema.properties,
+  version: Type.Integer({ minimum: 1, description: 'Sent back with every change; a stale one answers 409 conflict.' }),
+  articles: Type.Integer({ description: 'Articles of any status in this category.' }),
+});
+
+export const CategoryListSchema = Type.Object({ items: Type.Array(CategorySchema) });
+export const ManagedCategoryListSchema = Type.Object({ items: Type.Array(ManagedCategorySchema) });
+export const CategoryResultSchema = Type.Object({ category: ManagedCategorySchema, notices: Type.Array(FieldErrorSchema) });
+
+export const CategoryCreateSchema = Type.Object({
+  name: Type.String({ maxLength: 256, description: '1–40 characters, one line, unique ignoring case.' }),
+}, { additionalProperties: false });
+
+export const CategoryReplaceSchema = Type.Object({
+  name: Type.String({ maxLength: 256 }),
+  active: Type.Boolean(),
+  version: Type.Integer({ minimum: 1 }),
+}, { additionalProperties: false });
+
+export const CategoryOrderSchema = Type.Object({
+  ids: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 200, description: 'Every category ID, once, in the new order.' }),
+}, { additionalProperties: false });
+
+const NamedRef = Type.Object({ id: Uuid, name: Type.String() });
+
+export const ArticleListItemSchema = Type.Object({
+  id: Uuid,
+  title: Type.String(),
+  summary: Type.String({ description: 'The summary, or the start of the body without Markdown when there is none.' }),
+  releaseDate: IsoDate,
+  location: Type.String(),
+  category: NamedRef,
+  civilization: Nullable(NamedRef),
+  author: Type.Object({
+    id: Nullable(Uuid),
+    name: Type.String({ description: 'The byline; kept as text once the member is deleted.' }),
+  }),
+  securityLevel: Type.Integer({ minimum: 0, maximum: 5 }),
+  pinned: Type.Boolean(),
+  lastEditedAt: Nullable(Timestamp),
+}, { description: 'A published article the reader may read.' });
+
+export const ArticleSchema = Type.Object({
+  ...ArticleListItemSchema.properties,
+  body: Type.String({ description: 'Markdown, rendered without raw HTML (SEC-12).' }),
+  publishedAt: Timestamp,
+});
+
+export const FrontPageSchema = Type.Object({
+  pinned: Nullable(ArticleListItemSchema),
+  articles: Type.Array(ArticleListItemSchema),
+  since: IsoDate,
+  olderCursor: Nullable(Type.String({
+    description: 'Where Older articles starts (GET /api/articles/older?cursor=); null when there is nothing older.',
+  })),
+});
+
+export const OlderArticlesQuery = Type.Object({
+  cursor: Type.String({ maxLength: 512, description: 'The front page\'s `olderCursor`, then each page\'s `nextCursor`.' }),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
+}, { additionalProperties: false });
+
+export const ArticlePageSchema = Type.Object({ items: Type.Array(ArticleListItemSchema), nextCursor: Nullable(Type.String()) });

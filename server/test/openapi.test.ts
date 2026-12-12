@@ -77,7 +77,8 @@ describe('OpenAPI document', () => {
       const expected = signIn.includes(route.url) ? SECURITY.csrf
         : route.url.startsWith('/api/admin/') ? route.method === 'GET' ? SECURITY.adminRead : SECURITY.adminWrite
           : route.url.startsWith('/api/member/') ? route.method === 'GET' ? SECURITY.memberRead : SECURITY.memberWrite
-            : SECURITY.public;
+            : route.url === '/api/articles' || route.url.startsWith('/api/articles/') ? SECURITY.viewer
+              : SECURITY.public;
       assert.deepEqual(operation.security, expected, `${label} security`);
     }
   });

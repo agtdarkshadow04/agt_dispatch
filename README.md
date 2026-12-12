@@ -309,8 +309,8 @@ everything the one before it can do:
 | **Editor** | Review articles: approve, request changes or reject, and set their final level; edit published articles directly |
 | **Chief Editor** | Manage categories, pin a featured article, delete and restore articles and handle deletion requests |
 
-Articles, and with them what each role can do beyond reading, arrive with
-[#7](https://github.com/agtdarkshadow04/agt_dispatch/issues/7) and the steps after it ([the plan's](docs/PLAN.md) §3).
+Reading and category management are here ([Reading](#reading)); writing, review and the other moderation powers arrive
+with the steps after [#7](https://github.com/agtdarkshadow04/agt_dispatch/issues/7) ([the plan's](docs/PLAN.md) §3).
 
 Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
 are not signed in read level 0 only.
@@ -459,10 +459,29 @@ Each audit entry records the actor (`admin` with the username, or `anonymous`), 
 
 Logs are **not** part of backups, and a restore leaves both logs untouched; the restore itself is recorded in the audit log.
 
+## Reading
+
+The **front page** (`/`) shows the pinned article, then a table of the articles released in the last
+`news.frontPageDays` days (default 60, today included), newest first: the Earth date and the AGT date (the Earth year
++ 1716, then the day and the month: 12 July 2026 is `3742.12.07`), the title with its summary (or the start of the
+body when it has none), the category, the location and the byline with the author's civilization. Signed-in members
+also see each article's security level. **Show older articles** loads the rest, `news.pageSize` (default 25) at a
+time.
+
+Each article has its own page, `/?article=<id>`, with both dates, the location, the category and the body. An article
+above the reader's security level is invisible: it is left out of every list, and its page says that it does not exist
+or is not available, exactly as for an article that does not exist. Drafts and articles in review are never shown
+here.
+
+**Categories:** a new installation has Announcements, Events, Community News and Game News. Chief Editors manage them
+with **Manage categories** on the front page (`/?page=categories`): add, rename, reorder, and retire or restore. A
+retired category is no longer offered for new articles but stays on the articles that have it.
+
 ## Content safety
 
 - **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
 - **Links** from the settings are shown only when they are absolute `http:` or `https:` URLs, and open in a new tab with `rel="noopener noreferrer"`.
+- **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs; links open in a new tab with `rel="noopener noreferrer"`. Images load lazily, without a referrer, from their own hosts, so a reader's browser contacts those hosts directly; a broken image shows its alt text.
 - **Bundled assets:** all fonts and scripts are served by the app; see [Credits](#credits) for the fonts and their licences.
 
 ## Development

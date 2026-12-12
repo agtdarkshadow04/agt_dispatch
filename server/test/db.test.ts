@@ -48,12 +48,14 @@ describe('database migrations', () => {
     const db = openDatabase(path.join(dir, 'strict.sqlite'));
     try {
       for (const table of EXPECTED_TABLES) {
+        // An FTS5 table is virtual: SQLite cannot make it STRICT, and it holds only copies of articles' text.
+        if (table === 'articles_fts') continue;
         const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string }).sql;
         assert.match(sql, /\) STRICT$/, `${table} is STRICT`);
         const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
         assert.ok(columns.includes('created_at'), `${table} has created_at`);
-        // Session rows are created and deleted, never updated.
-        if (table !== 'sessions' && table !== 'member_sessions') assert.ok(columns.includes('updated_at'), `${table} has updated_at`);
+        // Session rows are created and deleted, never updated; article_events is an append-only history (DATA-8).
+        if (!['sessions', 'member_sessions', 'article_events'].includes(table)) assert.ok(columns.includes('updated_at'), `${table} has updated_at`);
       }
     } finally {
       db.close();
