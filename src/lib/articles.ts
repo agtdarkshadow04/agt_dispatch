@@ -49,6 +49,92 @@ export interface FrontPage {
 
 export interface ArticlePage { items: ArticleListItem[]; nextCursor: string | null }
 
+// ------------------------------------------------------------------ writing and review (#8, plan §3, §4)
+
+/** One step of an article's history (plan §4): who did what, with the note the author sees. */
+export interface ArticleEvent {
+  id: string;
+  actorType: 'member' | 'admin' | 'system';
+  actorName: string;
+  action: string;
+  note: string;
+  /** e.g. `{ from: 1, to: 3 }` for a level change, or `{ changed: ['title'] }` for an edit. */
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+/** The fields a Reporter's proposed edit of their published article changes (plan §4). */
+export interface RevisionContent { title: string; summary: string; body: string; location: string }
+
+export const REVISION_FIELDS = ['title', 'summary', 'body', 'location'] as const;
+
+/** A published article's open revision, as its author and Editors see it. */
+export interface ArticleRevision {
+  id: string;
+  status: 'submitted' | 'changes_requested';
+  /** Sent back with every change of the revision; a stale one answers 409 conflict. */
+  version: number;
+  authorName: string;
+  content: RevisionContent;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The latest deletion request of an article (plan §4): open, or decided so its author sees the outcome. */
+export interface DeletionRequest {
+  id: string;
+  status: 'open' | 'accepted' | 'declined';
+  reason: string;
+  requestedByName: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+/** An article as the writing and review pages see it, in any status, with what the viewer may do with it. */
+export interface ManagedArticle {
+  id: string;
+  status: ArticleStatus;
+  title: string;
+  summary: string;
+  body: string;
+  releaseDate: string;
+  location: string;
+  category: { id: string; name: string };
+  civilization: { id: string; name: string } | null;
+  author: { id: string | null; name: string };
+  suggestedLevel: number;
+  /** Set at approval; null before. */
+  securityLevel: number | null;
+  pinned: boolean;
+  /** **Announce on Discord** (plan §7): ticked at approval, level 0 only; sent from #11. */
+  announce: boolean;
+  submittedAt: string | null;
+  publishedAt: string | null;
+  lastEditedAt: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Sent back with every change; a stale one answers 409 conflict. */
+  version: number;
+  events: ArticleEvent[];
+  revision: ArticleRevision | null;
+  deletionRequest: DeletionRequest | null;
+  actions: string[];
+}
+
+export interface ManagedArticlePage { items: ManagedArticle[]; nextCursor: string | null }
+
+/** The header's counts (plan §4): only what the member may handle. Null where their role has no such queue. */
+export interface ArticleCounts {
+  /** The member's own articles sent back to them. */
+  changesRequested: number;
+  /** Submitted articles and proposed edits waiting for review (Editors). */
+  review: number | null;
+  /** Open deletion requests (Chief Editors and the Admin). */
+  deletionRequests: number | null;
+}
+
 // ------------------------------------------------------------------ dates
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

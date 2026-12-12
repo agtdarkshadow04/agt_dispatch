@@ -15,7 +15,7 @@ export const ERROR_CODES = [
   // Members and AGT sign-in (spec §9.4, §9.5).
   'forbidden', 'managed_by_iam', 'iam_disabled', 'iam_unavailable', 'iam_bad_gateway', 'iam_timeout', 'app_access_denied',
   // App-specific.
-  'unexpected_file',
+  'unexpected_file', 'revision_open',
 ] as const;
 
 /** App-specific error codes that only the admin dashboard can get; their strings live in `src/admin/i18n.ts`. */

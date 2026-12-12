@@ -42,6 +42,17 @@ reader's (visitors: 0). Every other article is invisible: lists leave it out and
 `404 not_found`, exactly as for an ID that does not exist. Nothing is ever redacted. Article bodies are Markdown;
 clients render them without raw HTML (SEC-12).
 
+**Writing and review (#8, plan §3, §4):** `/api/member/articles*` (members) and `/api/admin/articles*` (the Admin)
+return an article in any status as `ManagedArticle`: its fields, `version`, history (`events`), the open proposed
+edit (`revision`, with its own `version`), the latest deletion request, and `actions`, what the caller may do with it
+now. Every change sends the article's `version` (a revision's decisions its `revisionVersion`) and answers
+`409 conflict` when it is stale. An article the caller may not see answers `404 not_found`: someone else's draft, a
+deleted article for anyone but Chief Editors and the Admin, and any article whose level (the final one, or the
+suggested one before approval) is above the caller's own; moderation covers only articles at or below it, and the
+Admin sees every level but never drafts. A role that may not take an action answers `403 forbidden`. Nobody sets a
+level or suggested level above their own (`400 validation_failed`, field code `not_allowed`), and Reporters may not
+submit a release date before today (UTC). The Admin moderates but never edits content (plan §3).
+
 ## Routes
 
 | Method and path | Purpose |
@@ -65,6 +76,22 @@ clients render them without raw HTML (SEC-12).
 | `GET /api/categories` | The active categories, in order |
 | `GET /api/member/categories`, `POST /api/member/categories` | Chief Editors: every category with its `version` and article count; add one at the end (`201 { category, notices }`) |
 | `PUT /api/member/categories/{id}`, `PUT /api/member/categories/order` | Chief Editors: rename, retire or restore at the category's `version` (`409 conflict` when stale); put every category, once, in a new order (`409 conflict` otherwise) |
+| `GET /api/member/articles?scope=&cursor=&limit=` | The caller's own articles (`mine`, last changed first), or the review queue (`queue`, oldest first: submitted articles and proposed edits, Editors), the open deletion requests (`deletions`, oldest first) or the Deleted list (`deleted`, restorable for 30 days), both Chief Editors; at or below the caller's level. `{ items, nextCursor }` |
+| `GET /api/member/articles/counts` | The header counts: `{ changesRequested, review, deletionRequests }`, `null` where the caller's role has no such queue |
+| `POST /api/member/articles` | A new draft of the caller's own (Reporters and above): `201 { article, notices }`. The release date and category are required even in a draft |
+| `GET /api/member/articles/{id}`, `PUT /api/member/articles/{id}` | One article with its history and actions; replace its fields at its `version`. Drafts are autosaved this way. Editors editing an approved article also send `securityLevel` and `announce`; raising the level above 0 clears Announce on Discord and unpins it. `409 revision_open` while a proposed edit is open |
+| `DELETE /api/member/articles/{id}?version=` | The author deletes their draft, changes-requested or rejected article for good, with its history: `204` |
+| `POST /api/member/articles/{id}/submit`, `…/withdraw`, `…/redraft` | The author: submit for review; take a submitted or changes-requested article back to a draft; turn a rejected one into a draft |
+| `POST /api/member/articles/{id}/approve` | Editors: `{ version, securityLevel, releaseDate, categoryId, civilizationId, announce }`; today or earlier publishes at once, a later date schedules it, and a job publishes it at the start of that day (UTC) |
+| `POST /api/member/articles/{id}/request-changes`, `…/reject` | Editors, with a `note` (required when asking for changes) |
+| `POST /api/member/articles/{id}/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish` | Editors: publish a scheduled article today; put it back in the queue; take a published one down (it is unpinned); publish it again |
+| `POST /api/member/articles/{id}/pin`, `…/unpin` | Chief Editors: pin a published level-0 article (the one pinned before is unpinned) |
+| `POST /api/member/articles/{id}/delete`, `…/restore` | Chief Editors: delete (restorable for 30 days, then removed for good by a daily job); restore |
+| `POST /api/member/articles/{id}/request-deletion`, `…/accept-deletion`, `…/decline-deletion` | The author asks for their approved article's deletion with an optional `reason`; Chief Editors decide |
+| `PUT /api/member/articles/{id}/revision` | A Reporter proposes an edit of their published article (`title`, `summary`, `body`, `location`), or replaces their open one with its `revisionVersion` |
+| `POST /api/member/articles/{id}/revision/accept`, `…/request-changes`, `…/reject`, `…/withdraw` | Editors decide a proposed edit; its author takes it back |
+| `GET /api/admin/articles?filter=`, `GET /api/admin/articles/{id}` | The Admin's Articles tab: every article but drafts at every level, or one status, `queue`, `deletions` or `deleted`, with `counts` |
+| `POST /api/admin/articles/{id}/approve`, `…/request-changes`, `…/reject`, `…/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish`, `…/pin`, `…/unpin`, `…/delete`, `…/restore`, `…/accept-deletion`, `…/decline-deletion` | The Admin's moderation, as the members' routes; approving, the Admin sets any level |
 | `GET /api/admin/settings`, `PUT /api/admin/settings` | Dashboard settings with their source and lock (CFG-6..CFG-9) |
 | `GET /api/admin/backup`, `POST /api/admin/restore` | Backup download and restore, with a preview mode (§12) |
 | `GET /api/admin/logs/server`, `…/summary`, `…/export`, `POST …/seen`, `DELETE /api/admin/logs/server` | The server log (§13) |
@@ -111,6 +138,7 @@ code. `params` holds values the message needs (`retryAfterSeconds`, `maxBytes`, 
 | `iam_unavailable` | 503 | AGT sign-in is on but not configured, or AGT IAM refused this app (IAM-5, IAM-6) |
 | `iam_timeout` | 504 | AGT IAM did not answer within `iam.timeoutSeconds` (IAM-5) |
 | `unexpected_file` | 400 | An upload contained a file the route does not take |
+| `revision_open` | 409 | An Editor edits a published article while a Reporter's proposed edit of it is open: accept or reject the proposed edit first |
 | `file_required` | 400 | A restore was sent without its archive |
 
 Field codes (`fields[].code`): `required`, `too_long`, `too_short`, `out_of_range`, `too_many`, `invalid_format`,

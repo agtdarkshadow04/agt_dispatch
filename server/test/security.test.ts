@@ -144,6 +144,19 @@ describe('setup password and username (AUTH-3, AUTH-5)', () => {
   });
 });
 
+describe('request schemas (docs/API.md, Conventions)', () => {
+  it('refuse an undeclared property instead of dropping it', async () => {
+    const test = await server();
+    const response = await test.app.inject({
+      method: 'POST', url: '/api/setup', headers: CSRF, payload: { setupPassword: SETUP_PASSWORD, ...ADMIN, role: 'owner' },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().error, 'validation_failed');
+    assert.deepEqual(response.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['role', 'not_allowed']]);
+    assert.equal((await test.app.inject({ method: 'GET', url: '/api/setup/status' })).json().adminExists, false, 'nothing was created');
+  });
+});
+
 describe('plain HTTP warning (SEC-4)', () => {
   const warnings = (test: TestServer) => serverLog(test).filter((entry) => entry.source === 'security');
 

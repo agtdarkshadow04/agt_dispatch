@@ -363,3 +363,160 @@ export const OlderArticlesQuery = Type.Object({
 }, { additionalProperties: false });
 
 export const ArticlePageSchema = Type.Object({ items: Type.Array(ArticleListItemSchema), nextCursor: Nullable(Type.String()) });
+
+// ------------------------------------------------------------------ writing and review (#8, plan §3, §4)
+
+const Level = Type.Integer({ minimum: 0, maximum: 5 });
+const Version = Type.Integer({ minimum: 1, description: 'The article\'s version; a stale one answers 409 conflict.' });
+const Note = Type.String({ maxLength: 8192, description: 'Up to 2,000 characters, shown to the author.' });
+
+const ArticleEventSchema = Type.Object({
+  id: Uuid,
+  actorType: Type.Union([Type.Literal('member'), Type.Literal('admin'), Type.Literal('system')]),
+  actorName: Type.String(),
+  action: Type.String({ description: 'e.g. `created`, `submitted`, `approved`, `published`, `edited`, `unpinned`, `deleted`.' }),
+  note: Type.String(),
+  details: Type.Record(Type.String(), Type.Unknown(), { description: 'e.g. `{ changed: [...] }` or `{ level: { from, to } }`.' }),
+  createdAt: Timestamp,
+});
+
+const RevisionContentSchema = Type.Object({ title: Type.String(), summary: Type.String(), body: Type.String(), location: Type.String() });
+
+const ArticleRevisionSchema = Type.Object({
+  id: Uuid,
+  status: Type.Union([Type.Literal('submitted'), Type.Literal('changes_requested')]),
+  version: Type.Integer({ minimum: 1, description: 'The revision\'s own version (`revisionVersion`).' }),
+  authorName: Type.String(),
+  content: RevisionContentSchema,
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+}, { description: 'A Reporter\'s proposed edit of their published article, open until an Editor decides it.' });
+
+const DeletionRequestSchema = Type.Object({
+  id: Uuid,
+  status: Type.Union([Type.Literal('open'), Type.Literal('accepted'), Type.Literal('declined')]),
+  reason: Type.String(),
+  requestedByName: Type.String(),
+  decidedByName: Nullable(Type.String()),
+  decidedAt: Nullable(Timestamp),
+  createdAt: Timestamp,
+});
+
+export const ManagedArticleSchema = Type.Object({
+  id: Uuid,
+  status: Type.Union([
+    Type.Literal('draft'), Type.Literal('submitted'), Type.Literal('changes_requested'), Type.Literal('rejected'),
+    Type.Literal('scheduled'), Type.Literal('published'), Type.Literal('unpublished'),
+  ]),
+  title: Type.String(),
+  summary: Type.String({ description: 'As written; empty when the writer left it out.' }),
+  body: Type.String(),
+  releaseDate: IsoDate,
+  location: Type.String(),
+  category: NamedRef,
+  civilization: Nullable(NamedRef),
+  author: Type.Object({ id: Nullable(Uuid), name: Type.String() }),
+  suggestedLevel: Level,
+  securityLevel: Nullable(Level),
+  pinned: Type.Boolean(),
+  announce: Type.Boolean({ description: 'Announce on Discord (level 0 only).' }),
+  submittedAt: Nullable(Timestamp),
+  publishedAt: Nullable(Timestamp),
+  lastEditedAt: Nullable(Timestamp),
+  deletedAt: Nullable(Timestamp),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+  version: Type.Integer({ minimum: 1 }),
+  events: Type.Array(ArticleEventSchema),
+  revision: Nullable(ArticleRevisionSchema),
+  deletionRequest: Nullable(DeletionRequestSchema),
+  actions: Type.Array(Type.String(), { description: 'What the caller may do with the article now (src/lib/articleRules.ts).' }),
+}, { description: 'An article as its author, Editors, Chief Editors and the Admin see it, in any status.' });
+
+export const ManagedArticleResultSchema = Type.Object({ article: ManagedArticleSchema, notices: Type.Array(FieldErrorSchema) });
+export const ManagedArticlePageSchema = Type.Object({ items: Type.Array(ManagedArticleSchema), nextCursor: Nullable(Type.String()) });
+
+export const ArticleCountsSchema = Type.Object({
+  changesRequested: Type.Integer({ description: 'The caller\'s articles and proposed edits sent back to them.' }),
+  review: Nullable(Type.Integer({ description: 'Waiting for review at or below the caller\'s level (Editors); null for others.' })),
+  deletionRequests: Nullable(Type.Integer({ description: 'Open deletion requests at or below the caller\'s level (Chief Editors); null for others.' })),
+});
+
+export const AdminArticlePageSchema = Type.Object({
+  items: Type.Array(ManagedArticleSchema),
+  nextCursor: Nullable(Type.String()),
+  counts: Type.Object({
+    review: Type.Integer(),
+    deletionRequests: Type.Integer(),
+    statuses: Type.Record(Type.String(), Type.Integer(), { description: 'Articles per status (drafts left out), and `deleted`.' }),
+  }),
+});
+
+const listPaging = {
+  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to 25.' })),
+};
+
+export const ManagedArticleListQuery = Type.Object({
+  scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted')], {
+    description: '`mine` (default): the caller\'s own; `queue`: waiting for review, oldest first (Editors); `deletions`: open '
+      + 'deletion requests (Chief Editors); `deleted`: the Deleted list (Chief Editors).',
+  })),
+  ...listPaging,
+}, { additionalProperties: false });
+
+export const AdminArticleListQuery = Type.Object({
+  filter: Type.Optional(Type.Union([
+    Type.Literal('submitted'), Type.Literal('changes_requested'), Type.Literal('rejected'), Type.Literal('scheduled'),
+    Type.Literal('published'), Type.Literal('unpublished'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'),
+  ], { description: 'A status (never drafts), or `queue`, `deletions` or `deleted`; every article but drafts without it.' })),
+  ...listPaging,
+}, { additionalProperties: false });
+
+const articleFields = {
+  title: Type.Optional(Type.String({ maxLength: 1024 })),
+  summary: Type.Optional(Type.String({ maxLength: 4096 })),
+  body: Type.Optional(Type.String({ maxLength: 400_000 })),
+  releaseDate: Type.Optional(Type.String({ maxLength: 64 })),
+  location: Type.Optional(Type.String({ maxLength: 2048 })),
+  categoryId: Type.Optional(Type.String({ maxLength: 64 })),
+  civilizationId: Type.Optional(Nullable(Type.String({ maxLength: 64 }))),
+  suggestedLevel: Type.Optional(Type.Integer({ description: 'At most the writer\'s own level.' })),
+};
+
+export const ArticleCreateSchema = Type.Object(articleFields, { additionalProperties: false });
+
+export const ArticleReplaceSchema = Type.Object({
+  ...articleFields,
+  securityLevel: Type.Optional(Type.Integer({ description: 'Approved articles only (Editors): at most the caller\'s own level.' })),
+  announce: Type.Optional(Type.Boolean({ description: 'Approved articles only (Editors): Announce on Discord, level 0 only.' })),
+  version: Version,
+}, { additionalProperties: false });
+
+export const ArticleVersionSchema = Type.Object({ version: Version }, { additionalProperties: false });
+export const ArticleVersionQuery = Type.Object({ version: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
+export const ArticleNoteSchema = Type.Object({ version: Version, note: Type.Optional(Note) }, { additionalProperties: false });
+export const DeletionRequestBodySchema = Type.Object({ version: Version, reason: Type.Optional(Note) }, { additionalProperties: false });
+
+export const ArticleApproveSchema = Type.Object({
+  version: Version,
+  securityLevel: Type.Integer({ description: 'The final level: at most the approver\'s own (any for the Admin).' }),
+  releaseDate: Type.String({ maxLength: 64, description: 'Today or earlier publishes at once; a later date schedules it.' }),
+  categoryId: Type.String({ maxLength: 64 }),
+  civilizationId: Nullable(Type.String({ maxLength: 64 })),
+  announce: Type.Boolean({ description: 'Announce on Discord when it goes live; level 0 only.' }),
+}, { additionalProperties: false });
+
+export const RevisionProposeSchema = Type.Object({
+  version: Version,
+  revisionVersion: Type.Optional(Type.Integer({ minimum: 1, description: 'Required while a proposed edit is open.' })),
+  title: Type.Optional(Type.String({ maxLength: 1024 })),
+  summary: Type.Optional(Type.String({ maxLength: 4096 })),
+  body: Type.Optional(Type.String({ maxLength: 400_000 })),
+  location: Type.Optional(Type.String({ maxLength: 2048 })),
+}, { additionalProperties: false });
+
+export const RevisionActionSchema = Type.Object({
+  revisionVersion: Type.Integer({ minimum: 1 }),
+  note: Type.Optional(Note),
+}, { additionalProperties: false });

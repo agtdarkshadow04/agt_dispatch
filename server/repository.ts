@@ -2,7 +2,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AdminMember, AuthSource, MemberRole, MemberSession, SecurityLevel } from '../src/lib/api';
 import { articleSummary } from '../src/lib/articles';
-import type { Article, ArticleListItem, ArticleStatus, Category, ManagedCategory } from '../src/lib/articles';
+import type {
+  Article, ArticleEvent, ArticleListItem, ArticleStatus, Category, DeletionRequest, ManagedArticle, ManagedCategory, RevisionContent,
+} from '../src/lib/articles';
+import type { RevisionStatus } from '../src/lib/articleRules';
 import { nameKey } from '../src/lib/validation';
 import type { Db } from './db';
 import { assertDataWrite } from './dataWrite';
@@ -516,4 +519,373 @@ export function listCivilizations(db: Db, selectedOnly = false): { id: string; n
   const rows = db.prepare(`SELECT id, name, selected FROM civilizations ${selectedOnly ? 'WHERE selected = 1' : ''}
     ORDER BY name_key, id`).all() as { id: string; name: string; selected: number }[];
   return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1 }));
+}
+
+// ---------------------------------------------------------------- writing and review (#8, plan §3, §4, §9)
+// These read articles in every status for the writing pages, the review queue and the Admin's Articles tab. Who may
+// see which article is decided by `canSeeArticle()` (src/lib/articleRules.ts) and, for lists, by the scope's level.
+
+/** An article as the writing and review pages store it, without its history and the viewer's actions. */
+export type ArticleRecord = Omit<ManagedArticle, 'events' | 'revision' | 'deletionRequest' | 'actions'>;
+
+interface ArticleRecordRow {
+  id: string;
+  status: ArticleStatus;
+  author_id: string | null;
+  author_name: string;
+  title: string;
+  summary: string;
+  body: string;
+  release_date: string;
+  location: string;
+  category_id: string;
+  category_name: string;
+  civilization_id: string | null;
+  civilization_name: string | null;
+  suggested_level: number;
+  security_level: number | null;
+  pinned: number;
+  announce: number;
+  submitted_at: string | null;
+  published_at: string | null;
+  last_edited_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+/** The level that decides who sees and moderates an article (`articleLevel()` in src/lib/articleRules.ts). */
+const ARTICLE_LEVEL = 'coalesce(a.security_level, a.suggested_level)';
+
+const RECORD_FROM = `FROM articles a JOIN categories c ON c.id = a.category_id
+  LEFT JOIN civilizations v ON v.id = a.civilization_id
+  LEFT JOIN article_revisions r ON r.article_id = a.id AND r.status IN ('submitted', 'changes_requested')
+  LEFT JOIN deletion_requests d ON d.article_id = a.id AND d.status = 'open'`;
+
+const RECORD_SELECT = `SELECT a.id, a.status, a.author_id, a.author_name, a.title, a.summary, a.body, a.release_date,
+    a.location, a.category_id, c.name AS category_name, a.civilization_id, v.name AS civilization_name,
+    a.suggested_level, a.security_level, a.pinned, a.announce, a.submitted_at, a.published_at, a.last_edited_at,
+    a.deleted_at, a.created_at, a.updated_at, a.version`;
+
+function toRecord(row: ArticleRecordRow): ArticleRecord {
+  return {
+    id: row.id,
+    status: row.status,
+    title: row.title,
+    summary: row.summary,
+    body: row.body,
+    releaseDate: row.release_date,
+    location: row.location,
+    category: { id: row.category_id, name: row.category_name },
+    civilization: row.civilization_id && row.civilization_name ? { id: row.civilization_id, name: row.civilization_name } : null,
+    author: { id: row.author_id, name: row.author_name },
+    suggestedLevel: row.suggested_level,
+    securityLevel: row.security_level,
+    pinned: row.pinned === 1,
+    announce: row.announce === 1,
+    submittedAt: row.submitted_at,
+    publishedAt: row.published_at,
+    lastEditedAt: row.last_edited_at,
+    deletedAt: row.deleted_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    version: row.version,
+  };
+}
+
+/** An article in any status, deleted ones included, or null. */
+export function getArticleRecord(db: Db, id: string): ArticleRecord | null {
+  const row = db.prepare(`${RECORD_SELECT} ${RECORD_FROM} WHERE a.id = ?`).get(id) as ArticleRecordRow | undefined;
+  return row ? toRecord(row) : null;
+}
+
+/** The lists of the writing pages and the Admin's Articles tab (plan §6). */
+export type ArticleScope =
+  | { kind: 'mine'; authorId: string }
+  | { kind: 'queue'; maxLevel: number }
+  | { kind: 'deletions'; maxLevel: number }
+  | { kind: 'deleted'; maxLevel: number }
+  | { kind: 'admin'; status: ArticleStatus | null };
+
+/** Where a list stopped: its sort key and the last article's ID (API-8). */
+export interface ManagedArticlePosition { key: string; id: string }
+
+/** A submitted article, or a published one whose proposed edit waits for review. */
+const IN_QUEUE = "(a.status = 'submitted' OR (a.status = 'published' AND r.status = 'submitted'))";
+
+const SCOPES: Record<ArticleScope['kind'], { where: string; key: string; order: 'ASC' | 'DESC' }> = {
+  // The author's own articles, last changed first.
+  mine: { where: 'a.deleted_at IS NULL AND a.author_id = @authorId', key: 'a.updated_at', order: 'DESC' },
+  // The review queue, oldest first: by submission, or by the proposed edit's last change.
+  queue: {
+    where: `a.deleted_at IS NULL AND ${ARTICLE_LEVEL} <= @maxLevel AND ${IN_QUEUE}`,
+    key: "CASE WHEN a.status = 'published' THEN r.updated_at ELSE coalesce(a.submitted_at, a.updated_at) END",
+    order: 'ASC',
+  },
+  // Open deletion requests, oldest first.
+  deletions: { where: `a.deleted_at IS NULL AND ${ARTICLE_LEVEL} <= @maxLevel AND d.id IS NOT NULL`, key: 'd.created_at', order: 'ASC' },
+  // The Deleted list, most recently deleted first.
+  deleted: { where: `a.deleted_at IS NOT NULL AND ${ARTICLE_LEVEL} <= @maxLevel`, key: 'a.deleted_at', order: 'DESC' },
+  // The Admin's Articles tab: every article but drafts and deleted ones, last changed first.
+  admin: { where: "a.deleted_at IS NULL AND a.status <> 'draft' AND (@status IS NULL OR a.status = @status)", key: 'a.updated_at', order: 'DESC' },
+};
+
+function scopeValues(scope: ArticleScope): Record<string, unknown> {
+  const { kind: _kind, ...values } = scope;
+  return values;
+}
+
+/** The named parameters a statement uses, from `values` (better-sqlite3 binds exactly those). */
+function bind(sql: string, values: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(values).filter(([name]) => new RegExp(`@${name}\\b`).test(sql)));
+}
+
+export function listManagedArticles(db: Db, scope: ArticleScope, options: { limit: number; after: ManagedArticlePosition | null }):
+  { items: ArticleRecord[]; next: ManagedArticlePosition | null } {
+  const { where, key, order } = SCOPES[scope.kind];
+  const after = options.after
+    ? `AND (${key} ${order === 'DESC' ? '<' : '>'} @afterKey OR (${key} = @afterKey AND a.id ${order === 'DESC' ? '<' : '>'} @afterId))`
+    : '';
+  const sql = `${RECORD_SELECT}, ${key} AS sort_key ${RECORD_FROM} WHERE ${where} ${after}
+    ORDER BY sort_key ${order}, a.id ${order} LIMIT @take`;
+  const rows = db.prepare(sql).all(bind(sql, {
+    ...scopeValues(scope), afterKey: options.after?.key ?? null, afterId: options.after?.id ?? null, take: options.limit + 1,
+  })) as (ArticleRecordRow & { sort_key: string })[];
+  const items = rows.slice(0, options.limit);
+  const last = items.at(-1);
+  return { items: items.map(toRecord), next: rows.length > options.limit && last ? { key: last.sort_key, id: last.id } : null };
+}
+
+/** How many articles a scope holds. */
+export function countManagedArticles(db: Db, scope: ArticleScope): number {
+  const sql = `SELECT count(*) AS count ${RECORD_FROM} WHERE ${SCOPES[scope.kind].where}`;
+  const row = db.prepare(sql).get(bind(sql, scopeValues(scope))) as { count: number };
+  return row.count;
+}
+
+/** The member's own articles and proposed edits sent back to them. */
+export function changesRequestedCount(db: Db, authorId: string): number {
+  const row = db.prepare(`SELECT count(*) AS count ${RECORD_FROM} WHERE a.deleted_at IS NULL AND a.author_id = ?
+    AND (a.status = 'changes_requested' OR r.status = 'changes_requested')`).get(authorId) as { count: number };
+  return row.count;
+}
+
+/** The Admin's counts per status (drafts left out) and of deleted articles. */
+export function adminArticleStatusCounts(db: Db): Record<string, number> {
+  const rows = db.prepare(`SELECT CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE status END AS status, count(*) AS count
+    FROM articles WHERE status <> 'draft' OR deleted_at IS NOT NULL GROUP BY 1`).all() as { status: string; count: number }[];
+  return Object.fromEntries(rows.map((row) => [row.status, row.count]));
+}
+
+/** What an article write may change; every update also raises `version` and sets `updated_at`. */
+export interface ArticleChanges {
+  status?: ArticleStatus;
+  title?: string;
+  summary?: string;
+  body?: string;
+  releaseDate?: string;
+  location?: string;
+  categoryId?: string;
+  civilizationId?: string | null;
+  suggestedLevel?: number;
+  securityLevel?: number | null;
+  pinned?: boolean;
+  announce?: boolean;
+  submittedAt?: string | null;
+  publishedAt?: string | null;
+  lastEditedAt?: string | null;
+  deletedAt?: string | null;
+}
+
+const ARTICLE_COLUMNS: Record<keyof ArticleChanges, string> = {
+  status: 'status', title: 'title', summary: 'summary', body: 'body', releaseDate: 'release_date', location: 'location',
+  categoryId: 'category_id', civilizationId: 'civilization_id', suggestedLevel: 'suggested_level',
+  securityLevel: 'security_level', pinned: 'pinned', announce: 'announce', submittedAt: 'submitted_at',
+  publishedAt: 'published_at', lastEditedAt: 'last_edited_at', deletedAt: 'deleted_at',
+};
+
+const SEARCHED = ['title', 'summary', 'body', 'location'] as const;
+
+/**
+ * Changes an article at `version`, keeping `articles_fts` in step when its searched text changes. False when the
+ * version is stale or the article gone (`409 conflict`).
+ */
+export function updateArticle(db: Db, id: string, version: number, changes: ArticleChanges): boolean {
+  assertDataWrite('updateArticle()');
+  const keys = (Object.keys(changes) as (keyof ArticleChanges)[]).filter((key) => changes[key] !== undefined);
+  const values: Record<string, unknown> = { id, version, updatedAt: now() };
+  for (const key of keys) {
+    const value = changes[key];
+    values[key] = typeof value === 'boolean' ? (value ? 1 : 0) : value;
+  }
+  const assignments = keys.map((key) => `${ARTICLE_COLUMNS[key]} = @${key}`);
+  return db.transaction(() => {
+    const changed = db.prepare(`UPDATE articles SET ${[...assignments, 'version = version + 1', 'updated_at = @updatedAt'].join(', ')}
+      WHERE id = @id AND version = @version`).run(values).changes > 0;
+    if (changed && keys.some((key) => (SEARCHED as readonly string[]).includes(key))) {
+      const row = db.prepare('SELECT title, summary, body, location FROM articles WHERE id = ?').get(id) as RevisionContent;
+      db.prepare('DELETE FROM articles_fts WHERE article_id = ?').run(id);
+      db.prepare('INSERT INTO articles_fts (article_id, title, summary, body, location) VALUES (?, ?, ?, ?, ?)')
+        .run(id, row.title, row.summary, row.body, row.location);
+    }
+    return changed;
+  })();
+}
+
+/** Deletes an article for good at `version`, with its history, revisions, deletion requests and search entry. */
+export function deleteArticlePermanently(db: Db, id: string, version: number | null): boolean {
+  assertDataWrite('deleteArticlePermanently()');
+  return db.transaction(() => {
+    const deleted = db.prepare('DELETE FROM articles WHERE id = ? AND (? IS NULL OR version = ?)').run(id, version, version).changes > 0;
+    if (deleted) db.prepare('DELETE FROM articles_fts WHERE article_id = ?').run(id);
+    return deleted;
+  })();
+}
+
+/** The pinned article, if any. */
+export function pinnedArticle(db: Db): { id: string; version: number } | null {
+  return (db.prepare('SELECT id, version FROM articles WHERE pinned = 1').get() as { id: string; version: number } | undefined) ?? null;
+}
+
+/** Scheduled articles whose release date has come (plan §4). */
+export function dueScheduledArticles(db: Db, today: string): { id: string; version: number }[] {
+  return db.prepare(`SELECT id, version FROM articles WHERE status = 'scheduled' AND deleted_at IS NULL AND release_date <= ?
+    ORDER BY release_date, id`).all(today) as { id: string; version: number }[];
+}
+
+/** Deleted articles past their 30 days (plan §4). */
+export function expiredDeletedArticles(db: Db, before: string): string[] {
+  return (db.prepare('SELECT id FROM articles WHERE deleted_at IS NOT NULL AND deleted_at < ? ORDER BY deleted_at, id')
+    .all(before) as { id: string }[]).map((row) => row.id);
+}
+
+export function getCategory(db: Db, id: string): Category | null {
+  const row = db.prepare('SELECT id, name, position, active FROM categories WHERE id = ?').get(id) as CategoryRow | undefined;
+  return row ? toCategory(row) : null;
+}
+
+export function getCivilization(db: Db, id: string): { id: string; name: string; selected: boolean } | null {
+  const row = db.prepare('SELECT id, name, selected FROM civilizations WHERE id = ?').get(id) as { id: string; name: string; selected: number } | undefined;
+  return row ? { id: row.id, name: row.name, selected: row.selected === 1 } : null;
+}
+
+// --- history
+
+export interface ArticleEventInput {
+  actorType: 'member' | 'admin' | 'system';
+  actorId: string | null;
+  actorName: string;
+  action: string;
+  note?: string;
+  details?: Record<string, unknown>;
+}
+
+export function insertArticleEvent(db: Db, articleId: string, event: ArticleEventInput): void {
+  assertDataWrite('insertArticleEvent()');
+  db.prepare(`INSERT INTO article_events (id, article_id, actor_type, actor_id, actor_name, action, note, details, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), articleId, event.actorType, event.actorId, event.actorName,
+    event.action, event.note ?? '', JSON.stringify(event.details ?? {}), now());
+}
+
+export function listArticleEvents(db: Db, articleId: string): ArticleEvent[] {
+  const rows = db.prepare(`SELECT id, actor_type, actor_name, action, note, details, created_at FROM article_events
+    WHERE article_id = ? ORDER BY created_at, rowid`).all(articleId) as {
+    id: string; actor_type: ArticleEvent['actorType']; actor_name: string; action: string; note: string; details: string; created_at: string;
+  }[];
+  return rows.map((row) => {
+    let details: Record<string, unknown> = {};
+    try {
+      details = JSON.parse(row.details) as Record<string, unknown>;
+    } catch {
+      // Unreadable details are shown as none.
+    }
+    return { id: row.id, actorType: row.actor_type, actorName: row.actor_name, action: row.action, note: row.note, details, createdAt: row.created_at };
+  });
+}
+
+// --- revisions
+
+export interface RevisionRecord {
+  id: string;
+  articleId: string;
+  authorId: string | null;
+  authorName: string;
+  content: RevisionContent;
+  status: RevisionStatus;
+  baseVersion: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface RevisionRow {
+  id: string; article_id: string; author_id: string | null; author_name: string; content: string; status: RevisionStatus;
+  base_version: number; version: number; created_at: string; updated_at: string;
+}
+
+const toRevision = (row: RevisionRow): RevisionRecord => ({
+  id: row.id, articleId: row.article_id, authorId: row.author_id, authorName: row.author_name,
+  content: JSON.parse(row.content) as RevisionContent, status: row.status, baseVersion: row.base_version,
+  version: row.version, createdAt: row.created_at, updatedAt: row.updated_at,
+});
+
+/** The article's open revision (submitted or sent back), if any. */
+export function getOpenRevision(db: Db, articleId: string): RevisionRecord | null {
+  const row = db.prepare(`SELECT * FROM article_revisions WHERE article_id = ? AND status IN ('submitted', 'changes_requested')`)
+    .get(articleId) as RevisionRow | undefined;
+  return row ? toRevision(row) : null;
+}
+
+export function insertRevision(db: Db, revision: { articleId: string; authorId: string; authorName: string; content: RevisionContent; baseVersion: number }): void {
+  assertDataWrite('insertRevision()');
+  const timestamp = now();
+  db.prepare(`INSERT INTO article_revisions (id, article_id, author_id, author_name, content, status, base_version, version, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'submitted', ?, 1, ?, ?)`).run(randomUUID(), revision.articleId, revision.authorId, revision.authorName,
+    JSON.stringify(revision.content), revision.baseVersion, timestamp, timestamp);
+}
+
+/** Replaces an open revision's content at `version`; it is submitted again. */
+export function updateRevisionContent(db: Db, id: string, version: number, content: RevisionContent, baseVersion: number): boolean {
+  assertDataWrite('updateRevisionContent()');
+  return db.prepare(`UPDATE article_revisions SET content = ?, base_version = ?, status = 'submitted', version = version + 1, updated_at = ?
+    WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`)
+    .run(JSON.stringify(content), baseVersion, now(), id, version).changes > 0;
+}
+
+export function setRevisionStatus(db: Db, id: string, version: number, status: RevisionStatus): boolean {
+  assertDataWrite('setRevisionStatus()');
+  return db.prepare(`UPDATE article_revisions SET status = ?, version = version + 1, updated_at = ?
+    WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`).run(status, now(), id, version).changes > 0;
+}
+
+// --- deletion requests
+
+/** The article's latest deletion request: the open one, or the last decided one. */
+export function latestDeletionRequest(db: Db, articleId: string): DeletionRequest | null {
+  const row = db.prepare(`SELECT id, status, reason, requested_by_name, decided_by_name, decided_at, created_at FROM deletion_requests
+    WHERE article_id = ? ORDER BY status = 'open' DESC, created_at DESC, rowid DESC LIMIT 1`).get(articleId) as {
+    id: string; status: DeletionRequest['status']; reason: string; requested_by_name: string; decided_by_name: string | null;
+    decided_at: string | null; created_at: string;
+  } | undefined;
+  return row ? {
+    id: row.id, status: row.status, reason: row.reason, requestedByName: row.requested_by_name,
+    decidedByName: row.decided_by_name, decidedAt: row.decided_at, createdAt: row.created_at,
+  } : null;
+}
+
+export function insertDeletionRequest(db: Db, request: { articleId: string; requestedBy: string; requestedByName: string; reason: string }): void {
+  assertDataWrite('insertDeletionRequest()');
+  const timestamp = now();
+  db.prepare(`INSERT INTO deletion_requests (id, article_id, requested_by, requested_by_name, reason, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`).run(randomUUID(), request.articleId, request.requestedBy, request.requestedByName,
+    request.reason, timestamp, timestamp);
+}
+
+/** Decides the article's open deletion request. False when none is open. */
+export function decideDeletionRequest(db: Db, articleId: string, status: 'accepted' | 'declined', decidedByName: string): boolean {
+  assertDataWrite('decideDeletionRequest()');
+  const timestamp = now();
+  return db.prepare(`UPDATE deletion_requests SET status = ?, decided_by_name = ?, decided_at = ?, updated_at = ?
+    WHERE article_id = ? AND status = 'open'`).run(status, decidedByName, timestamp, timestamp, articleId).changes > 0;
 }
