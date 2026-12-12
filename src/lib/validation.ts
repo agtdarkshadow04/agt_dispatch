@@ -1,6 +1,6 @@
 /**
  * Validation rules shared by the browser and the server, so client and server validation cannot drift apart (FE-6).
- * The log form's rules arrive here with the logs (#7).
+ * The article form's rules arrive here with the articles (#7).
  *
  * Everything in this module is pure: no DOM, no Node APIs.
  */

@@ -21,7 +21,7 @@ import Database from 'better-sqlite3';
 
 export const BACKUP_FORMAT = 'agt-dispatch-backup';
 
-/** Stored upload names (DATA-9): `<uuid>.<ext>`. Uploads arrive with log images (#10); until then a backup has none. */
+/** Stored upload names (DATA-9): `<uuid>.<ext>`. Uploads arrive with article images (#9); until then a backup has none. */
 const STORED_UPLOAD_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp|gif)$/;
 export const BACKUP_FORMAT_VERSION = 1;
 
@@ -395,8 +395,10 @@ export async function restoreBackup(context: AppContext, zipPath: string, option
   }
 }
 
-/** The step 5 health check of BAK-4, also run after a rollback. Returns the first problem, or null. */
-/** `_uploadsDir` is checked once the database references uploads (#10). */
+/**
+ * The step 5 health check of BAK-4, also run after a rollback. Returns the first problem, or null. `_uploadsDir` is
+ * checked once the database references uploads (#9).
+ */
 export function restoredDataProblem(db: Db, _uploadsDir: string): string | null {
   const integrity = db.pragma('integrity_check', { simple: true });
   if (integrity !== 'ok') return `the integrity check failed: ${String(integrity)}`;

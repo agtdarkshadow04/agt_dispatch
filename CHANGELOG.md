@@ -14,7 +14,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   AGT Web Application Specification 8.1.0 and built from the HTF Operations Log's skeleton, itself built from the
   spec's reference implementation, AGT Event Calendar 3.1.0:
   - **Server:** Fastify 5 with a SQLite database (`better-sqlite3`), migrations at startup, the security headers,
-    rate limits and an OpenAPI 3.1 document at `/api/openapi.json`.
+    rate limits and an OpenAPI 3.1 document at `/api/openapi.json`. It refuses to start with one clear line on an
+    invalid config, a database or log store newer than the app or damaged, a failed restore, an invalid setup
+    password or a port in use.
   - **First run and the Admin:** setup with `AGT_DISPATCH_SETUP_PASSWORD`, sign-in, sessions and the password
     change.
   - **Admin dashboard** (`/admin`): **Settings**, **Server log**, **Audit log**, **Backup & restore** and **Account**

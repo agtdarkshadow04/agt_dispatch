@@ -11,6 +11,20 @@ import type { Migration } from './db';
 import { LOG_SCHEMA_VERSION } from './logs';
 import { getAdmin } from './repository';
 
+/**
+ * The one line the server prints before it exits 1 (SRV-8): the reason without a stack trace, for an invalid config,
+ * a database or log store newer than the app or damaged, a failed restore, a missing or invalid setup password, or a
+ * port it cannot listen on.
+ */
+export function refusalMessage(error: unknown, listen?: { host: string; port: number }): string {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (listen && (code === 'EADDRINUSE' || code === 'EACCES' || code === 'EADDRNOTAVAIL')) {
+    return `Refusing to start: cannot listen on ${listen.host}:${listen.port} (${code}).`;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return `Refusing to start: ${message.split('\n')[0]}`;
+}
+
 export interface StartupInfo {
   /** Migrations applied to the main database while opening it. */
   migrations: Migration[];

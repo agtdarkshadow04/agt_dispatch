@@ -290,7 +290,7 @@ Open `/admin` and sign in. The dashboard has these tabs:
 **Backup & restore → Download backup** produces `agt-dispatch-backup-<timestamp>.zip` containing:
 
 - `database.sqlite`: a consistent snapshot made with SQLite's online backup (admin sessions are removed),
-- `uploads/`: uploaded files (none yet: log images arrive with [#10](https://github.com/agtdarkshadow04/agt_dispatch/issues/10)),
+- `uploads/`: uploaded files (none yet: article images arrive with [#9](https://github.com/agtdarkshadow04/agt_dispatch/issues/9)),
 - `config.yaml`: the current file exactly as mounted,
 - `manifest.json`: the backup format and its version, the app version, the database schema version, the creation time, and the size and SHA-256 checksum of every other file.
 
@@ -465,7 +465,7 @@ Set `server.trustProxy` to `true` or to the proxy's address, so the app sees the
 
 ## Credits
 
-The app bundles these fonts unmodified (`public/` and `public/fonts/`), with their licence files where the licence requires one. The AGT logo is © Alliance of Galactic Travellers, all rights reserved, and is used only in AGT apps. The HTF logo (`public/HtfLogo.png`) is © AGTDarkShadow04, all rights reserved, and is used only in HTF apps.
+The app bundles these fonts unmodified (`public/` and `public/fonts/`), with their licence files where the licence requires one. The AGT logo is © Alliance of Galactic Travellers, all rights reserved, and is used only in AGT apps.
 
 - **NMS Futura** (`NMSFuturaProBook_Kerned.ttf`), the interface font. By No Man's Sky Community Developers & Designers (NMSCD), designer Blend3rman; licence notice © 2020 Hector Javier Gonzalez Rivera. The original game typeface is by Hello Games (No Man's Sky). Licence: [SIL Open Font License 1.1](public/fonts/NMSFuturaProBook-OFL.txt). Source: [NMSCD/No-Mans-Sky-Universal-Font](https://github.com/NMSCD/No-Mans-Sky-Universal-Font/blob/master/assets/font/NMSFuturaProBook_Kerned/Web-TT/NMSFuturaProBook_Kerned.ttf).
 - **NMS Glyphs Mono** (`NMS-Glyphs-Mono-fixed2026.ttf`), the portal glyphs. © 2017 Hello Games & Stephan van der Feest; portal glyph designs by Hello Games (No Man's Sky). Licence: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Source: [No Man's Sky Wiki: File:NMS-Glyphs-Mono.ttf](https://nms.miraheze.org/wiki/File:NMS-Glyphs-Mono.ttf). It is used unmodified and only non-commercially; because of its licence, this app must not be used commercially.

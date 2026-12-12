@@ -9,7 +9,7 @@ import { openDatabase } from './db';
 import type { Migration } from './db';
 import { LogStore, createLogger } from './logs';
 import { getAdmin } from './repository';
-import { logStartup, readSetupPassword, restoreFailedError } from './startup';
+import { logStartup, readSetupPassword, refusalMessage, restoreFailedError } from './startup';
 
 function appVersion(root: string): string {
   try {
@@ -17,6 +17,12 @@ function appVersion(root: string): string {
   } catch {
     return '0.0.0';
   }
+}
+
+/** Prints the one SRV-8 line and exits 1. */
+function refuse(error: unknown, listen?: { host: string; port: number }): never {
+  console.error(refusalMessage(error, listen));
+  process.exit(1);
 }
 
 async function main() {
@@ -27,28 +33,30 @@ async function main() {
   try {
     config = loadConfig(configPath);
   } catch (error) {
-    if (error instanceof ConfigError) {
-      console.error(`Refusing to start: ${error.message}`);
-      process.exit(1);
-    }
-    throw error;
+    refuse(error instanceof ConfigError ? error : new Error(`Unable to load ${configPath}: ${(error as Error).message}`));
   }
 
   const restoreFailed = restoreFailedError(config.dataDir);
-  if (restoreFailed) {
-    console.error(`Refusing to start: ${restoreFailed}`);
-    process.exit(1);
-  }
+  if (restoreFailed) refuse(restoreFailed);
 
+  // A schema newer than the app (after a rollback) or a damaged file stops the server with one line (SRV-8).
   const logMigrations: Migration[] = [];
-  const logs = LogStore.open(config.logDatabaseFile, (migration) => logMigrations.push(migration));
   const migrations: Migration[] = [];
-  const db = openDatabase(config.databaseFile, { onMigration: (migration) => migrations.push(migration) });
-  const setupPassword = readSetupPassword(process.env.AGT_DISPATCH_SETUP_PASSWORD, getAdmin(db) !== null);
-  if (setupPassword.error) {
-    console.error(`Refusing to start: ${setupPassword.error}`);
-    process.exit(1);
+  let logs: LogStore;
+  let db: ReturnType<typeof openDatabase>;
+  try {
+    logs = LogStore.open(config.logDatabaseFile, (migration) => logMigrations.push(migration));
+  } catch (error) {
+    refuse(new Error(`the log store ${config.logDatabaseFile} cannot be opened: ${(error as Error).message}`));
   }
+  try {
+    db = openDatabase(config.databaseFile, { onMigration: (migration) => migrations.push(migration) });
+  } catch (error) {
+    logs.close();
+    refuse(new Error(`the database ${config.databaseFile} cannot be opened: ${(error as Error).message}`));
+  }
+  const setupPassword = readSetupPassword(process.env.AGT_DISPATCH_SETUP_PASSWORD, getAdmin(db) !== null);
+  if (setupPassword.error) refuse(setupPassword.error);
   const context: AppContext = {
     config,
     db,
@@ -74,8 +82,13 @@ async function main() {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
-  const address = await app.listen({ host: config.host, port: config.port });
+  let address: string;
+  try {
+    address = await app.listen({ host: config.host, port: config.port });
+  } catch (error) {
+    refuse(error, { host: config.host, port: config.port });
+  }
   logStartup(app.log, context, { migrations, logMigrations, address });
 }
 
-void main();
+main().catch((error: unknown) => refuse(error));
