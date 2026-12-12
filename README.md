@@ -18,7 +18,7 @@ Planned for 1.0:
 - Optional Discord announcements and editor notifications, and an embeddable headline list for other AGT websites.
 - Runs completely locally with Docker Compose or as a systemd service; no cloud services and no CDNs.
 
-It follows the [AGT Web Application Specification](docs/agt-webapp-spec.md) v8.0.0.
+It follows the [AGT Web Application Specification](docs/agt-webapp-spec.md) v8.1.0.
 
 ## License
 
