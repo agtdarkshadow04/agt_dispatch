@@ -20,8 +20,17 @@ export const memberIamSignIn = (travellerName: string, password: string, remembe
   apiRequest<MemberSession>('/api/member/iam/login', { method: 'POST', json: { travellerName, password, rememberMe } });
 
 /** Ends this session, or with `allDevices` every session of the member (MEM-11). */
-export const memberSignOut = (allDevices = false) =>
-  apiRequest<null>('/api/member/logout', { method: 'POST', ...(allDevices ? { json: { allDevices: true } } : {}) });
+/**
+ * Signs the member out (MEM-11: every session with `allDevices`). A `401` means the session had already ended (it
+ * expired, or the Admin, a role change or `iam.enabled` ended it), so the member is signed out all the same.
+ */
+export async function memberSignOut(allDevices = false): Promise<void> {
+  try {
+    await apiRequest<null>('/api/member/logout', { method: 'POST', ...(allDevices ? { json: { allDevices: true } } : {}) });
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 401)) throw error;
+  }
+}
 
 export const changeMemberPassword = (currentPassword: string, password: string) =>
   apiRequest<MemberSession>('/api/member/password', { method: 'POST', json: { currentPassword, password } });

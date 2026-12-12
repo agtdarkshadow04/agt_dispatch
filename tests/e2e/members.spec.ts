@@ -188,7 +188,10 @@ test.describe('members', () => {
       await expect(adminConfirm).toContainText('Sign E2E Remember out on all devices?');
       await adminConfirm.getByRole('button', { name: 'Sign out on all devices' }).click();
       await expect(admin.getByRole('status').filter({ hasText: 'E2E Remember was signed out on all devices.' })).toBeVisible();
-      await other.reload();
+      // The page still shows the member: Sign out after the session has ended signs them out without an error.
+      await other.getByRole('button', { name: 'Your account: E2E Remember Reader' }).click();
+      await other.getByRole('dialog', { name: 'Your account' }).getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(other.getByRole('status').filter({ hasText: 'You are signed out.' })).toBeVisible();
       await expect(other.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
       await otherContext.close();
@@ -196,6 +199,37 @@ test.describe('members', () => {
     } finally {
       await setRememberMe(null);
       await admin.request.delete(`/api/admin/members/${memberId}`, { headers });
+      await adminContext.close();
+    }
+  });
+
+  test('Show more members continues the submitted search, not the text being typed', async ({ browser }) => {
+    const adminContext = await browser.newContext({ storageState: ADMIN_STATE });
+    const admin = await adminContext.newPage();
+    const headers = { 'x-agt-request': '1' };
+    const ids: string[] = [];
+    try {
+      for (let index = 0; index < 51; index += 1) {
+        const number = String(index).padStart(2, '0');
+        const created = await admin.request.post('/api/admin/members', {
+          headers,
+          data: { username: `e2e.page.${number}`, displayName: `E2E Page ${number}`, role: 'Reader', password: PASSWORD },
+        });
+        expect(created.status()).toBe(201);
+        ids.push(((await created.json()) as { member: { id: string } }).member.id);
+      }
+      await admin.goto('/admin');
+      const search = admin.getByRole('searchbox', { name: 'Search members' });
+      await search.fill('e2e.page');
+      await search.press('Enter');
+      const rows = admin.getByRole('listitem').filter({ hasText: 'e2e.page.' });
+      await expect(rows).toHaveCount(50);
+      await search.fill('something else');
+      await admin.getByRole('button', { name: 'Show more members' }).click();
+      await expect(rows).toHaveCount(51);
+      await expect(admin.getByRole('button', { name: 'Show more members' })).toHaveCount(0);
+    } finally {
+      for (const id of ids) await admin.request.delete(`/api/admin/members/${id}`, { headers });
       await adminContext.close();
     }
   });

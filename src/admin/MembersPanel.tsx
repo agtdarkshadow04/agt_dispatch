@@ -31,6 +31,8 @@ export function MembersPanel() {
   const [members, setMembers] = useState<AdminMember[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // The query of the last search, which nextCursor belongs to: Load more uses it, not the text being typed.
+  const [searched, setSearched] = useState('');
   const [notice, setNotice] = useState<Notice>({ error: false, text: '' });
   const [deleting, setDeleting] = useState<AdminMember | null>(null);
   const [signingOut, setSigningOut] = useState<AdminMember | null>(null);
@@ -84,7 +86,7 @@ export function MembersPanel() {
       <section className="admin-panel" aria-labelledby="members-title">
         <h2 id="members-title">{t.tabMembers}</h2>
         <p>{t.membersIntro}</p>
-        <form className="admin-toolbar" role="search" onSubmit={(event) => { event.preventDefault(); void load(query, null); }}>
+        <form className="admin-toolbar" role="search" onSubmit={(event) => { event.preventDefault(); setSearched(query); void load(query, null); }}>
           <label className="field">
             <span>{t.membersSearch}</span>
             <input type="search" value={query} maxLength={100} onChange={(change) => setQuery(change.target.value)} />
@@ -104,7 +106,7 @@ export function MembersPanel() {
         )}
         {nextCursor && (
           <div className="admin-toolbar">
-            <button className="button button-secondary" type="button" onClick={() => void load(query, nextCursor)}>{t.membersLoadMore}</button>
+            <button className="button button-secondary" type="button" onClick={() => void load(searched, nextCursor)}>{t.membersLoadMore}</button>
           </div>
         )}
       </section>
