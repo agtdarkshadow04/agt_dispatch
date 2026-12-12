@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+*.log
+coverage/
+.test-build/
+
+# Browser tests (REPO-2)
+test-results/
+playwright-report/
+tests/e2e/.auth/
+
+# Self-hosting
+.env
+.env.*
+!.env.example
+config.yaml
+data/
+dist-server/
