@@ -97,7 +97,13 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
           </p>
         )}
       </header>
-      <Markdown imageAlt={translations.markdownImage}>{article.body}</Markdown>
+      <Markdown
+        labels={{
+          image: translations.markdownImage,
+          footnotes: translations.markdownFootnotes,
+          footnoteBack: translations.markdownFootnoteBack,
+        }}
+      >{article.body}</Markdown>
     </article>
   );
 }

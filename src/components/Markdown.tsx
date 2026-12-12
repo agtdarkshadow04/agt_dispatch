@@ -11,6 +11,7 @@ import { safeHttpUrl } from '../lib/validation';
  *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13) and same-page `#fragment` links (GFM footnotes),
  *    neutralising `javascript:`, `data:` and relative ones;
  *  - links open in a new tab with `rel="noopener noreferrer"`;
+ *  - footnotes get the reader's own heading and back-link labels;
  *  - images load from their own hosts lazily, with no referrer, and a broken one shows its alt text (plan §5.2).
  */
 
@@ -34,8 +35,12 @@ export function remarkHtmlAsText() {
   return (tree: MdNode) => visit(tree);
 }
 
-/** A link within the article, such as GFM's footnote references and back-links: `#` and a fragment, nothing else. */
-const isFragment = (value: string) => /^#[\w-]+$/.test(value);
+/**
+ * A link within the article, such as GFM's footnote references and back-links: `#` and a fragment of letters, digits,
+ * `_`, `-`, `.` and percent-encoded non-ASCII bytes (`%80`–`%FF`, a label such as `café`), nothing else. Encoded ASCII
+ * such as `%22` (`"`) stays out.
+ */
+const isFragment = (value: string) => /^#(?:[\w.-]|%[89A-Fa-f][0-9A-Fa-f])+$/.test(value);
 
 export const markdownUrlTransform = (value: string): string => isFragment(value) ? value : safeHttpUrl(value) ?? '';
 
@@ -58,7 +63,16 @@ function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; 
   );
 }
 
-export function Markdown({ children, imageAlt }: { children: string; imageAlt: string }) {
+export interface MarkdownLabels {
+  /** The alt text of an image without one. */
+  image: string;
+  /** The heading of the footnotes section. */
+  footnotes: string;
+  /** The accessible name of a footnote's link back to its reference. */
+  footnoteBack: string;
+}
+
+export function Markdown({ children, labels }: { children: string; labels: MarkdownLabels }) {
   const components: Components = {
     a: ({ href, children: linkChildren, node: _node, ...rest }) => {
       // Footnotes stay on the page, with the attributes GFM gives them (their ids and ARIA labels).
@@ -70,11 +84,16 @@ export function Markdown({ children, imageAlt }: { children: string; imageAlt: s
         <span>{linkChildren}</span>
       );
     },
-    img: ({ src, alt }) => <ExternalImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={imageAlt} />,
+    img: ({ src, alt }) => <ExternalImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={labels.image} />,
   };
   return (
     <div className="markdown-body">
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkHtmlAsText]} urlTransform={markdownUrlTransform} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkHtmlAsText]}
+        remarkRehypeOptions={{ footnoteLabel: labels.footnotes, footnoteBackLabel: labels.footnoteBack }}
+        urlTransform={markdownUrlTransform}
+        components={components}
+      >
         {children}
       </ReactMarkdown>
     </div>

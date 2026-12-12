@@ -6,7 +6,9 @@ import { Markdown } from '../components/Markdown';
 
 // The one Markdown renderer (SEC-11, SEC-12, SEC-13), ported with its tests from the AGT Event Calendar.
 
-const render = (markdown: string) => renderToStaticMarkup(createElement(Markdown, { children: markdown, imageAlt: 'Image' }));
+const LABELS = { image: 'Image', footnotes: 'Notes', footnoteBack: 'Retour à la référence' };
+
+const render = (markdown: string) => renderToStaticMarkup(createElement(Markdown, { children: markdown, labels: LABELS }));
 
 /** Asserts that the markup contains no live elements that could run or load scripts. */
 function assertInert(markup: string) {
@@ -58,6 +60,17 @@ describe('Markdown rendering', () => {
     assert.doesNotMatch(html, /target="_blank"[^>]*>1</);
     assert.match(html, /<span>bad<\/span>/);
     assert.match(html, /<span>script<\/span>/);
+  });
+
+  it('keeps footnotes whose labels have dots or non-ASCII characters, with the reader\'s labels', () => {
+    const html = render('One.[^v1.2] Two.[^café]\n\n[^v1.2]: First.\n[^café]: Second.');
+    assertInert(html);
+    assert.match(html, /<a href="#user-content-fn-v1\.2"[^>]*>1<\/a>/);
+    assert.match(html, /<a href="#user-content-fn-caf%C3%A9"[^>]*>2<\/a>/);
+    assert.doesNotMatch(html, /<span>[12]<\/span>/);
+    assert.match(html, />Notes<\/h2>/);
+    assert.match(html, /aria-label="Retour à la référence"/);
+    assert.doesNotMatch(html, /Back to reference/);
   });
 
   it('renders GFM tables, strikethrough and code with HTML as text', () => {
