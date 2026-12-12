@@ -13,6 +13,9 @@ import { fieldError } from '../src/lib/errors';
 import type { FieldError } from '../src/lib/errors';
 import type { PublicSettings } from '../src/lib/api';
 import { registerAdminRoutes } from './adminRoutes';
+import { iamStatus } from './iam';
+import { registerMemberRoutes } from './memberRoutes';
+import { applyRememberMeLimits } from './members';
 import { registerAuthentication } from './authentication';
 import { auditFailure, registerAudit, setAudit } from './audit';
 import type { AppContext } from './context';
@@ -63,7 +66,15 @@ export function publicSettings(context: AppContext): PublicSettings {
     siteTitle: setting(context, 'site.title'),
     supportUrl: setting(context, 'site.supportUrl'),
     publicUrl: context.config.publicUrl,
+    iam: iamSignIn(context),
+    rememberMe: { enabled: setting(context, 'session.rememberMe'), days: setting(context, 'session.rememberMeDays') },
   };
+}
+
+/** IAM-1, IAM-10: `signIn` while AGT sign-in is available, with AGT IAM's address for the links to it. */
+function iamSignIn(context: AppContext): PublicSettings['iam'] {
+  const { available } = iamStatus(context);
+  return available && context.config.iam.baseUrl ? { signIn: true, url: context.config.iam.baseUrl } : { signIn: false };
 }
 
 /** JSON request bodies are limited to 2 MiB (AUTH-5); multipart uploads have their own limits. */
@@ -108,6 +119,8 @@ const rateLimit = (max: number | ((request: FastifyRequest) => number), windowMi
 });
 
 export async function buildApp(context: AppContext, options: BuildOptions = {}): Promise<FastifyInstance> {
+  // MEM-11 at startup: the effective Remember me values, `config.yaml` included, limit the stored sessions.
+  applyRememberMeLimits(context);
   const app = Fastify({
     loggerInstance: options.logger ?? createLogger(context.logs, 'silent', null),
     // Access logs describe user activity, which the audit log covers (LOG-6).
@@ -324,6 +337,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   });
 
   await app.register(async (admin) => registerAdminRoutes(admin, context));
+  registerMemberRoutes(app, context);
 
   // ------------------------------------------------------------- built SPA
 

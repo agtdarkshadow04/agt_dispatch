@@ -35,11 +35,17 @@
   # logDatabaseFile: logs.sqlite        # relative to dataDir; server log and audit log, never in backups
 
 # session:
-  # Admin session lifetime in hours.
+  # Admin and member session lifetime in hours.
   # ttlHours: 12
   # auto marks the cookie Secure when the request arrived over https
   # (requires trustProxy behind a proxy); true or false forces it.
   # secureCookie: auto
+  # Remember me (README: Members): members may tick "Keep me signed in on this
+  # device". Both keys can also be edited in the dashboard unless set here.
+  # rememberMe: false
+  # Days a remembered session lasts after its last use (an AGT member's: after
+  # the sign-in).
+  # rememberMeDays: 30           # 1–90
 
 # rateLimits:
   # login:
@@ -51,6 +57,33 @@
   # adminUploads:
     # max: 120
     # windowMinutes: 15
+
+# AGT sign-in: members sign in with their AGT account through AGT IAM
+# (README: AGT sign-in). Off by default; while it is off the server makes no
+# outbound request. The App ID's API key goes in .env as
+# AGT_DISPATCH_IAM_API_KEY, never here.
+# iam:
+  # On or off; can also be switched in the dashboard unless set here.
+  # enabled: false
+  # AGT IAM's address: https:// (http:// only for a loopback host).
+  # baseUrl: https://iam.example.org
+  # The App ID registered in AGT IAM for this app.
+  # appId: app00
+  # Seconds to wait for AGT IAM's answer.
+  # timeoutSeconds: 10
+  # The role of a tier roleMap does not list: Reader, Reporter, Editor or
+  # Chief Editor.
+  # defaultRole: Reader
+  # IAM tier (as AGT IAM sends it, case included) → role. Empty by default, so
+  # every tier gets defaultRole; this is the mapping docs/PLAN.md §3 suggests.
+  # NOACCESS never signs in, and no tier ever makes anyone the installation
+  # Admin. A member's security level always comes from AGT IAM.
+  # roleMap:
+    # READ: Reader
+    # WRITE: Reporter
+    # SUBADMIN1: Editor
+    # SUBADMIN2: Editor
+    # ADMIN: Chief Editor
 
 # ---------------------------------------------------------------------------
 # The settings below can also be edited in the admin dashboard, unless they

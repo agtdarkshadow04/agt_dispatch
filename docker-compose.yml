@@ -8,7 +8,7 @@ services:
     # server.trustProxy. Publish on another interface only if that proxy runs on another machine.
     ports:
       - "127.0.0.1:8084:8084"
-    # Secrets and bootstrap values (AGT_DISPATCH_SETUP_PASSWORD). See .env.example.
+    # Secrets and bootstrap values (AGT_DISPATCH_SETUP_PASSWORD, AGT_DISPATCH_IAM_API_KEY). See .env.example.
     env_file:
       - path: .env
         required: false

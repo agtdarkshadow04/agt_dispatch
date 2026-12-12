@@ -421,3 +421,187 @@ a {
 .state-panel h2 {
   overflow-wrap: anywhere;
 }
+
+
+/* ------------------------------------------------------------------ members (#6, MEM-8, IAM-10) */
+
+.member-status:empty {
+  display: none;
+}
+
+.member-status {
+  margin-bottom: 1rem;
+}
+
+.account-button {
+  gap: 0.5rem;
+  max-width: 14rem;
+}
+
+.account-button-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  text-align: left;
+}
+
+.account-button-name {
+  max-width: 11rem;
+  overflow: hidden;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-button-role {
+  color: var(--muted);
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sign-in-page {
+  max-width: 32rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sign-in-page h1 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.8rem, 5vw, 3rem);
+  line-height: 1.05;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-page p {
+  margin: 0;
+}
+
+.sign-in-methods {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.sign-in-methods legend {
+  padding: 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.check-field input {
+  accent-color: var(--agt-orange);
+}
+
+.text-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sign-in-form,
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.account-details {
+  margin: 0 0 1.25rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.account-details div {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  gap: 0.75rem;
+}
+
+.account-details dt {
+  color: var(--muted);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.account-details dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-heading {
+  margin: 0 0 0.5rem;
+  color: #fff;
+  font-size: 0.85rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.account-note,
+.account-sign-out {
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 640px) {
+  /* The account button keeps its icon; its text is still read out, but not shown, on narrow screens. */
+  .account-button-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .account-details div {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+}
+
+.account-modal,
+.confirm-modal {
+  width: min(100%, 36rem);
+}
+
+.confirm-modal .settings-scroll-region p {
+  margin-top: 0;
+}
+
+.remember-me {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.iam-link {
+  overflow-wrap: anywhere;
+}

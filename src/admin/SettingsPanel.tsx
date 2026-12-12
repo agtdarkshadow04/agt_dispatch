@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { IamStatus } from '../lib/api';
 import { apiRequest } from '../lib/client';
+import { formatTranslation } from '../translations';
 import { errorMessage, useAdmin } from './context';
+
+/** Where the operator sets what AGT sign-in is missing (IAM-1). */
+const iamMissingName = (missing: IamStatus['missing'][number]) =>
+  (missing === 'apiKey' ? 'AGT_DISPATCH_IAM_API_KEY' : `iam.${missing}`);
 
 interface SettingState {
   key: string;
@@ -21,8 +27,19 @@ export function SettingsPanel() {
   const [states, setStates] = useState<SettingState[]>([]);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [message, setMessage] = useState<{ error: boolean; text: string }>({ error: false, text: '' });
+  const [iam, setIam] = useState<IamStatus | null>(null);
+
+  // IAM-1: AGT sign-in's status, next to its toggle.
+  const loadIam = useCallback(async () => {
+    try {
+      setIam(await apiRequest<IamStatus>('/api/admin/iam'));
+    } catch {
+      setIam(null);
+    }
+  }, []);
 
   const load = useCallback(async () => {
+    void loadIam();
     try {
       setStates(await apiRequest<SettingState[]>('/api/admin/settings'));
       setDraft({});
@@ -39,6 +56,7 @@ export function SettingsPanel() {
     try {
       setStates(await apiRequest<SettingState[]>('/api/admin/settings', { method: 'PUT', json: { values } }));
       setDraft({});
+      void loadIam();
       setMessage({ error: false, text: t.saved });
     } catch (error) {
       setMessage({ error: true, text: errorMessage(error, admin) });
@@ -62,6 +80,12 @@ export function SettingsPanel() {
                 <code>{state.key}</code>
                 <p className="field-help">{state.description}</p>
                 <p className="field-help">{sourceLabel(state)}</p>
+                {state.key === 'iam.enabled' && iam && (
+                  <p className={iam.enabled && !iam.available ? 'admin-notice danger' : 'admin-notice'} role="status">
+                    {iam.available ? t.iamStatusAvailable : !iam.enabled ? t.iamStatusOff
+                      : formatTranslation(t.iamStatusMissing, { missing: iam.missing.map(iamMissingName).join(', ') })}
+                  </p>
+                )}
               </div>
               <div className="admin-toolbar">
                 {typeof state.default === 'boolean' ? (

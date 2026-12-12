@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_PORT, E2E_SETUP_PASSWORD } from './tests/e2e/fixtures';
+import { E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD } from './tests/e2e/fixtures';
 
 /**
  * Browser tests (AGT web app spec TEST-6). Playwright starts the built server with a fresh data directory, a test
@@ -21,6 +21,12 @@ writeFileSync(path.join(dir, 'config.yaml'), [
   'rateLimits:',
   '  login: { max: 1000 }',
   '  setup: { max: 1000 }',
+  // AGT sign-in against the fake AGT IAM (IAM-11); iam.enabled stays a dashboard setting so the tests can switch it.
+  'iam:',
+  `  baseUrl: http://127.0.0.1:${E2E_IAM_PORT}`,
+  '  appId: app-e2e',
+  '  roleMap:',
+  '    SUBADMIN1: Editor',
   '',
 ].join('\n'));
 
@@ -48,6 +54,15 @@ export default defineConfig({
     },
   ],
   webServer: [
+    // The fake AGT IAM the app's AGT sign-in calls (iam.spec.ts, IAM-11).
+    {
+      command: 'node tests/e2e/fake-iam.ts',
+      url: `http://127.0.0.1:${E2E_IAM_PORT}/health`,
+      reuseExistingServer: false,
+      env: { FAKE_IAM_PORT: String(E2E_IAM_PORT), FAKE_IAM_API_KEY: E2E_IAM_API_KEY, PATH: process.env.PATH ?? '' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
     {
       command: 'node dist-server/index.mjs',
       url: `http://127.0.0.1:${E2E_PORT}/api/health`,
@@ -56,6 +71,7 @@ export default defineConfig({
       env: {
         AGT_DISPATCH_CONFIG_FILE: path.join(dir, 'config.yaml'),
         AGT_DISPATCH_SETUP_PASSWORD: E2E_SETUP_PASSWORD,
+        AGT_DISPATCH_IAM_API_KEY: E2E_IAM_API_KEY,
         NODE_ENV: 'production',
       },
     },

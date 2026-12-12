@@ -11,12 +11,13 @@ import { discardBackup, downloadBackup, previewRestore, restoreBackup } from './
 import { EDITABLE_SETTINGS, SETTING_KEYS } from './config';
 import type { SettingKey } from './config';
 import type { AppContext } from './context';
-import { isDefinedInConfig, settingOrDefault, settingStates } from './context';
+import { isDefinedInConfig, setting, settingOrDefault, settingStates } from './context';
 import { HttpError, readMultipart } from './http';
 import { registerLogRoutes } from './logRoutes';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, checkAdminPassword, hashPassword } from './passwords';
 import { SECURITY, errorResponses } from './openapi';
-import { deleteAllSessions, deleteSetting, getAdmin, setSetting, updateAdminPassword } from './repository';
+import { applyRememberMeLimits, rememberMeValues } from './members';
+import { deleteAllSessions, deleteIamMemberSessions, deleteSetting, getAdmin, setSetting, updateAdminPassword } from './repository';
 import {
   binaryResponse, OkSchema, RestoreFormSchema, RestoreReportSchema, SessionSchema, SettingStateSchema, SettingsUpdateSchema,
 } from './schemas';
@@ -128,11 +129,16 @@ export async function registerAdminRoutes(fastify: FastifyInstance, context: App
       }
     }
     const before = new Map(settingStates(context).map((state) => [state.key as string, state.value]));
+    const rememberMeBefore = rememberMeValues(context);
     context.db.transaction(() => {
       for (const [key, value] of entries) {
         if (value === null) deleteSetting(context.db, key);
         else setSetting(context.db, key, value);
       }
+      // IAM-8: turning AGT sign-in off ends every AGT member's sessions in the same write.
+      if (before.get('iam.enabled') === true && setting(context, 'iam.enabled') === false) deleteIamMemberSessions(context.db);
+      // MEM-11: turning Remember me off or lowering its days limits the remembered sessions in the same write.
+      applyRememberMeLimits(context, rememberMeBefore);
     })();
     const after = settingStates(context);
     setAudit(request, {

@@ -40,7 +40,7 @@ describe('OpenAPI document', () => {
     const doc = response.json() as OpenApiDocument;
     assert.equal(doc.openapi, '3.1.0');
     assert.equal(doc.info.version, context.version);
-    assert.deepEqual(Object.keys(doc.components.securitySchemes).sort(), ['csrfHeader', 'sessionCookie']);
+    assert.deepEqual(Object.keys(doc.components.securitySchemes).sort(), ['csrfHeader', 'memberSessionCookie', 'sessionCookie']);
     assert.equal(doc.paths['/api/openapi.json'], undefined, 'the document does not describe itself');
   });
 
@@ -73,10 +73,11 @@ describe('OpenAPI document', () => {
       assert.ok(responses.default?.content?.['application/json']?.schema, `${label} documents the error body as default`);
 
       // The API-11 table: what each route really requires.
-      const signIn = ['/api/setup', '/api/admin/login'];
+      const signIn = ['/api/setup', '/api/admin/login', '/api/member/login', '/api/member/iam/login'];
       const expected = signIn.includes(route.url) ? SECURITY.csrf
         : route.url.startsWith('/api/admin/') ? route.method === 'GET' ? SECURITY.adminRead : SECURITY.adminWrite
-          : SECURITY.public;
+          : route.url.startsWith('/api/member/') ? route.method === 'GET' ? SECURITY.memberRead : SECURITY.memberWrite
+            : SECURITY.public;
       assert.deepEqual(operation.security, expected, `${label} security`);
     }
   });

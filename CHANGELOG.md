@@ -28,3 +28,25 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - **Deployment:** Docker Compose (service `dispatch`, port 8084 on loopback, volume `dispatch-data`) or a systemd
     service (`deploy/agt-dispatch.service`), with a Caddy example.
   - **Docs:** the README and the API guide (`docs/API.md`).
+- **Members and AGT sign-in** ([#6](https://github.com/agtdarkshadow04/agt_dispatch/issues/6), spec §9.4, §9.5):
+  - **Roles and levels:** Readers, Reporters, Editors and Chief Editors (MEM-1), each with a security level from 0
+    to 5 (MEM-2). A member's display name is their byline: 1–42 characters, unique ignoring case.
+  - **Members tab** in the admin dashboard (MEM-7): create local members (username, display name, role, security
+    level, password), search, edit, deactivate, set passwords, sign out on all devices and delete. Changing a role or
+    security level, deactivating, setting a password and signing out end the member's sessions (AUTH-4). Deleting a
+    member keeps their articles, with the name as text.
+  - **Sign-in page** (`/?page=login`) and an account button in the header (MEM-8) with the member's details, the
+    password change (which keeps the current session), Sign out and **Sign out on all devices**.
+  - **Remember me** (MEM-11, off by default): the dashboard settings `session.rememberMe` and
+    `session.rememberMeDays` (default 30). Turning it off or lowering the days shortens existing remembered sessions,
+    also at startup.
+  - **AGT sign-in** (off by default): members sign in with their AGT account through AGT IAM, which sets their name,
+    role and security level at every sign-in; links to AGT IAM to reset or change the password (IAM-10). New
+    `config.yaml` keys `iam.baseUrl`, `iam.appId`, `iam.timeoutSeconds`, `iam.defaultRole` (`Reader`) and
+    `iam.roleMap`, the dashboard setting `iam.enabled`, and the secret `AGT_DISPATCH_IAM_API_KEY`. Settings shows
+    whether it works.
+  - **API:** `POST /api/member/login`, `POST /api/member/iam/login`, `POST /api/member/logout` (with `allDevices`),
+    `GET /api/member/session`, `POST /api/member/password`, `/api/admin/members` with
+    `POST /api/admin/members/{id}/logout`, and `GET /api/admin/iam`; `GET /api/settings/public` gains `iam` and
+    `rememberMe`.
+  - Backups include members and their password hashes, never their sessions; a restore signs every member out (MEM-9).

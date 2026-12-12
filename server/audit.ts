@@ -80,7 +80,8 @@ export function registerAudit(app: FastifyInstance, context: AppContext): void {
   // Who made the request is decided before the handler runs: a logout or a
   // restore ends the session, and a login starts one.
   app.addHook('onRequest', async (request) => {
-    if (!request.url.startsWith('/api/') || !request.cookies?.[SESSION_COOKIE]) return;
+    // Member routes never consult the Admin cookie (MEM-5).
+    if (!request.url.startsWith('/api/') || request.url.startsWith('/api/member/') || !request.cookies?.[SESSION_COOKIE]) return;
     try {
       request.auditAdmin = hasValidSession(context, request) ? getAdmin(context.db)?.username ?? null : null;
     } catch {
