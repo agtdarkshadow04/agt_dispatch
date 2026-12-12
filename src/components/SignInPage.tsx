@@ -94,9 +94,9 @@ export function SignInPage({ translations: t, agtSignIn, iamUrl, rememberMe, onS
       {errors.form && <p className="error-note" role="alert">{errors.form}</p>}
       <form key={method} className="sign-in-form" noValidate onSubmit={(event) => void submit(event)}>
         {agt
-          ? <TextField label={t.travellerNameLabel} name="name" autoComplete="username" autoCapitalize="none" maxLength={42} required error={errors.fields.travellerName} />
+          ? <TextField label={t.travellerNameLabel} name="name" autoComplete="username" autoCapitalize="none" required error={errors.fields.travellerName} />
           : <TextField label={t.usernameLabel} name="name" autoComplete="username" autoCapitalize="none" required error={errors.fields.username} />}
-        <TextField label={t.passwordLabel} name="password" type="password" autoComplete="current-password" maxLength={agt ? 42 : 1024} required error={errors.fields.password} />
+        <TextField label={t.passwordLabel} name="password" type="password" autoComplete="current-password" maxLength={agt ? undefined : 1024} required error={errors.fields.password} />
         {rememberMe && (
           <div className="remember-me">
             <label className="check-field">

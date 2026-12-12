@@ -41,7 +41,13 @@ test('AGT sign-in: the choice of account, a sign-in, a refused tier, the Admin\'
     await expect(page.getByRole('group', { name: 'Account type' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Local account' })).toBeChecked();
     await page.getByRole('radio', { name: 'AGT account' }).check();
-    await expect(page.getByLabel('Traveller Name')).toHaveAttribute('maxlength', '42');
+    // The limit counts characters, not UTF-16 units: 42 emoji are kept whole, 43 are refused before AGT IAM is asked.
+    await page.getByLabel('Traveller Name').fill('🚀'.repeat(42));
+    await expect(page.getByLabel('Traveller Name')).toHaveValue('🚀'.repeat(42));
+    await page.getByLabel('Traveller Name').fill('🚀'.repeat(43));
+    await page.getByLabel('Password', { exact: true }).fill('x');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByText('Traveller Name must be at most 42 characters.')).toBeVisible();
     await expectNoAxeViolations(page, 'the AGT sign-in form');
     await expect(page.getByRole('link', { name: 'Forgot your AGT password? Reset it at AGT IAM' })).toHaveAttribute('href', /^http:\/\/127\.0\.0\.1:4182/);
 

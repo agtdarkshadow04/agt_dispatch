@@ -57,6 +57,14 @@ function App() {
     window.scrollTo(0, 0);
   }, []);
 
+  // A signed-in member who reaches `?page=login` (Back, a bookmark) gets the front page, not a second sign-in.
+  useEffect(() => {
+    if (member && page === 'login') {
+      window.history.replaceState(null, '', '/');
+      setPage(null);
+    }
+  }, [member, page]);
+
   const showHome = useCallback(() => {
     window.history.pushState(null, '', '/');
     returnedHome.current = true;

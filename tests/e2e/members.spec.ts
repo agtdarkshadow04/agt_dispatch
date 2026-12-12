@@ -98,9 +98,21 @@ test.describe('members', () => {
     // Deactivated: the session ends and sign-in is refused.
     await signIn(page, 'e2e.reporter', NEW_PASSWORD);
     await expect(account).toBeVisible();
+    // Signed in, ?page=login (Back, a bookmark) shows the front page instead of a second sign-in.
+    await page.goto('/?page=login');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(account).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveCount(0);
     await admin.reload();
     const row = admin.getByRole('listitem').filter({ hasText: 'e2e.reporter' });
     await row.getByText('Edit E2E Reporter').click();
+    // The display name's limit counts characters, not UTF-16 units: 42 emoji fit, 43 do not.
+    const displayName = row.getByLabel('Display name');
+    await displayName.fill('🚀'.repeat(43));
+    await row.getByRole('button', { name: 'Save' }).click();
+    await expect(row.getByText('Display name must be at most 42 characters.')).toBeVisible();
+    await displayName.fill('🚀'.repeat(42));
+    await expect(displayName).toHaveValue('🚀'.repeat(42));
     await row.getByLabel('Role').selectOption('Editor');
     await row.getByLabel('Active (can sign in)').uncheck();
     await row.getByRole('button', { name: 'Save' }).click();

@@ -241,7 +241,7 @@ function MemberRow({ member, fieldText, onSaved, onDelete, onSignOut }: {
           {!iam && (
             <label className="field">
               <span>{t.memberDisplayName}</span>
-              <input value={displayName} maxLength={42} aria-invalid={errors.displayName ? true : undefined}
+              <input value={displayName} aria-invalid={errors.displayName ? true : undefined}
                 onChange={(change) => setDisplayName(change.target.value)} />
               {errors.displayName && <small className="field-error">{errors.displayName}</small>}
             </label>
