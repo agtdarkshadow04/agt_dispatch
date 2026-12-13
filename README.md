@@ -309,8 +309,9 @@ everything the one before it can do:
 | **Editor** | Review articles: approve, request changes or reject, and set their final level; edit published articles directly |
 | **Chief Editor** | Manage categories, pin a featured article, delete and restore articles and handle deletion requests |
 
-Reading and category management are here ([Reading](#reading)); writing, review and the other moderation powers arrive
-with the steps after [#7](https://github.com/agtdarkshadow04/agt_dispatch/issues/7) ([the plan's](docs/PLAN.md) §3).
+Reading and category management are described under [Reading](#reading). Writing and review are on the public site:
+Reporters and above get **Write an article** and **My articles** under the header, Editors also **Review**, and Chief
+Editors **Deletion requests** and **Deleted** ([the plan's](docs/PLAN.md) §3, §4). The Admin's Articles tab follows.
 
 Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
 are not signed in read level 0 only.

@@ -307,6 +307,11 @@ export const ManagedCategorySchema = Type.Object({
 
 export const CategoryListSchema = Type.Object({ items: Type.Array(CategorySchema) });
 export const ManagedCategoryListSchema = Type.Object({ items: Type.Array(ManagedCategorySchema) });
+
+/** The civilizations the article form offers: the Admin's selection, in name order (plan §5.3). */
+export const CivilizationListSchema = Type.Object({
+  items: Type.Array(Type.Object({ id: Uuid, name: Type.String() })),
+});
 export const CategoryResultSchema = Type.Object({ category: ManagedCategorySchema, notices: Type.Array(FieldErrorSchema) });
 
 export const CategoryCreateSchema = Type.Object({

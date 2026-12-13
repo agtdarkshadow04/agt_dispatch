@@ -918,3 +918,398 @@ a {
   color: #fff;
   font-size: 1.2rem;
 }
+
+/* ------------------------------------------------------------------ writing and review (#8, plan §4, §6) */
+
+/* A destructive action: a red border and red text (a variant, not a restyled UI-9 class). */
+.button.danger {
+  border-color: var(--agt-red);
+  color: #ff6b5e;
+}
+
+.writing-nav {
+  margin-bottom: 1.5rem;
+  padding-bottom: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.writing-nav a {
+  color: var(--agt-orange);
+  font-weight: 700;
+}
+
+.writing-nav a[aria-current='page'] {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.write-page,
+.article-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.write-page h1,
+.article-lists h1 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.8rem, 5vw, 3rem);
+  line-height: 1.05;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.write-page > p,
+.article-lists > p {
+  margin: 0;
+}
+
+.write-status:empty {
+  display: none;
+}
+
+.write-form > fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.write-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.9rem;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.checkbox-field input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--agt-red-orange);
+}
+
+.review-note,
+.article-history-note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--agt-red);
+  background: var(--surface-soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* The text: plain Markdown or the visual editor, with the preview beside it on wide screens. */
+.write-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.write-body-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.write-body-bar h2,
+.write-preview h2,
+.article-history h2,
+.article-history h3,
+.revision-field h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 0.85rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.write-body-bar h2 {
+  margin-right: auto;
+}
+
+.segmented-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.segmented-control .button.active {
+  border-color: var(--agt-red);
+  color: #fff;
+  background: rgba(255, 5, 0, 0.14);
+}
+
+.write-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 1000px) {
+  .write-workspace.with-preview {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.write-input {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.markdown-textarea {
+  width: 100%;
+  min-height: 24rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(255, 5, 0, 0.3);
+  border-radius: var(--radius-sm);
+  color: #fff;
+  background: rgba(0, 0, 0, 0.42);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.markdown-textarea:focus {
+  border-color: var(--agt-red);
+  outline: none;
+  box-shadow: 0 0 15px rgba(255, 5, 0, 0.16);
+}
+
+.markdown-textarea[aria-invalid='true'] {
+  border-color: var(--agt-red);
+}
+
+.write-preview {
+  padding: 1rem 1.15rem;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.write-preview-title {
+  margin: 0.75rem 0;
+  color: #fff;
+  font-size: 1.3rem;
+}
+
+/* MDXEditor (the STACK-3/UI-9/A11Y-2 deviation): styled only through its own CSS variables and public classes. */
+.rich-editor-shell {
+  min-height: 24rem;
+  border: 1px solid rgba(255, 180, 81, 0.25);
+  border-radius: var(--radius-sm);
+  background: #0c0c0c;
+}
+
+.rich-editor-shell .mdxeditor.dark-theme {
+  --basePageBg: var(--bg);
+  --baseBase: var(--bg);
+  --baseBgSubtle: var(--surface);
+  --baseBg: var(--surface-raised);
+  --baseBgHover: var(--surface-soft);
+  --baseBgActive: rgba(255, 5, 0, 0.12);
+  --baseLine: var(--line);
+  --baseBorder: var(--line);
+  --baseBorderHover: var(--line-strong);
+  --baseSolid: var(--muted);
+  --baseSolidHover: var(--text);
+  --baseText: var(--text);
+  --baseTextContrast: #fff;
+  --accentBase: var(--bg);
+  --accentBgSubtle: rgba(255, 180, 81, 0.06);
+  --accentBg: rgba(255, 180, 81, 0.1);
+  --accentBgHover: rgba(255, 180, 81, 0.16);
+  --accentBgActive: rgba(255, 5, 0, 0.16);
+  --accentLine: var(--line-strong);
+  --accentBorder: var(--line-strong);
+  --accentBorderHover: var(--agt-red);
+  --accentSolid: var(--agt-red-orange);
+  --accentSolidHover: var(--agt-red);
+  --accentText: var(--agt-orange);
+  --accentTextContrast: #fff;
+}
+
+.rich-editor-shell .mdxeditor-root-contenteditable {
+  background: var(--bg);
+}
+
+.rich-editor-shell .mdxeditor-toolbar {
+  border-bottom: 1px solid var(--line);
+}
+
+/* MDXEditor colours unavailable buttons and the block-type placeholder with a border colour: use the text colour. */
+.rich-editor-shell .mdxeditor-toolbar [data-disabled] svg {
+  color: var(--text);
+  opacity: 0.45;
+}
+
+.rich-editor-shell .mdxeditor-toolbar [data-placeholder] > span:first-child {
+  color: var(--text);
+}
+
+.rich-editor-content {
+  overflow-x: auto;
+  min-height: 20rem;
+  padding: 1rem 1.2rem;
+  color: var(--text);
+  caret-color: #fff;
+  line-height: 1.65;
+}
+
+.rich-editor-content h2,
+.rich-editor-content h3,
+.rich-editor-content h4 {
+  color: var(--agt-orange);
+}
+
+.rich-editor-content a {
+  color: var(--agt-orange);
+}
+
+/* The lists: one card per article, with its status, history and actions. */
+.managed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1rem;
+}
+
+.managed-article {
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.managed-article h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.managed-article p {
+  margin: 0;
+}
+
+.managed-article summary {
+  cursor: pointer;
+  color: var(--agt-orange);
+}
+
+.managed-meta {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.article-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* A status: colour plus text. */
+.status-pill,
+.article-badge {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.article-badge {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.status-pill.status-published,
+.status-pill.status-scheduled { color: #7bdba8; border-color: rgba(123, 219, 168, 0.5); }
+.status-pill.status-submitted,
+.status-pill.status-changes_requested,
+.status-pill.status-revision,
+.status-pill.status-deletion { color: #ffcc66; border-color: rgba(255, 204, 102, 0.5); }
+.status-pill.status-rejected,
+.status-pill.status-deleted { color: #ff6b5e; }
+.status-pill.status-draft,
+.status-pill.status-unpublished { color: var(--muted); }
+
+.article-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.article-history ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.article-history p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A proposed edit: each changed field as a line diff, removed lines struck through and added ones underlined. */
+.revision-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.diff-lines {
+  margin: 0.35rem 0 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+.diff-lines del {
+  color: #ff8b86;
+  background: rgba(255, 5, 0, 0.12);
+}
+
+.diff-lines ins {
+  color: #9ff0c4;
+  text-decoration: underline;
+  background: rgba(123, 219, 168, 0.12);
+}

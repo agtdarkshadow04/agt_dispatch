@@ -115,6 +115,15 @@ describe('drafts (plan §4)', () => {
     assert.deepEqual(fieldCodes(await call(f, 'reporter', 'POST', '/api/member/articles', draftBody(f, { categoryId: undefined }))), ['categoryId:required']);
   });
 
+  it('list the selected civilizations for the form, to writers only', async () => {
+    const f = await fixture();
+    const selected = listCivilizations(f.test.context.db, true).map(({ id, name }) => ({ id, name }));
+    assert.ok(selected.length > 0);
+    assert.deepEqual((await ok(await call(f, 'reporter', 'GET', '/api/member/civilizations')) as unknown as { items: unknown[] }).items, selected);
+    assert.equal((await call(f, 'reader', 'GET', '/api/member/civilizations')).statusCode, 403);
+    assert.equal((await f.test.app.inject({ method: 'GET', url: '/api/member/civilizations' })).statusCode, 401);
+  });
+
   it('only offer active categories and selected civilizations', async () => {
     const f = await fixture();
     const retired = listCategories(f.test.context.db)[1];

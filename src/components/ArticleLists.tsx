@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MemberSession } from '../lib/api';
+import { getCategories } from '../lib/articleApi';
+import type { Category, ManagedArticle } from '../lib/articles';
+import { DELETED_DAYS, MAX_NOTE_LENGTH } from '../lib/articleRules';
+import { formatReleaseDate, formatTimestamp } from '../lib/articles';
+import { ApiError } from '../lib/client';
+import type { FieldError } from '../lib/errors';
+import { errorText, fieldErrorText } from '../lib/errors';
+import { writeHref } from '../lib/pages';
+import type { Approval, ArticleTransition, ListScope, RevisionAction } from '../lib/writingApi';
+import {
+  approveArticle, decideRevision, discardArticle, getCivilizations, listArticles, transitionArticle,
+} from '../lib/writingApi';
+import type { Translations } from '../translations';
+import { formatTranslation } from '../translations';
+import { ArticleHistory, latestNote } from './ArticleHistory';
+import { ConfirmDialog } from './ConfirmDialog';
+import { FormField } from './FormField';
+import { NavLink } from './NavLink';
+import { RevisionDiff } from './RevisionDiff';
+import { TextField } from './TextField';
+
+interface ListProps {
+  scope: ListScope;
+  member: MemberSession;
+  translations: Translations;
+  locale: string;
+  offsetMinutes: number;
+  /** Opens the write page: a new article (null) or an existing one. */
+  onEdit: (id: string | null) => void;
+  /** Something changed that the header counts count. */
+  onChanged: () => void;
+  /** A status message from the page that sent the member here, e.g. after a submission. */
+  initialMessage?: string;
+}
+
+/** Every action a list offers: a status change, a decision on a proposed edit, approval or discarding a draft. */
+type ListAction = ArticleTransition | `revision-${RevisionAction}` | 'approve' | 'discard';
+
+/** The rule names of `allowedArticleActions()` (src/lib/articleRules.ts) and what each does in a list. */
+const ACTION_OF: Record<string, ListAction> = {
+  submit: 'submit', withdraw: 'withdraw', redraft: 'redraft', discard: 'discard', approve: 'approve', requestChanges: 'request-changes',
+  reject: 'reject', publishNow: 'publish-now', unschedule: 'unschedule', unpublish: 'unpublish', republish: 'republish', pin: 'pin',
+  unpin: 'unpin', delete: 'delete', restore: 'restore', requestDeletion: 'request-deletion', acceptDeletion: 'accept-deletion',
+  declineDeletion: 'decline-deletion', acceptRevision: 'revision-accept', requestRevisionChanges: 'revision-request-changes',
+  rejectRevision: 'revision-reject', withdrawRevision: 'revision-withdraw',
+};
+
+/** Actions that ask first, with a note (`required`: the note must be written) or a reason. */
+const ASKS: Partial<Record<ListAction, { note: 'required' | 'optional' | 'none'; danger: boolean }>> = {
+  discard: { note: 'none', danger: true },
+  'request-changes': { note: 'required', danger: false },
+  reject: { note: 'optional', danger: true },
+  unpublish: { note: 'optional', danger: true },
+  delete: { note: 'optional', danger: true },
+  'request-deletion': { note: 'optional', danger: false },
+  'accept-deletion': { note: 'optional', danger: true },
+  'decline-deletion': { note: 'optional', danger: false },
+  'revision-request-changes': { note: 'required', danger: false },
+  'revision-reject': { note: 'optional', danger: true },
+};
+
+const PRIMARY: ListAction[] = ['submit', 'approve', 'publish-now', 'republish', 'restore', 'revision-accept'];
+
+/** Whether an article still belongs in a list after a change. */
+function stays(scope: ListScope, article: ManagedArticle): boolean {
+  if (scope === 'queue') return article.deletedAt === null && (article.status === 'submitted' || article.revision?.status === 'submitted');
+  if (scope === 'deletions') return article.deletedAt === null && article.deletionRequest?.status === 'open';
+  if (scope === 'deleted') return article.deletedAt !== null;
+  return article.deletedAt === null;
+}
+
+/**
+ * The writing pages' lists (#8, plan §4, §6): `?page=my-articles` (the member's own), `?page=review` (the Editors'
+ * queue, oldest first), `?page=deletions` and `?page=deleted` (Chief Editors). Each article offers the actions the
+ * server allows the member (`actions`); the destructive ones and those with a note ask first.
+ */
+function ArticleList({ scope, member, translations: t, locale, offsetMinutes, onEdit, onChanged, initialMessage = '' }: ListProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [articles, setArticles] = useState<ManagedArticle[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState(initialMessage);
+  const [problem, setProblem] = useState('');
+  const [pending, setPending] = useState<{ article: ManagedArticle; action: ListAction } | null>(null);
+  const [note, setNote] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [approving, setApproving] = useState<ManagedArticle | null>(null);
+
+  const load = useCallback(async (cursor: string | null) => {
+    try {
+      const page = await listArticles(scope, cursor);
+      setArticles((current) => (cursor ? [...current, ...page.items] : page.items));
+      setNextCursor(page.nextCursor);
+    } catch (error) {
+      setProblem(errorText(error, t));
+    } finally {
+      setLoading(false);
+    }
+  }, [scope, t]);
+
+  useEffect(() => {
+    setLoading(true);
+    setArticles([]);
+    void load(null);
+  }, [load]);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [scope]);
+
+  const replace = (updated: ManagedArticle) => {
+    setArticles((current) => (stays(scope, updated)
+      ? current.map((item) => (item.id === updated.id ? updated : item))
+      : current.filter((item) => item.id !== updated.id)));
+  };
+
+  const done: Record<ListAction, string> = {
+    submit: t.articleSubmitted, withdraw: t.articleWithdrawn, redraft: t.articleRedrafted, discard: t.articleDiscarded,
+    approve: t.articleApproved, 'request-changes': t.changesRequestedDone, reject: t.articleRejected, 'publish-now': t.articlePublished,
+    unschedule: t.articleUnscheduled, unpublish: t.articleUnpublished, republish: t.articlePublished, pin: t.articlePinned,
+    unpin: t.articleUnpinned, delete: t.articleDeleted, restore: t.articleRestored, 'request-deletion': t.deletionRequested,
+    'accept-deletion': t.articleDeleted, 'decline-deletion': t.deletionDeclined, 'revision-accept': t.revisionAccepted,
+    'revision-request-changes': t.revisionReturned, 'revision-reject': t.revisionRejected, 'revision-withdraw': t.revisionWithdrawn,
+  };
+
+  const run = async (article: ManagedArticle, action: ListAction, text?: string) => {
+    setProblem('');
+    setMessage('');
+    try {
+      if (action === 'discard') {
+        await discardArticle(article);
+        setArticles((current) => current.filter((item) => item.id !== article.id));
+      } else if (action.startsWith('revision-')) {
+        replace((await decideRevision(article, action.slice('revision-'.length) as RevisionAction, text)).article);
+      } else {
+        replace((await transitionArticle(article, action as ArticleTransition, text)).article);
+      }
+      setPending(null);
+      setMessage(done[action]);
+      onChanged();
+    } catch (error) {
+      const field = error instanceof ApiError ? error.fields?.find((candidate) => candidate.field === 'note' || candidate.field === 'reason') : undefined;
+      if (field) {
+        setNoteError(fieldErrorText(field, t.reviewNote, t));
+        return;
+      }
+      setPending(null);
+      setProblem(errorText(error, t));
+    }
+  };
+
+  const ask = (article: ManagedArticle, action: ListAction) => {
+    setNote('');
+    setNoteError('');
+    if (action === 'approve') setApproving(article);
+    else if (ASKS[action]) setPending({ article, action });
+    else void run(article, action);
+  };
+
+  const confirmPending = () => {
+    if (!pending) return;
+    if (ASKS[pending.action]?.note === 'required' && !note.trim()) {
+      setNoteError(fieldErrorText({ code: 'required', message: '' }, t.reviewNote, t));
+      return;
+    }
+    void run(pending.article, pending.action, note);
+  };
+
+  const label = (action: ListAction, article: ManagedArticle): string => ({
+    submit: article.status === 'draft' ? t.submitForReview : t.resubmit, withdraw: t.withdraw, redraft: t.redraft, discard: t.discard,
+    approve: t.approve, 'request-changes': t.requestChanges, reject: t.reject, 'publish-now': t.publishNow, unschedule: t.unschedule,
+    unpublish: t.unpublish, republish: t.republish, pin: t.pin, unpin: t.unpin, delete: t.deleteArticle, restore: t.restoreArticle,
+    'request-deletion': t.requestDeletion, 'accept-deletion': t.acceptDeletion, 'decline-deletion': t.declineDeletion,
+    'revision-accept': t.acceptRevision, 'revision-request-changes': t.requestChanges, 'revision-reject': t.rejectRevision,
+    'revision-withdraw': t.withdrawRevision,
+  } satisfies Record<ListAction, string>)[action];
+
+  const confirmText = (action: ListAction, title: string) => formatTranslation(({
+    discard: t.confirmDiscard, 'request-changes': t.confirmRequestChanges, reject: t.confirmReject, unpublish: t.confirmUnpublish,
+    delete: t.confirmDelete, 'request-deletion': t.confirmRequestDeletion, 'accept-deletion': t.confirmDelete,
+    'decline-deletion': t.confirmDeclineDeletion, 'revision-request-changes': t.confirmRevisionChanges, 'revision-reject': t.confirmRevisionReject,
+  } as Partial<Record<ListAction, string>>)[action] ?? '', { title, days: DELETED_DAYS });
+
+  const headings: Record<ListScope, { title: string; intro: string; empty: string }> = {
+    mine: { title: t.myArticles, intro: t.myArticlesIntro, empty: t.noMyArticles },
+    queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
+    deletions: { title: t.deletionRequests, intro: t.deletionRequestsIntro, empty: t.noDeletionRequests },
+    deleted: { title: t.deletedArticles, intro: formatTranslation(t.deletedIntro, { days: DELETED_DAYS }), empty: t.noDeletedArticles },
+  };
+  const heading = headings[scope];
+  const status = (article: ManagedArticle) => (article.deletedAt ? t.statusDeleted : t[`status.${article.status}` as keyof Translations]);
+  const level = (article: ManagedArticle) => (article.securityLevel === null
+    ? formatTranslation(t.suggestedLevelValue, { level: article.suggestedLevel })
+    : formatTranslation(t.levelValue, { level: article.securityLevel }));
+
+  return (
+    <section className="article-lists" aria-labelledby="article-list-title">
+      <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>
+      <p>{heading.intro}</p>
+      {scope === 'mine' && (
+        <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
+      )}
+      <div role="status">{message && <p className="success-note">{message}</p>}</div>
+      {problem && <p className="error-note" role="alert">{problem}</p>}
+      {loading ? <p className="loading-note">{t.loadingArticles}</p> : articles.length === 0 ? (
+        <p className="empty-note">{heading.empty}</p>
+      ) : (
+        <ul className="managed-list">
+          {articles.map((article) => {
+            const headingId = `managed-${article.id}`;
+            const authorNote = scope === 'mine' ? latestNote(article.events, article.revision !== null) : null;
+            const actions = article.actions.filter((action) => action in ACTION_OF).map((action) => ACTION_OF[action]);
+            return (
+              <li key={article.id}>
+                <article className="managed-article" aria-labelledby={headingId}>
+                  <p className="article-badges">
+                    <span className={`status-pill status-${article.deletedAt ? 'deleted' : article.status}`}>{status(article)}</span>
+                    {article.revision && (
+                      <span className="status-pill status-revision">
+                        {article.revision.status === 'submitted' ? t.revisionWaiting : t.revisionChangesRequested}
+                      </span>
+                    )}
+                    {article.deletionRequest?.status === 'open' && <span className="status-pill status-deletion">{t.deletionRequestOpen}</span>}
+                    {article.pinned && <span className="status-pill">{t.pinnedLabel}</span>}
+                    <span className="article-badge">{level(article)}</span>
+                  </p>
+                  <h2 id={headingId}>{article.title || t.untitled}</h2>
+                  <p className="managed-meta">
+                    <time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time>
+                    {' · '}{article.category.name}
+                    {' · '}{formatTranslation(t.byline, { name: article.author.name })}
+                  </p>
+                  <p className="field-help">
+                    {scope === 'queue' && article.submittedAt && article.status === 'submitted'
+                      ? formatTranslation(t.submittedOn, { date: formatTimestamp(article.submittedAt, locale, offsetMinutes) })
+                      : scope === 'deleted' && article.deletedAt
+                        ? formatTranslation(t.deletedOn, { date: formatTimestamp(article.deletedAt, locale, offsetMinutes) })
+                        : formatTranslation(t.lastChanged, { date: formatTimestamp(article.updatedAt, locale, offsetMinutes) })}
+                  </p>
+                  {authorNote && (
+                    <p className="review-note"><strong>{formatTranslation(t.noteFrom, { name: authorNote.actorName })}</strong> {authorNote.note}</p>
+                  )}
+                  {article.deletionRequest && (scope === 'deletions' || scope === 'mine') && (
+                    <p className="review-note">
+                      <strong>{formatTranslation(article.deletionRequest.status === 'open' ? t.deletionRequestBy : t.deletionRequestDecided, {
+                        name: article.deletionRequest.requestedByName, decision: article.deletionRequest.status === 'accepted' ? t.deletionAccepted : t.deletionDeclinedLabel,
+                      })}</strong>
+                      {article.deletionRequest.reason && <> {article.deletionRequest.reason}</>}
+                    </p>
+                  )}
+                  {scope === 'queue' && article.status === 'submitted' && article.summary && <p>{article.summary}</p>}
+                  {article.revision && scope !== 'deleted' && (
+                    <details open={scope === 'queue'}>
+                      <summary>{formatTranslation(t.revisionBy, { name: article.revision.authorName })}</summary>
+                      <RevisionDiff article={article} proposed={article.revision.content} translations={t} />
+                    </details>
+                  )}
+                  <details>
+                    <summary>{t.history}</summary>
+                    <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} headingLevel={3} />
+                  </details>
+                  <div className="form-actions">
+                    {(article.actions.includes('edit') || article.actions.includes('propose')) && (
+                      <NavLink className="button button-secondary" href={writeHref(article.id)} onNavigate={() => onEdit(article.id)}>
+                        {article.actions.includes('edit') ? t.edit : article.revision ? t.editRevision : t.proposeEdit}
+                        <span className="sr-only">: {article.title || t.untitled}</span>
+                      </NavLink>
+                    )}
+                    {actions.map((action) => (
+                      <button key={action} type="button"
+                        className={PRIMARY.includes(action) ? 'button button-primary' : ASKS[action]?.danger ? 'button danger' : 'button button-secondary'}
+                        onClick={() => ask(article, action)}>
+                        {label(action, article)}<span className="sr-only">: {article.title || t.untitled}</span>
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {nextCursor && (
+        <p><button className="button button-secondary" type="button" onClick={() => void load(nextCursor)}>{t.loadMore}</button></p>
+      )}
+      {pending && (
+        <ConfirmDialog title={label(pending.action, pending.article)} text={confirmText(pending.action, pending.article.title || t.untitled)}
+          confirmLabel={label(pending.action, pending.article)} cancelLabel={t.cancel} tone={ASKS[pending.action]?.danger ? 'danger' : 'primary'}
+          onConfirm={confirmPending} onCancel={() => setPending(null)}>
+          {ASKS[pending.action]?.note !== 'none' && (
+            <FormField label={pending.action === 'request-deletion' ? t.deletionReason
+              : ASKS[pending.action]?.note === 'required' ? t.reviewNote : t.reviewNoteOptional} error={noteError}>
+              {(control) => (
+                <textarea {...control} rows={4} value={note} maxLength={MAX_NOTE_LENGTH} onChange={(event) => setNote(event.target.value)} />
+              )}
+            </FormField>
+          )}
+        </ConfirmDialog>
+      )}
+      {approving && (
+        <ApproveDialog article={approving} member={member} translations={t}
+          onCancel={() => setApproving(null)}
+          onApproved={(updated) => {
+            setApproving(null);
+            replace(updated);
+            setMessage(updated.status === 'scheduled' ? t.articleScheduled : t.articleApproved);
+            onChanged();
+          }} />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Approval (plan §4): the Editor sets the final level (at most their own), the release date (a later one schedules the
+ * article), the category, the civilization and **Announce on Discord** (level 0 only).
+ */
+function ApproveDialog({ article, member, translations: t, onCancel, onApproved }: {
+  article: ManagedArticle;
+  member: MemberSession;
+  translations: Translations;
+  onCancel: () => void;
+  onApproved: (article: ManagedArticle) => void;
+}) {
+  const [approval, setApproval] = useState<Approval>({
+    securityLevel: Math.min(article.suggestedLevel, member.securityLevel), releaseDate: article.releaseDate,
+    categoryId: article.category.id, civilizationId: article.civilization?.id ?? null, announce: false,
+  });
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [civilizations, setCivilizations] = useState<{ id: string; name: string }[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState('');
+  const labels: Record<string, string> = {
+    securityLevel: t.columnLevel, releaseDate: t.fieldReleaseDate, categoryId: t.columnCategory, civilizationId: t.fieldCivilization,
+    announce: t.fieldAnnounce, title: t.fieldTitle, body: t.fieldBody, summary: t.fieldSummary, location: t.columnLocation,
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([getCategories(controller.signal), getCivilizations(controller.signal)]).then(([active, selected]) => {
+      setCategories(active.some((category) => category.id === article.category.id) ? active : [...active, { ...article.category, position: 0, active: false }]);
+      setCivilizations(article.civilization && !selected.some((entry) => entry.id === article.civilization!.id) ? [...selected, article.civilization] : selected);
+    }).catch((error: unknown) => { if (!controller.signal.aborted) setProblem(errorText(error, t)); });
+    return () => controller.abort();
+  }, [article]);
+
+  async function approve() {
+    setProblem('');
+    try {
+      onApproved((await approveArticle(article, approval)).article);
+    } catch (error) {
+      if (error instanceof ApiError && error.fields?.length) {
+        setFields(Object.fromEntries(error.fields.map((field: FieldError) => [field.field, fieldErrorText(field, labels[field.field] ?? field.field, t)])));
+      } else {
+        setProblem(errorText(error, t));
+      }
+    }
+  }
+
+  const change = (next: Partial<Approval>) => setApproval((current) => ({ ...current, ...next }));
+  return (
+    <ConfirmDialog title={t.approve} text={formatTranslation(t.approveText, { title: article.title || t.untitled })} confirmLabel={t.approve}
+      cancelLabel={t.cancel} tone="primary" onConfirm={() => void approve()} onCancel={onCancel}>
+      {problem && <p className="error-note" role="alert">{problem}</p>}
+      <FormField label={t.columnLevel} error={fields.securityLevel} help={formatTranslation(t.suggestedLevelValue, { level: article.suggestedLevel })}>
+        {(control) => (
+          <select {...control} value={approval.securityLevel}
+            onChange={(event) => {
+              const level = Number(event.target.value);
+              change({ securityLevel: level, announce: level > 0 ? false : approval.announce });
+            }}>
+            {Array.from({ length: member.securityLevel + 1 }, (_, level) => (
+              <option key={level} value={level}>{`${level} · ${t[`securityLevel.${level}` as keyof Translations]}`}</option>
+            ))}
+          </select>
+        )}
+      </FormField>
+      <TextField label={t.fieldReleaseDate} type="date" value={approval.releaseDate} error={fields.releaseDate} help={t.approveDateHelp}
+        onChange={(event) => change({ releaseDate: event.target.value })} />
+      <FormField label={t.columnCategory} error={fields.categoryId}>
+        {(control) => (
+          <select {...control} value={approval.categoryId} onChange={(event) => change({ categoryId: event.target.value })}>
+            {categories.map((category) => <option key={category.id} value={category.id} disabled={!category.active}>{category.name}</option>)}
+          </select>
+        )}
+      </FormField>
+      <FormField label={t.fieldCivilization} error={fields.civilizationId}>
+        {(control) => (
+          <select {...control} value={approval.civilizationId ?? ''} onChange={(event) => change({ civilizationId: event.target.value || null })}>
+            <option value="">{t.noCivilization}</option>
+            {civilizations.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        )}
+      </FormField>
+      <div className="text-field">
+        <label className="checkbox-field">
+          <input type="checkbox" checked={approval.announce} disabled={approval.securityLevel > 0}
+            onChange={(event) => change({ announce: event.target.checked })} />
+          {t.fieldAnnounce}
+        </label>
+        <small className="field-help">{t.announceHelp}</small>
+        {fields.announce && <small className="field-error">{fields.announce}</small>}
+      </div>
+      {Object.entries(fields).filter(([field]) => !['securityLevel', 'releaseDate', 'categoryId', 'civilizationId', 'announce'].includes(field))
+        .map(([field, text]) => <p key={field} className="error-note" role="alert">{text}</p>)}
+    </ConfirmDialog>
+  );
+}
+
+export const MyArticlesPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="mine" {...props} />;
+export const ReviewPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="queue" {...props} />;
+export const DeletionRequestsPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="deletions" {...props} />;
+export const DeletedArticlesPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="deleted" {...props} />;

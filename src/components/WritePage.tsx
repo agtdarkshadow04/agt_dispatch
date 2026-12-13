@@ -1,0 +1,407 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import type { MemberSession } from '../lib/api';
+import { roleAtLeast } from '../lib/api';
+import { getCategories } from '../lib/articleApi';
+import type { Category, ManagedArticle, RevisionContent } from '../lib/articles';
+import { utcToday } from '../lib/articles';
+import { ApiError } from '../lib/client';
+import type { FieldError } from '../lib/errors';
+import { errorText, fieldErrorText } from '../lib/errors';
+import { ARTICLE_LIMITS, validateArticleInput } from '../lib/validation';
+import type { ArticleFields } from '../lib/writingApi';
+import { createArticle, decideRevision, getCivilizations, getManagedArticle, proposeRevision, transitionArticle, updateArticle } from '../lib/writingApi';
+import type { Translations } from '../translations';
+import { formatTranslation } from '../translations';
+import { ArticleHistory, latestNote } from './ArticleHistory';
+import { FormField } from './FormField';
+import { Markdown } from './Markdown';
+import { TextField } from './TextField';
+
+const RichMarkdownEditor = lazy(() => import('./RichMarkdownEditor').then((module) => ({ default: module.RichMarkdownEditor })));
+
+/** The form's state: the writer's fields, and an Editor's final level and Announce on Discord for an approved article. */
+interface FormState {
+  title: string;
+  summary: string;
+  body: string;
+  releaseDate: string;
+  location: string;
+  categoryId: string;
+  civilizationId: string;
+  suggestedLevel: number;
+  securityLevel: number;
+  announce: boolean;
+}
+
+const APPROVED = ['scheduled', 'published', 'unpublished'];
+const AUTOSAVE_MS = 2500;
+
+function formOf(article: ManagedArticle | null, content?: RevisionContent): FormState {
+  if (!article) {
+    return {
+      title: '', summary: '', body: '', releaseDate: utcToday(), location: '', categoryId: '', civilizationId: '', suggestedLevel: 0,
+      securityLevel: 0, announce: false,
+    };
+  }
+  return {
+    title: content?.title ?? article.title, summary: content?.summary ?? article.summary, body: content?.body ?? article.body,
+    releaseDate: article.releaseDate, location: content?.location ?? article.location, categoryId: article.category.id,
+    civilizationId: article.civilization?.id ?? '', suggestedLevel: article.suggestedLevel,
+    securityLevel: article.securityLevel ?? article.suggestedLevel, announce: article.announce,
+  };
+}
+
+const fieldsOf = (form: FormState): ArticleFields => ({
+  title: form.title, summary: form.summary, body: form.body, releaseDate: form.releaseDate, location: form.location,
+  categoryId: form.categoryId, civilizationId: form.civilizationId || null, suggestedLevel: form.suggestedLevel,
+});
+
+const contentOf = (form: FormState): RevisionContent => ({ title: form.title, summary: form.summary, body: form.body, location: form.location });
+
+interface WritePageProps {
+  /** The article being edited, or null for a new one. */
+  id: string | null;
+  member: MemberSession;
+  translations: Translations;
+  locale: string;
+  offsetMinutes: number;
+  /** The new article's ID after its first save, for the address bar. */
+  onCreated: (id: string) => void;
+  /** After a submission or a proposed edit: back to My articles with a status message. */
+  onDone: (message: string) => void;
+  /** Something changed that the header counts count. */
+  onChanged: () => void;
+}
+
+/**
+ * `?page=write` (#8, plan §4, §5.1, §6): the article form with the plain or visual Markdown editor and a preview. A
+ * draft is saved on the server as its author types; an article under review is saved with **Save changes**. Editors
+ * edit approved articles in place, with the final level and Announce on Discord; a Reporter proposes an edit of their
+ * published article, which waits for an Editor while the published text stays live.
+ */
+export function WritePage({ id, member, translations: t, locale, offsetMinutes, onCreated, onDone, onChanged }: WritePageProps) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [article, setArticle] = useState<ManagedArticle | null>(null);
+  const [form, setForm] = useState<FormState>(() => formOf(null));
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [civilizations, setCivilizations] = useState<{ id: string; name: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState('');
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [mode, setMode] = useState<'plain' | 'visual'>('plain');
+  const [showPreview, setShowPreview] = useState(false);
+  const saving = useRef(false);
+
+  const labels: Record<string, string> = {
+    title: t.fieldTitle, summary: t.fieldSummary, body: t.fieldBody, releaseDate: t.fieldReleaseDate, location: t.columnLocation,
+    categoryId: t.columnCategory, civilizationId: t.fieldCivilization, suggestedLevel: t.fieldSuggestedLevel,
+    securityLevel: t.columnLevel, announce: t.fieldAnnounce,
+  };
+  const showErrors = (errors: FieldError[]) =>
+    setFields(Object.fromEntries(errors.map((error) => [error.field, fieldErrorText(error, labels[error.field] ?? error.field, t)])));
+  const fail = (error: unknown) => {
+    if (error instanceof ApiError && error.fields?.length) showErrors(error.fields);
+    else setFormError(errorText(error, t));
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      id ? getManagedArticle(id, controller.signal) : Promise.resolve(null),
+      getCategories(controller.signal),
+      getCivilizations(controller.signal),
+    ]).then(([loaded, active, selected]) => {
+      setArticle(loaded);
+      // A Reporter's open proposed edit is what they keep editing (plan §4); otherwise the article as it is.
+      const proposing = loaded && loaded.actions.includes('propose') && !loaded.actions.includes('edit');
+      const next = formOf(loaded, proposing && loaded.revision ? loaded.revision.content : undefined);
+      if (!loaded && active[0]) next.categoryId = active[0].id;
+      setForm(next);
+      // A retired category or an unselected civilization stays offered on the article that has it.
+      setCategories(loaded && !active.some((category) => category.id === loaded.category.id)
+        ? [...active, { ...loaded.category, position: active.length + 1, active: false }] : active);
+      setCivilizations(loaded?.civilization && !selected.some((entry) => entry.id === loaded.civilization!.id)
+        ? [...selected, loaded.civilization] : selected);
+      setLoading(false);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      setLoadError(error instanceof ApiError && error.status === 404 ? t.articleUnavailable : errorText(error, t));
+      setLoading(false);
+    });
+    return () => controller.abort();
+    // Only the first load: later saves keep the form as typed.
+  }, []);
+
+  useEffect(() => {
+    if (!loading) headingRef.current?.focus();
+  }, [loading]);
+
+  const approved = article !== null && APPROVED.includes(article.status);
+  const canEdit = article === null || article.actions.includes('edit');
+  /** A Reporter's proposed edit of their published article (plan §4). */
+  const proposing = article !== null && !canEdit && article.actions.includes('propose');
+  const editable = canEdit || proposing;
+  const isDraft = article === null || article.status === 'draft';
+  const canSubmit = article === null || article.actions.includes('submit');
+  const editorApproved = approved && canEdit;
+  const maxLevel = member.securityLevel;
+  const levels = Array.from({ length: maxLevel + 1 }, (_, level) => level);
+
+  /** Saves the form: creates the draft at its first save, then replaces it at its version. Returns the saved article. */
+  const save = useCallback(async (quiet: boolean): Promise<ManagedArticle | null> => {
+    if (saving.current) return null;
+    saving.current = true;
+    setFormError('');
+    try {
+      const result = article === null
+        ? await createArticle(fieldsOf(form))
+        : await updateArticle(article, { ...fieldsOf(form), ...(editorApproved ? { securityLevel: form.securityLevel, announce: form.announce } : {}) });
+      setArticle(result.article);
+      setDirty(false);
+      setFields({});
+      if (article === null) onCreated(result.article.id);
+      if (!quiet) setMessage(isDraft ? t.draftSaved : t.changesSaved);
+      return result.article;
+    } catch (error) {
+      fail(error);
+      return null;
+    } finally {
+      saving.current = false;
+    }
+  }, [article, form, isDraft, editorApproved]);
+
+  // Drafts are saved on the server a moment after the author stops typing.
+  useEffect(() => {
+    if (!dirty || !isDraft || !canEdit) return undefined;
+    const timer = setTimeout(() => void save(true).then((saved) => { if (saved) setMessage(t.draftSaved); }), AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  }, [dirty, form, isDraft, canEdit, save, t.draftSaved]);
+
+  const change = (next: Partial<FormState>) => {
+    setForm((current) => ({ ...current, ...next }));
+    setDirty(true);
+    setMessage('');
+  };
+
+  /** FE-6: the server's rules first; it stays the authority. */
+  const checked = (): boolean => {
+    const result = validateArticleInput(fieldsOf(form));
+    if (!result.ok) { showErrors(result.errors); return false; }
+    return true;
+  };
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage('');
+    setFormError('');
+    if (!checked()) return;
+    setBusy(true);
+    try {
+      if (proposing && article) {
+        await proposeRevision(article, contentOf(form));
+        onChanged();
+        onDone(t.revisionSubmitted);
+      } else if (canSubmit) {
+        const saved = dirty || article === null ? await save(true) : article;
+        if (!saved) return;
+        await transitionArticle(saved, 'submit');
+        onChanged();
+        onDone(t.articleSubmitted);
+      } else {
+        await save(false);
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdrawOwnRevision() {
+    if (!article) return;
+    setMessage('');
+    setFormError('');
+    setBusy(true);
+    try {
+      await decideRevision(article, 'withdraw');
+      onChanged();
+      onDone(t.revisionWithdrawn);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const editorMessages = useMemo(() => t as Record<string, string>, [t]);
+
+  if (loading) return <p className="loading-note" role="status">{t.loadingArticle}</p>;
+  if (loadError) {
+    return (
+      <section className="state-panel" aria-labelledby="write-title">
+        <h1 id="write-title" ref={headingRef} tabIndex={-1}>{t.articleUnavailableHeading}</h1>
+        <p role="alert">{loadError}</p>
+      </section>
+    );
+  }
+
+  const note = article ? latestNote(article.events, proposing) : null;
+  const bodyLength = [...form.body].length;
+  const resubmit = article !== null && (article.status === 'changes_requested' || article.status === 'rejected');
+  const heading = proposing ? t.proposeEditHeading : article ? t.editArticleHeading : t.writeHeading;
+  const levelLabel = (level: number) => `${level} · ${t[`securityLevel.${level}` as keyof Translations]}`;
+
+  return (
+    <section className="write-page" aria-labelledby="write-title">
+      <p className="eyebrow">{article ? t[`status.${article.status}` as keyof Translations] : t.statusNew}</p>
+      <h1 id="write-title" ref={headingRef} tabIndex={-1}>{heading}</h1>
+      {!editable && <p className="admin-notice">{t.readOnlyArticle}</p>}
+      {proposing && <p className="admin-notice">{t.proposeEditNotice}</p>}
+      {editorApproved && article?.status === 'published' && <p className="admin-notice">{t.editInPlaceNotice}</p>}
+      {note && <p className="review-note"><strong>{formatTranslation(t.noteFrom, { name: note.actorName })}</strong> {note.note}</p>}
+      <div role="status" className="write-status">{message && <p className="success-note">{message}</p>}</div>
+      {formError && <p className="error-note" role="alert">{formError}</p>}
+      <form className="write-form" noValidate onSubmit={(event) => void submit(event)} aria-labelledby="write-title">
+        <fieldset disabled={!editable || busy}>
+          <TextField label={t.fieldTitle} value={form.title} maxLength={ARTICLE_LIMITS.title.max} required error={fields.title}
+            onChange={(event) => change({ title: event.target.value })} />
+          <FormField label={t.fieldSummary} error={fields.summary}
+            help={formatTranslation(t.summaryHelp, { count: [...form.summary].length, max: ARTICLE_LIMITS.summary.max })}>
+            {(control) => (
+              <textarea {...control} rows={3} value={form.summary} maxLength={ARTICLE_LIMITS.summary.max}
+                onChange={(event) => change({ summary: event.target.value })} />
+            )}
+          </FormField>
+
+          <section className="write-body" aria-labelledby="write-body-title">
+            <div className="write-body-bar">
+              <h2 id="write-body-title">{t.fieldBody}</h2>
+              <div className="segmented-control" role="group" aria-label={t.editorMode}>
+                <button type="button" className={mode === 'plain' ? 'button button-secondary active' : 'button button-secondary'}
+                  aria-pressed={mode === 'plain'} onClick={() => setMode('plain')}>{t.editorPlain}</button>
+                <button type="button" className={mode === 'visual' ? 'button button-secondary active' : 'button button-secondary'}
+                  aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}>{t.editorVisual}</button>
+              </div>
+              <button type="button" className="button button-secondary" aria-pressed={showPreview} onClick={() => setShowPreview((shown) => !shown)}>
+                {showPreview ? t.hidePreview : t.showPreview}
+              </button>
+            </div>
+            <div className={showPreview ? 'write-workspace with-preview' : 'write-workspace'}>
+              <div className="write-input">
+                {mode === 'plain' ? (
+                  <textarea className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
+                    aria-invalid={fields.body ? true : undefined} value={form.body} required
+                    onChange={(event) => change({ body: event.target.value })} />
+                ) : (
+                  <Suspense fallback={<p className="loading-note" role="status">{t.loadingVisualEditor}</p>}>
+                    <RichMarkdownEditor value={form.body} messages={editorMessages} labelledBy="write-body-title"
+                      onChange={(body) => { if (body !== form.body) change({ body }); }}
+                      onUnsupported={() => { setMode('plain'); setMessage(t.visualEditorUnsupported); }} />
+                  </Suspense>
+                )}
+                <small id="write-body-help" className="field-help">
+                  {formatTranslation(t.bodyHelp, { count: bodyLength, max: ARTICLE_LIMITS.body.max })}
+                </small>
+                {fields.body && <small className="field-error">{fields.body}</small>}
+              </div>
+              {showPreview && (
+                <aside className="write-preview" aria-labelledby="write-preview-title">
+                  <h2 id="write-preview-title">{t.preview}</h2>
+                  <h3 className="write-preview-title">{form.title.trim() || t.untitled}</h3>
+                  <Markdown labels={{ image: t.markdownImage, footnotes: t.markdownFootnotes, footnoteBack: t.markdownFootnoteBack }}>
+                    {form.body}
+                  </Markdown>
+                </aside>
+              )}
+            </div>
+          </section>
+
+          <div className="write-row">
+            <TextField label={t.fieldReleaseDate} type="date" value={form.releaseDate} required error={fields.releaseDate}
+              readOnly={proposing} help={t.releaseDateHelp} onChange={(event) => change({ releaseDate: event.target.value })} />
+            <TextField label={t.columnLocation} value={form.location} maxLength={ARTICLE_LIMITS.location.max} error={fields.location}
+              onChange={(event) => change({ location: event.target.value })} />
+          </div>
+          {!proposing && (
+            <div className="write-row">
+              <FormField label={t.columnCategory} error={fields.categoryId}>
+                {(control) => (
+                  <select {...control} value={form.categoryId} required onChange={(event) => change({ categoryId: event.target.value })}>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id} disabled={!category.active}>{category.name}</option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label={t.fieldCivilization} error={fields.civilizationId} help={t.civilizationHelp}>
+                {(control) => (
+                  <select {...control} value={form.civilizationId} onChange={(event) => change({ civilizationId: event.target.value })}>
+                    <option value="">{t.noCivilization}</option>
+                    {civilizations.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                  </select>
+                )}
+              </FormField>
+            </div>
+          )}
+          {!proposing && !approved && (
+            <FormField label={t.fieldSuggestedLevel} error={fields.suggestedLevel} help={t.suggestedLevelHelp}>
+              {(control) => (
+                <select {...control} value={form.suggestedLevel} onChange={(event) => change({ suggestedLevel: Number(event.target.value) })}>
+                  {levels.map((level) => <option key={level} value={level}>{levelLabel(level)}</option>)}
+                  {form.suggestedLevel > maxLevel && <option value={form.suggestedLevel}>{levelLabel(form.suggestedLevel)}</option>}
+                </select>
+              )}
+            </FormField>
+          )}
+          {editorApproved && (
+            <div className="write-row">
+              <FormField label={t.columnLevel} error={fields.securityLevel} help={t.finalLevelHelp}>
+                {(control) => (
+                  <select {...control} value={form.securityLevel}
+                    onChange={(event) => {
+                      const level = Number(event.target.value);
+                      change({ securityLevel: level, announce: level > 0 ? false : form.announce });
+                    }}>
+                    {levels.map((level) => <option key={level} value={level}>{levelLabel(level)}</option>)}
+                  </select>
+                )}
+              </FormField>
+              <div className="text-field">
+                <label className="checkbox-field">
+                  <input type="checkbox" checked={form.announce} disabled={form.securityLevel > 0}
+                    onChange={(event) => change({ announce: event.target.checked })} />
+                  {t.fieldAnnounce}
+                </label>
+                <small className="field-help">{t.announceHelp}</small>
+                {fields.announce && <small className="field-error">{fields.announce}</small>}
+              </div>
+            </div>
+          )}
+
+          <div className="form-actions">
+            {proposing && article?.actions.includes('withdrawRevision') && (
+              <button className="button danger" type="button" onClick={() => void withdrawOwnRevision()}>{t.withdrawRevision}</button>
+            )}
+            {canSubmit && (
+              <button className="button button-secondary" type="button" onClick={() => void save(false)}>{isDraft ? t.saveDraft : t.saveChanges}</button>
+            )}
+            {editable && (
+              <button className="button button-primary" type="submit">
+                {proposing ? (article?.revision ? t.updateRevision : t.submitRevision) : canSubmit ? (resubmit ? t.resubmit : t.submitForReview) : t.saveChanges}
+              </button>
+            )}
+          </div>
+        </fieldset>
+      </form>
+      {article && <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} />}
+    </section>
+  );
+}
+
+/** Whether a member may write: Reporters and above (plan §3). */
+export const canWrite = (member: MemberSession | null | undefined): boolean => member != null && roleAtLeast(member.role, 'Reporter');
