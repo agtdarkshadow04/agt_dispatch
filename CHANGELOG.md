@@ -85,3 +85,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - **History:** every change is at the article's version (`409 conflict` otherwise) and adds a history entry.
   - **API:** `/api/member/articles*` (with `GET /api/member/articles/counts` for the header) and the Admin's
     `/api/admin/articles*`, which moderate every level but never edit content; error code `revision_open`.
+- **Writing and review: the pages** ([#8](https://github.com/agtdarkshadow04/agt_dispatch/issues/8), plan §4, §6):
+  - **Write an article** (`/?page=write`): title, summary, the text in plain Markdown or a **visual editor**, a live
+    preview, release date, location, category, civilization and the suggested level; drafts save themselves every
+    few seconds. The same page edits a draft, an article sent back for changes, an approved article (Editors: the
+    final level and Announce on Discord too) and a Reporter's proposed edit.
+  - **My articles**, **Review**, **Deletion requests** and **Deleted** (`/?page=my-articles`, `review`, `deletions`,
+    `deleted`), linked under the header for the roles that have them, with counts: each article with its status, its
+    history, the latest note and only the actions the member may take, the dangerous ones asked first. Approving asks
+    for the final level, release date, category, civilization and Announce on Discord; a proposed edit shows its
+    changes line by line.
+  - New runtime dependency `@mdxeditor/editor`, the visual editor, as in the AGT Knowledge Base (a deviation from
+    STACK-3, UI-9 and A11Y-2, listed in `AGENTS.md`). Pasting Markdown into it keeps the formatting.
+  - **API:** `GET /api/member/civilizations`, the selected civilizations for the form.

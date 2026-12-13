@@ -4,13 +4,16 @@ import type { MemberSession, PublicSettings } from './lib/api';
 import { ApiError, apiRequest } from './lib/client';
 import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
-import { pageHref, viewFromSearch, viewHref } from './lib/pages';
-import type { View } from './lib/pages';
+import type { ArticleCounts } from './lib/articles';
+import { getArticleCounts } from './lib/writingApi';
+import { pageHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
+import type { PageName, View } from './lib/pages';
 import { loadSettings, resolveTimeZone, saveSettings } from './lib/settings';
 import { safeHttpUrl } from './lib/validation';
 import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
 import { ArticlePage } from './components/ArticlePage';
+import { DeletedArticlesPage, DeletionRequestsPage, MyArticlesPage, ReviewPage } from './components/ArticleLists';
 import { CategoriesPage } from './components/CategoriesPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { BugIcon, SettingsIcon, UserIcon } from './components/Icons';
@@ -19,6 +22,7 @@ import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
 import { SignInPage } from './components/SignInPage';
+import { WritePage, canWrite } from './components/WritePage';
 
 /** Used until `GET /api/settings/public` answers, and if it fails: the defaults of `EDITABLE_SETTINGS`. */
 const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
@@ -43,27 +47,47 @@ function App() {
   const [confirmSignOutEverywhere, setConfirmSignOutEverywhere] = useState(false);
   const [status, setStatus] = useState('');
   const [statusError, setStatusError] = useState('');
+  /** The writing pages' counts (#8), for writers; refreshed after every change they make. */
+  const [counts, setCounts] = useState<ArticleCounts | null>(null);
+  /** A status message for the next writing page, e.g. "Article submitted." on My articles. */
+  const [handoff, setHandoff] = useState('');
+  /**
+   * A new key for every navigation, so a write page is never reused: a new article never gets the last one's form,
+   * and a write page's late first save (`onCreated`) acts only while that page is still the one shown.
+   */
+  const [writeKey, setWriteKey] = useState(0);
+  const writeKeyRef = useRef(0);
+  const nextWriteKey = useCallback(() => { writeKeyRef.current += 1; setWriteKey(writeKeyRef.current); }, []);
   const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const returnedHome = useRef(false);
   const translations = getTranslations(settings.locale);
 
   // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
   useEffect(() => {
-    const follow = () => setView(viewFromSearch(window.location.search));
+    const follow = () => { setHandoff(''); nextWriteKey(); setView(viewFromSearch(window.location.search)); };
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
-  }, []);
+  }, [nextWriteKey]);
 
   const navigate = useCallback((next: View) => {
     window.history.pushState(null, '', viewHref(next));
+    nextWriteKey();
     setView(next);
     setStatus('');
     setStatusError('');
     window.scrollTo(0, 0);
-  }, []);
+  }, [nextWriteKey]);
 
   const openSignIn = useCallback(() => navigate({ kind: 'page', page: 'login' }), [navigate]);
   const openArticle = useCallback((id: string) => navigate({ kind: 'article', id }), [navigate]);
+  const openPage = useCallback((page: PageName) => { setHandoff(''); navigate({ kind: 'page', page }); }, [navigate]);
+  const openWrite = useCallback((id: string | null) => navigate({ kind: 'write', id }), [navigate]);
+
+  const refreshCounts = useCallback(() => {
+    if (!canWrite(member)) { setCounts(null); return; }
+    getArticleCounts().then(setCounts).catch((error: unknown) => console.error('Unable to load the article counts', error));
+  }, [member]);
+  useEffect(() => { refreshCounts(); }, [refreshCounts]);
 
   // A signed-in member who reaches `?page=login` (Back, a bookmark) gets the front page, not a second sign-in.
   useEffect(() => {
@@ -146,6 +170,13 @@ function App() {
   const readerKey = member ? `${member.id}:${member.securityLevel}` : member === null ? 'visitor' : 'pending';
   const chiefEditor = member ? roleAtLeast(member.role, 'Chief Editor') : false;
   const onLoginPage = view.kind === 'page' && view.page === 'login';
+  const writer = canWrite(member);
+  const offsetMinutes = resolveTimeZone(settings.timeZone).offsetMinutes;
+  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted'].includes(view.page));
+  const listProps = member ? {
+    member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
+  } : null;
+  const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
 
   return (
     <div className="app-shell">
@@ -231,6 +262,35 @@ function App() {
       <main id="main-content" className="main-content">
         <div role="status" className="member-status">{status && <p className="success-note">{status}</p>}</div>
         {statusError && <p className="error-note" role="alert">{statusError}</p>}
+        {writer && member && !onLoginPage && (
+          <nav className="writing-nav" aria-label={translations.writingNav}>
+            <NavLink href={writeHref(null)} onNavigate={() => openWrite(null)} aria-current={view.kind === 'write' && view.id === null ? 'page' : undefined}>
+              {translations.writeArticle}
+            </NavLink>
+            <NavLink href={pageHref('my-articles')} onNavigate={() => openPage('my-articles')}
+              aria-current={view.kind === 'page' && view.page === 'my-articles' ? 'page' : undefined}>
+              {countLabel(translations.myArticles, counts?.changesRequested)}
+            </NavLink>
+            {counts?.review !== null && counts?.review !== undefined && (
+              <NavLink href={pageHref('review')} onNavigate={() => openPage('review')}
+                aria-current={view.kind === 'page' && view.page === 'review' ? 'page' : undefined}>
+                {countLabel(translations.reviewQueue, counts.review)}
+              </NavLink>
+            )}
+            {counts?.deletionRequests !== null && counts?.deletionRequests !== undefined && (
+              <>
+                <NavLink href={pageHref('deletions')} onNavigate={() => openPage('deletions')}
+                  aria-current={view.kind === 'page' && view.page === 'deletions' ? 'page' : undefined}>
+                  {countLabel(translations.deletionRequests, counts.deletionRequests)}
+                </NavLink>
+                <NavLink href={pageHref('deleted')} onNavigate={() => openPage('deleted')}
+                  aria-current={view.kind === 'page' && view.page === 'deleted' ? 'page' : undefined}>
+                  {translations.deletedArticles}
+                </NavLink>
+              </>
+            )}
+          </nav>
+        )}
         {onLoginPage ? (
           <SignInPage
             translations={translations}
@@ -243,6 +303,40 @@ function App() {
               setStatus(formatTranslation(translations.signedInAs, { name: signedIn.displayName }));
             }}
           />
+        ) : writingPage && member === undefined ? (
+          <p className="loading-note" role="status">{translations.loadingArticles}</p>
+        ) : writingPage && (!writer || !listProps) ? (
+          <section className="state-panel" aria-labelledby="writing-denied">
+            <h1 id="writing-denied" tabIndex={-1}>{translations.writingUnavailableHeading}</h1>
+            <p>{member ? translations.writingNotAllowed : translations.writingSignIn}</p>
+            {!member && <p><NavLink href={pageHref('login')} onNavigate={openSignIn}>{translations.signIn}</NavLink></p>}
+          </section>
+        ) : view.kind === 'write' && member ? (
+          <WritePage
+            key={writeKey}
+            id={view.id}
+            member={member}
+            translations={translations}
+            locale={settings.locale}
+            offsetMinutes={offsetMinutes}
+            onCreated={((pageKey) => (id: string) => {
+              // A first save that ends after the member left this page changes nothing: they are elsewhere now.
+              if (writeKeyRef.current !== pageKey) return;
+              // The same page goes on editing the saved draft (same key); the header's Write an article starts anew.
+              window.history.replaceState(null, '', writeHref(id));
+              setView({ kind: 'write', id });
+            })(writeKey)}
+            onChanged={refreshCounts}
+            onDone={(message) => { navigate({ kind: 'page', page: 'my-articles' }); setHandoff(message); }}
+          />
+        ) : view.kind === 'page' && view.page === 'my-articles' && listProps ? (
+          <MyArticlesPage key="mine" {...listProps} />
+        ) : view.kind === 'page' && view.page === 'review' && listProps ? (
+          <ReviewPage key="queue" {...listProps} />
+        ) : view.kind === 'page' && view.page === 'deletions' && listProps ? (
+          <DeletionRequestsPage key="deletions" {...listProps} />
+        ) : view.kind === 'page' && view.page === 'deleted' && listProps ? (
+          <DeletedArticlesPage key="deleted" {...listProps} />
         ) : view.kind === 'page' && view.page === 'categories' ? (
           <CategoriesPage translations={translations} onHome={showHome} />
         ) : view.kind === 'article' ? (
@@ -252,7 +346,7 @@ function App() {
               readerKey={readerKey}
               translations={translations}
               locale={settings.locale}
-              offsetMinutes={resolveTimeZone(settings.timeZone).offsetMinutes}
+              offsetMinutes={offsetMinutes}
               showLevel={member != null}
               onHome={showHome}
             />

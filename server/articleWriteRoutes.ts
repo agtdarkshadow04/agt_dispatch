@@ -6,15 +6,17 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { TSchema } from '@sinclair/typebox';
+import { roleAtLeast } from '../src/lib/api';
 import { ArticleService } from './articleWorkflow';
 import type { ArticleActor } from './articleWorkflow';
 import { setAudit } from './audit';
 import type { AppContext } from './context';
 import { SECURITY, errorResponses } from './openapi';
-import { getAdmin } from './repository';
+import { HttpError } from './http';
+import { getAdmin, listCivilizations } from './repository';
 import {
   AdminArticleListQuery, AdminArticlePageSchema, ArticleApproveSchema, ArticleCountsSchema, ArticleCreateSchema, ArticleNoteSchema,
-  ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
+  ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, CivilizationListSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
   ManagedArticlePageSchema, ManagedArticleResultSchema, ManagedArticleSchema, NoContent, RevisionActionSchema, RevisionProposeSchema,
 } from './schemas';
 
@@ -119,6 +121,18 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
       response: { 200: ArticleCountsSchema, ...errorResponses },
     },
   }, async (request) => service().counts(request.member!));
+
+  app.get('/api/member/civilizations', {
+    config: { writesData: false },
+    schema: {
+      operationId: 'listSelectedCivilizations', tags: ['writing'], security: SECURITY.memberRead,
+      summary: 'Lists the civilizations the article form offers: the Admin\'s selection, in name order (Reporters and above).',
+      response: { 200: CivilizationListSchema, ...errorResponses },
+    },
+  }, async (request) => {
+    if (!roleAtLeast(request.member!.role, 'Reporter')) throw new HttpError(403, 'forbidden', 'Only writers use the article form.');
+    return { items: listCivilizations(context.db, true).map(({ id, name }) => ({ id, name })) };
+  });
 
   app.post('/api/member/articles', {
     config: { writesData: true },

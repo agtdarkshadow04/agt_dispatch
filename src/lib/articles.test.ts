@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agtDate, articleSummary, daysBefore, isIsoDate, markdownToText, utcToday } from './articles';
+import { agtDate, articleSummary, daysBefore, formatTimestamp, isIsoDate, markdownToText, utcToday } from './articles';
 import { categoryNameError, validateArticleInput } from './validation';
 
 const UUID = '5f0c3a1e-2b4d-4c6e-8f10-123456789abc';
@@ -20,6 +20,13 @@ describe('dates (plan §5.1)', () => {
     assert.equal(daysBefore('2026-03-01', 1), '2026-02-28');
     assert.equal(daysBefore('2026-01-01', 0), '2026-01-01');
     assert.equal(utcToday(new Date('2026-05-04T23:59:59Z')), '2026-05-04');
+  });
+});
+
+describe('timestamps (I18N-5)', () => {
+  it('writes a timestamp at the reader\'s offset in their language', () => {
+    assert.equal(formatTimestamp('2026-07-12T23:30:00.000Z', 'en-GB', 60), '13 Jul 2026, 00:30');
+    assert.equal(formatTimestamp('not a time', 'en', 0), 'not a time');
   });
 });
 
