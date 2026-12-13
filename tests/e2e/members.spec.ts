@@ -34,6 +34,7 @@ test.describe('members', () => {
     const adminContext = await browser.newContext({ storageState: ADMIN_STATE });
     const admin = await adminContext.newPage();
     await admin.goto('/admin');
+    await admin.getByRole('tab', { name: 'Members' }).click();
     await expect(admin.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true');
 
     // Create, with the shared rules checked first.
@@ -104,6 +105,7 @@ test.describe('members', () => {
     await expect(account).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveCount(0);
     await admin.reload();
+    await admin.getByRole('tab', { name: 'Members' }).click();
     const row = admin.getByRole('listitem').filter({ hasText: 'e2e.reporter' });
     await row.getByText('Edit E2E Reporter').click();
     // The display name's limit counts characters, not UTF-16 units: 42 emoji fit, 43 do not.
@@ -208,6 +210,7 @@ test.describe('members', () => {
       await signIn(other, 'e2e.remember', PASSWORD);
       await expect(other.getByRole('button', { name: 'Your account: E2E Remember Reader' })).toBeVisible();
       await admin.goto('/admin');
+      await admin.getByRole('tab', { name: 'Members' }).click();
       const row = admin.getByRole('listitem').filter({ hasText: 'e2e.remember' });
       await row.getByText('Edit E2E Remember').click();
       await row.getByRole('button', { name: 'Sign out on all devices' }).click();
@@ -246,6 +249,7 @@ test.describe('members', () => {
         ids.push(((await created.json()) as { member: { id: string } }).member.id);
       }
       await admin.goto('/admin');
+      await admin.getByRole('tab', { name: 'Members' }).click();
       const search = admin.getByRole('searchbox', { name: 'Search members' });
       await search.fill('e2e.page');
       await search.press('Enter');

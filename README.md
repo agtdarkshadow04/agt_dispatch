@@ -311,7 +311,11 @@ everything the one before it can do:
 
 Reading and category management are described under [Reading](#reading). Writing and review are on the public site:
 Reporters and above get **Write an article** and **My articles** under the header, Editors also **Review**, and Chief
-Editors **Deletion requests** and **Deleted** ([the plan's](docs/PLAN.md) §3, §4). The Admin's Articles tab follows.
+Editors **Deletion requests** and **Deleted** ([the plan's](docs/PLAN.md) §3, §4). The admin dashboard opens on the
+**Articles** tab: every article but drafts, at every level, with a **Show** filter (all, the review queue, deletion
+requests, each status, deleted) and its counts. There you approve articles at any level, send them back, reject,
+schedule, publish, unpublish, pin, delete and restore them, and decide deletion requests; only members edit an
+article's text and decide proposed edits (the Review list shows them, marked as an Editor's to decide).
 
 Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
 are not signed in read level 0 only.

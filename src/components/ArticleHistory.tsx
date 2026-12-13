@@ -16,10 +16,10 @@ export function ArticleHistory({ events, translations: t, locale, offsetMinutes,
   translations: Translations;
   locale: string;
   offsetMinutes: number;
-  headingLevel?: 2 | 3;
+  headingLevel?: 2 | 3 | 4;
 }) {
   if (events.length === 0) return null;
-  const Heading = headingLevel === 2 ? 'h2' : 'h3';
+  const Heading = (['h2', 'h3', 'h4'] as const)[headingLevel - 2];
   return (
     <section className="article-history">
       <Heading>{t.history}</Heading>

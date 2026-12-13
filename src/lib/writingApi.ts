@@ -64,15 +64,21 @@ export type ArticleTransition =
 /** The transitions whose body has a `note`; `request-deletion` has a `reason`; the others take the version only. */
 const WITH_NOTE: readonly ArticleTransition[] = ['request-changes', 'reject', 'unpublish', 'delete', 'accept-deletion', 'decline-deletion'];
 
-export function transitionArticle(article: ManagedArticle, action: ArticleTransition, text?: string) {
+/** A status change at `<base>/{id}/<action>`: the members' routes or the Admin's. */
+function transitionAt(base: string, article: ManagedArticle, action: ArticleTransition, text?: string) {
   const json: Record<string, unknown> = { version: article.version };
   if (text?.trim() && WITH_NOTE.includes(action)) json.note = text;
   if (text?.trim() && action === 'request-deletion') json.reason = text;
-  return apiRequest<Result>(path(article.id, `/${action}`), { method: 'POST', json });
+  return apiRequest<Result>(`${base}/${encodeURIComponent(article.id)}/${action}`, { method: 'POST', json });
 }
 
-export const approveArticle = (article: ManagedArticle, approval: Approval) =>
-  apiRequest<Result>(path(article.id, '/approve'), { method: 'POST', json: { ...approval, version: article.version } });
+const approveAt = (base: string, article: ManagedArticle, approval: Approval) =>
+  apiRequest<Result>(`${base}/${encodeURIComponent(article.id)}/approve`, { method: 'POST', json: { ...approval, version: article.version } });
+
+export const transitionArticle = (article: ManagedArticle, action: ArticleTransition, text?: string) =>
+  transitionAt('/api/member/articles', article, action, text);
+
+export const approveArticle = (article: ManagedArticle, approval: Approval) => approveAt('/api/member/articles', article, approval);
 
 /** Proposes an edit of one's own published article, or replaces the open one. */
 export const proposeRevision = (article: ManagedArticle, content: RevisionContent) =>
@@ -90,3 +96,53 @@ export function decideRevision(article: ManagedArticle, action: RevisionAction, 
     json: { revisionVersion: article.revision.version, ...(note?.trim() && action !== 'accept' && action !== 'withdraw' ? { note } : {}) },
   });
 }
+
+/**
+ * Where an article list reads and changes its articles: the members' routes (`memberSource()`) or the Admin's
+ * (`adminSource()`). The list offers only the actions the server sends in each article's `actions`.
+ */
+export interface ArticleSource {
+  list(cursor: string | null, signal?: AbortSignal): Promise<ManagedArticlePage>;
+  transition(article: ManagedArticle, action: ArticleTransition, text?: string): Promise<Result>;
+  approve(article: ManagedArticle, approval: Approval): Promise<Result>;
+  decideRevision(article: ManagedArticle, action: RevisionAction, note?: string): Promise<Result>;
+  discard(article: ManagedArticle): Promise<null>;
+  /** The civilizations approval offers: the Admin's selection. */
+  civilizations(signal?: AbortSignal): Promise<{ id: string; name: string }[]>;
+}
+
+export const memberSource = (scope: ListScope): ArticleSource => ({
+  list: (cursor, signal) => listArticles(scope, cursor, signal),
+  transition: transitionArticle,
+  approve: approveArticle,
+  decideRevision,
+  discard: discardArticle,
+  civilizations: getCivilizations,
+});
+
+/** The Admin's Articles tab's filters (plan §3): every article but drafts, one status, or one of the three lists. */
+export type AdminArticleFilter = '' | 'submitted' | 'changes_requested' | 'rejected' | 'scheduled' | 'published' | 'unpublished'
+  | 'queue' | 'deletions' | 'deleted';
+
+/** What the Admin's list answers: a page with the counts per filter. */
+export interface AdminArticlePage extends ManagedArticlePage {
+  counts: { review: number; deletionRequests: number; statuses: Record<string, number> };
+}
+
+const ADMIN_BASE = '/api/admin/articles';
+
+export const listAdminArticles = (filter: AdminArticleFilter, cursor: string | null, signal?: AbortSignal, limit?: number) =>
+  apiRequest<AdminArticlePage>(`${ADMIN_BASE}?${new URLSearchParams({
+    ...(filter ? { filter } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}),
+  })}`, { signal });
+
+/** The Admin moderates but never writes content or decides proposed edits (plan §3): those calls do not exist. */
+export const adminSource = (filter: AdminArticleFilter): ArticleSource => ({
+  list: (cursor, signal) => listAdminArticles(filter, cursor, signal),
+  transition: (article, action, text) => transitionAt(ADMIN_BASE, article, action, text),
+  approve: (article, approval) => approveAt(ADMIN_BASE, article, approval),
+  decideRevision: () => Promise.reject(new Error('The Admin decides no proposed edits.')),
+  discard: () => Promise.reject(new Error('The Admin discards no drafts.')),
+  civilizations: (signal) => apiRequest<{ items: { id: string; name: string; selected: boolean }[] }>('/api/admin/civilizations', { signal })
+    .then((body) => body.items.filter((item) => item.selected).map(({ id, name }) => ({ id, name }))),
+});

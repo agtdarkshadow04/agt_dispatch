@@ -124,6 +124,19 @@ describe('drafts (plan §4)', () => {
     assert.equal((await f.test.app.inject({ method: 'GET', url: '/api/member/civilizations' })).statusCode, 401);
   });
 
+  it('list every civilization with its selection for the Admin only', async () => {
+    const f = await fixture();
+    const all = listCivilizations(f.test.context.db);
+    const civilization = all[0];
+    asOperationOwner(() => f.test.context.db.prepare('UPDATE civilizations SET selected = 0 WHERE id = ?').run(civilization.id));
+    const response = await call(f, 'admin', 'GET', '/api/admin/civilizations');
+    assert.equal(response.statusCode, 200);
+    const items = (response.json() as { items: { id: string; name: string; selected: boolean }[] }).items;
+    assert.equal(items.length, all.length);
+    assert.deepEqual(items.find((item) => item.id === civilization.id), { id: civilization.id, name: civilization.name, selected: false });
+    assert.equal((await call(f, 'chief', 'GET', '/api/admin/civilizations')).statusCode, 401, 'a member cookie is never the Admin\'s');
+  });
+
   it('only offer active categories and selected civilizations', async () => {
     const f = await fixture();
     const retired = listCategories(f.test.context.db)[1];

@@ -92,6 +92,7 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `PUT /api/member/articles/{id}/revision` | A Reporter proposes an edit of their published article (`title`, `summary`, `body`, `location`), or replaces their open one with its `revisionVersion` |
 | `POST /api/member/articles/{id}/revision/accept`, `…/request-changes`, `…/reject`, `…/withdraw` | Editors decide a proposed edit; its author takes it back |
 | `GET /api/admin/articles?filter=`, `GET /api/admin/articles/{id}` | The Admin's Articles tab: every article but drafts at every level, or one status, `queue`, `deletions` or `deleted`, with `counts` |
+| `GET /api/admin/civilizations` | Every civilization in name order: `{ items: [{ id, name, selected }] }`; the article form offers the selected ones |
 | `POST /api/admin/articles/{id}/approve`, `…/request-changes`, `…/reject`, `…/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish`, `…/pin`, `…/unpin`, `…/delete`, `…/restore`, `…/accept-deletion`, `…/decline-deletion` | The Admin's moderation, as the members' routes; approving, the Admin sets any level |
 | `GET /api/admin/settings`, `PUT /api/admin/settings` | Dashboard settings with their source and lock (CFG-6..CFG-9) |
 | `GET /api/admin/backup`, `POST /api/admin/restore` | Backup download and restore, with a preview mode (§12) |
