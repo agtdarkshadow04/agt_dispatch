@@ -58,7 +58,7 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | Health check for Docker and monitoring |
-| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl`, `iam: { signIn, url? }` (IAM-1, IAM-10), `rememberMe: { enabled, days }` (MEM-11) (CFG-10) |
+| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl`, `iam: { signIn, url? }` (IAM-1, IAM-10), `rememberMe: { enabled, days }` (MEM-11), `uploads: { membersManage, maxImageBytes }` (UPL-5) (CFG-10) |
 | `GET /api/setup/status` | Whether the Admin exists and the setup password is configured |
 | `POST /api/setup` | First-run setup: creates the Admin with the setup password (AUTH-5, AUTH-6) |
 | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | The Admin's session (AUTH-3, AUTH-8) |
@@ -72,14 +72,17 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `GET /api/admin/iam` | AGT sign-in's status: `{ enabled, available, missing }` (IAM-1) |
 | `GET /api/articles/front-page` | The front page (#7): `{ pinned, articles, since, olderCursor }`: the pinned article, then the articles released on or after `since` (the last `news.frontPageDays` days, today included), newest first, at most 500. `olderCursor` is where Older articles starts (after the last row when the window held more), or null when there is nothing older |
 | `GET /api/articles/older?cursor=&limit=` | The articles after `cursor` (the front page's `olderCursor`, then each page's `nextCursor`), newest first, `limit` (default `news.pageSize`) at a time: `{ items, nextCursor }` (API-8). A missing or wrong cursor is `400` |
-| `GET /api/articles/{id}` | One article with its Markdown `body` |
+| `GET /api/articles/{id}` | One article with its Markdown `body` and its `cover` (`{ url, alt }` or null) |
 | `GET /api/categories` | The active categories, in order |
 | `GET /api/member/categories`, `POST /api/member/categories` | Chief Editors: every category with its `version` and article count; add one at the end (`201 { category, notices }`) |
 | `PUT /api/member/categories/{id}`, `PUT /api/member/categories/order` | Chief Editors: rename, retire or restore at the category's `version` (`409 conflict` when stale); put every category, once, in a new order (`409 conflict` otherwise) |
 | `GET /api/member/articles?scope=&cursor=&limit=` | The caller's own articles (`mine`, last changed first), or the review queue (`queue`, oldest first: submitted articles and proposed edits, Editors), the open deletion requests (`deletions`, oldest first) or the Deleted list (`deleted`, restorable for 30 days), both Chief Editors; at or below the caller's level. `{ items, nextCursor }` |
 | `GET /api/member/articles/counts` | The header counts: `{ changesRequested, review, deletionRequests }`, `null` where the caller's role has no such queue |
 | `GET /api/member/civilizations` | The civilizations the article form offers, the Admin's selection in name order: `{ items: [{ id, name }] }` (Reporters and above) |
-| `POST /api/member/articles` | A new draft of the caller's own (Reporters and above): `201 { article, notices }`. The release date and category are required even in a draft |
+| `POST /api/member/articles` | A new draft of the caller's own (Reporters and above): `201 { article, notices }`. The release date and category are required even in a draft. The cover image is `coverUploadId` (an upload of the caller's own) or `coverUrl` (an `https:` URL), never both, with `coverAlt`, required once submitted |
+| `POST /api/member/uploads` | Reporters and above upload a PNG, JPEG, WebP or GIF (multipart field `file`, at most `uploads.maxImageBytes`, `rateLimits.memberUploads`): `201 { id, url, mimeType, sizeBytes, width, height }`. Put `url` in an article's text, or send `id` as `coverUploadId`. Unused, it is deleted after 24 hours (UPL-3) |
+| `GET /uploads/{id}.{ext}` | An uploaded image (not under `/api/`): public once a published level-0 article shows it; otherwise for its uploader, readers of a published article within their level that shows it, and whoever sees an article or open proposed edit that uses it in the writing pages. Anyone else, and the Admin cookie, get `404` (SEC-9) |
+| `GET /api/member/images?unused=&cursor=&limit=`, `DELETE /api/member/images/{id}` | My images (UPL-5): the caller's own uploads, newest first, with the uses they may read; delete one that is unused or used only in content they created (`409 image_in_use` otherwise, `404` for anyone else's). `403 member_images_closed` while `uploads.membersManage` is off |
 | `GET /api/member/articles/{id}`, `PUT /api/member/articles/{id}` | One article with its history and actions; replace its fields at its `version`. Drafts are autosaved this way. Editors editing an approved article also send `securityLevel` and `announce`; raising the level above 0 clears Announce on Discord and unpins it. `409 revision_open` while a proposed edit is open |
 | `DELETE /api/member/articles/{id}?version=` | The author deletes their draft, changes-requested or rejected article for good, with its history: `204` |
 | `POST /api/member/articles/{id}/submit`, `…/withdraw`, `…/redraft` | The author: submit for review; take a submitted or changes-requested article back to a draft; turn a rejected one into a draft |
@@ -94,6 +97,8 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `GET /api/admin/articles?filter=`, `GET /api/admin/articles/{id}` | The Admin's Articles tab: every article but drafts at every level, or one status, `queue`, `deletions` or `deleted`, with `counts` |
 | `GET /api/admin/civilizations` | Every civilization in name order: `{ items: [{ id, name, selected }] }`; the article form offers the selected ones |
 | `POST /api/admin/articles/{id}/approve`, `…/request-changes`, `…/reject`, `…/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish`, `…/pin`, `…/unpin`, `…/delete`, `…/restore`, `…/accept-deletion`, `…/decline-deletion` | The Admin's moderation, as the members' routes; approving, the Admin sets any level |
+| `GET /api/admin/images?unused=&uploader=&cursor=&limit=`, `GET /api/admin/images/summary`, `GET /api/admin/images/{id}/file` | The Images tab (UPL-4): every upload, newest first, with its uploader and at most 20 uses; `{ count, totalBytes, unusedCount, unusedBytes }`; the file for previews |
+| `DELETE /api/admin/images/{id}`, `POST /api/admin/images/cleanup` | Delete an upload whatever uses it (a cover that names it is emptied, the text keeps its link): `204`; delete every unused upload now: `{ deleted, bytes }` |
 | `GET /api/admin/settings`, `PUT /api/admin/settings` | Dashboard settings with their source and lock (CFG-6..CFG-9) |
 | `GET /api/admin/backup`, `POST /api/admin/restore` | Backup download and restore, with a preview mode (§12) |
 | `GET /api/admin/logs/server`, `…/summary`, `…/export`, `POST …/seen`, `DELETE /api/admin/logs/server` | The server log (§13) |
@@ -139,6 +144,9 @@ code. `params` holds values the message needs (`retryAfterSeconds`, `maxBytes`, 
 | `iam_bad_gateway` | 502 | AGT IAM answered unexpectedly (IAM-5) |
 | `iam_unavailable` | 503 | AGT sign-in is on but not configured, or AGT IAM refused this app (IAM-5, IAM-6) |
 | `iam_timeout` | 504 | AGT IAM did not answer within `iam.timeoutSeconds` (IAM-5) |
+| `image_rejected` | 415 | An upload is not a PNG, JPEG, WebP or GIF by its bytes, or its declared type or file name does not match them (SEC-9) |
+| `image_in_use` | 409 | A member deletes their own image that content they did not create still uses (UPL-5); only the Admin can |
+| `member_images_closed` | 403 | Members' own images are switched off (`uploads.membersManage`, UPL-5) |
 | `unexpected_file` | 400 | An upload contained a file the route does not take |
 | `revision_open` | 409 | An Editor edits a published article while a Reporter's proposed edit of it is open: accept or reject the proposed edit first |
 | `file_required` | 400 | A restore was sent without its archive |

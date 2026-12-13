@@ -11,6 +11,8 @@ export interface PublicSettings {
   iam: { signIn: boolean; url?: string };
   /** Remember me (MEM-11): whether members may stay signed in on a device, and for how many days. */
   rememberMe: { enabled: boolean; days: number };
+  /** Images (UPL-5): whether members manage their own uploads, and the largest image they may upload. */
+  uploads: { membersManage: boolean; maxImageBytes: number };
 }
 
 // ------------------------------------------------------------------ members (spec §9.4, #6)

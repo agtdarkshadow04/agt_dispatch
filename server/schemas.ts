@@ -67,6 +67,10 @@ export const PublicSettingsSchema = Type.Object({
     enabled: Type.Boolean({ description: 'Whether the sign-in page offers Keep me signed in on this device (MEM-11).' }),
     days: Type.Integer({ description: '`session.rememberMeDays`.' }),
   }),
+  uploads: Type.Object({
+    membersManage: Type.Boolean({ description: 'Whether members manage their own images (`uploads.membersManage`, UPL-5).' }),
+    maxImageBytes: Type.Integer({ description: 'The largest image a member may upload (`uploads.maxImageBytes`).' }),
+  }),
 });
 
 export const SettingStateSchema = Type.Object({
@@ -101,6 +105,79 @@ export const RestoreFormSchema = Type.Object({
   backup: Type.String({ format: 'binary', description: 'Backup ZIP downloaded from GET /api/admin/backup.' }),
   action: Type.Optional(Type.Union([Type.Literal('preview'), Type.Literal('restore')], { default: 'preview' })),
 });
+
+export const UploadFormSchema = Type.Object({
+  file: Type.String({ format: 'binary', description: 'A PNG, JPEG, WebP or GIF image, at most `uploads.maxImageBytes` (SEC-9).' }),
+});
+
+export const UploadSchema = Type.Object({
+  id: Uuid,
+  url: Type.String({ description: 'The image\'s path on this app, `/uploads/<id>.<ext>`: put it in an article\'s text, or send `id` as `coverUploadId`.' }),
+  mimeType: Type.String({ description: 'The type detected from the file\'s bytes.' }),
+  sizeBytes: Type.Integer(),
+  width: Type.Integer(),
+  height: Type.Integer(),
+}, { description: 'An uploaded image, unused until an article uses it; unused images are deleted after 24 hours (UPL-3).' });
+
+const ImageUseSchema = Type.Object({
+  targetType: Type.Union([Type.Literal('article'), Type.Literal('revision')], { description: '`article`, or `revision`: an article\'s open proposed edit.' }),
+  targetId: Uuid,
+  title: Type.String({ description: 'The article\'s title.' }),
+  status: Type.String({ description: 'The article\'s status, or `deleted`.' }),
+  url: Nullable(Type.String({ description: 'The article\'s page in the public UI, if the caller has one to open.' })),
+});
+
+const ImageFields = {
+  id: Uuid,
+  url: Type.String({ description: 'The image\'s path, `/uploads/<id>.<ext>`.' }),
+  mimeType: Type.String(),
+  sizeBytes: Type.Integer(),
+  width: Type.Integer(),
+  height: Type.Integer(),
+  createdAt: Timestamp,
+  unusedSince: Nullable(Timestamp),
+};
+
+export const AdminImageSchema = Type.Object({
+  ...ImageFields,
+  sha256: Type.String(),
+  uploader: Type.Object({
+    type: Type.Union([Type.Literal('admin'), Type.Literal('member'), Type.Literal('anonymous'), Type.Literal('deleted_member')]),
+    id: Type.Optional(Uuid),
+    username: Type.Optional(Type.String()),
+  }),
+  useCount: Type.Integer(),
+  uses: Type.Array(ImageUseSchema, { description: 'At most 20 uses.' }),
+}, { description: 'An upload as the Admin sees it (UPL-4).' });
+
+export const AdminImagePageSchema = Type.Object({ items: Type.Array(AdminImageSchema), nextCursor: Nullable(Type.String()) });
+
+export const ImageSummarySchema = Type.Object({
+  count: Type.Integer(), totalBytes: Type.Integer(), unusedCount: Type.Integer(), unusedBytes: Type.Integer(),
+});
+
+export const ImageCleanupSchema = Type.Object({ deleted: Type.Integer(), bytes: Type.Integer() });
+
+export const MemberImageSchema = Type.Object({
+  ...ImageFields,
+  inUse: Type.Boolean(),
+  uses: Type.Array(ImageUseSchema, { description: 'Only the uses the member may read, so `inUse` can be true while it is empty.' }),
+}, { description: 'One of the member\'s own uploads (UPL-5).' });
+
+export const MemberImagePageSchema = Type.Object({ items: Type.Array(MemberImageSchema), nextCursor: Nullable(Type.String()) });
+
+const imagePaging = {
+  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to 25.' })),
+  unused: Type.Optional(Type.Boolean({ description: 'Only unused images.' })),
+};
+
+export const AdminImageListQuery = Type.Object({
+  ...imagePaging,
+  uploader: Type.Optional(Type.String({ maxLength: 64, description: 'Only this member\'s uploads.' })),
+}, { additionalProperties: false });
+
+export const MemberImageListQuery = Type.Object(imagePaging, { additionalProperties: false });
 
 export const RestoreReportSchema = Type.Object({
   createdAt: Timestamp,
@@ -355,10 +432,16 @@ export const ArticleListItemSchema = Type.Object({
   lastEditedAt: Nullable(Timestamp),
 }, { description: 'A published article the reader may read.' });
 
+const ArticleCoverSchema = Type.Object({
+  url: Type.String({ description: 'An upload\'s path on this app (`/uploads/<id>.<ext>`) or an `https:` image URL.' }),
+  alt: Type.String({ description: 'The cover image\'s text alternative (A11Y-3).' }),
+}, { description: 'The cover image (plan §5.1).' });
+
 export const ArticleSchema = Type.Object({
   ...ArticleListItemSchema.properties,
   body: Type.String({ description: 'Markdown, rendered without raw HTML (SEC-12).' }),
   publishedAt: Timestamp,
+  cover: Nullable(ArticleCoverSchema),
 });
 
 export const FrontPageSchema = Type.Object({
@@ -429,6 +512,12 @@ export const ManagedArticleSchema = Type.Object({
   category: NamedRef,
   civilization: Nullable(NamedRef),
   author: Type.Object({ id: Nullable(Uuid), name: Type.String() }),
+  coverUploadId: Nullable(Uuid),
+  coverUrl: Type.String({ description: 'An `https:` cover image URL, or empty.' }),
+  coverAlt: Type.String(),
+  cover: Nullable(Type.Object({ ...ArticleCoverSchema.properties }, {
+    description: 'The cover to show; null without one, or once its upload was deleted (UPL-4).',
+  })),
   suggestedLevel: Level,
   securityLevel: Nullable(Level),
   pinned: Type.Boolean(),
@@ -495,6 +584,9 @@ const articleFields = {
   categoryId: Type.Optional(Type.String({ maxLength: 64 })),
   civilizationId: Type.Optional(Nullable(Type.String({ maxLength: 64 }))),
   suggestedLevel: Type.Optional(Type.Integer({ description: 'At most the writer\'s own level.' })),
+  coverUploadId: Type.Optional(Nullable(Type.String({ maxLength: 64, description: 'An upload of the writer\'s own (SEC-9); not with `coverUrl`.' }))),
+  coverUrl: Type.Optional(Type.String({ maxLength: 8192, description: 'An `https:` image URL; not with `coverUploadId`.' })),
+  coverAlt: Type.Optional(Type.String({ maxLength: 2048, description: 'Required with a cover image once submitted (A11Y-3).' })),
 };
 
 export const ArticleCreateSchema = Type.Object(articleFields, { additionalProperties: false });

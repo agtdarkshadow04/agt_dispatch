@@ -17,6 +17,7 @@ import { registerArticleRoutes } from './articleRoutes';
 import { registerArticleWriteRoutes } from './articleWriteRoutes';
 import { scheduleArticleJob } from './articleWorkflow';
 import { iamStatus } from './iam';
+import { registerImageRoutes } from './images';
 import { registerMemberRoutes } from './memberRoutes';
 import { applyRememberMeLimits } from './members';
 import { registerAuthentication } from './authentication';
@@ -71,6 +72,7 @@ export function publicSettings(context: AppContext): PublicSettings {
     publicUrl: context.config.publicUrl,
     iam: iamSignIn(context),
     rememberMe: { enabled: setting(context, 'session.rememberMe'), days: setting(context, 'session.rememberMeDays') },
+    uploads: { membersManage: setting(context, 'uploads.membersManage'), maxImageBytes: setting(context, 'uploads.maxImageBytes') },
   };
 }
 
@@ -346,6 +348,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   registerMemberRoutes(app, context);
   registerArticleRoutes(app, context);
   registerArticleWriteRoutes(app, context);
+  registerImageRoutes(app, context);
 
   // ------------------------------------------------------------- built SPA
 

@@ -29,6 +29,7 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [AGT sign-in](#agt-sign-in)
 - [Backup & restore](#backup--restore)
 - [Logs](#logs)
+- [Images](#images)
 - [Content safety](#content-safety)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -259,6 +260,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `rateLimits.login` | `max: 10`, `windowMinutes: 15` | Sign-in and password-change attempts per client; the Admin's sign-in, the member sign-in, AGT sign-in and each password change count separately. |
 | `rateLimits.setup` | `max: 10`, `windowMinutes: 15` | First-run setup attempts per client. |
 | `rateLimits.adminUploads` | `max: 120`, `windowMinutes: 15` | Admin uploads per client. |
+| `rateLimits.memberUploads` | `max: 60`, `windowMinutes: 15` | Members' image uploads per client. |
 | `iam.baseUrl` | none | AGT IAM's address: `https://`, or `http://` only to a loopback host; no credentials, query or fragment. Also the address of the AGT IAM links on the sign-in page and in the account dialog. |
 | `iam.appId` | none | The App ID registered for this app in AGT IAM. |
 | `iam.timeoutSeconds` | `10` | How long to wait for AGT IAM's answer (1–60). |
@@ -277,6 +279,8 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `session.rememberMe` | `false` | Offer **Keep me signed in on this device** on the sign-in page. See [Remember me](#remember-me). |
 | `session.rememberMeDays` | `30` | How long a remembered sign-in lasts (1–90 days). |
 | `iam.enabled` | `false` | [AGT sign-in](#agt-sign-in). Turning it off signs every AGT member out. |
+| `uploads.maxImageBytes` | `10485760` | Largest image a member may upload (1 KB to 10 MB). See [Images](#images). |
+| `uploads.membersManage` | `true` | Members list and delete their own images. See [Images](#images). |
 | `backup.maxZipBytes` | `209715200` | Maximum backup ZIP upload (200 MB). |
 | `backup.maxUncompressedBytes` | `1073741824` | Maximum total uncompressed ZIP size (zip-bomb protection). |
 | `backup.maxEntries` | `10000` | Maximum number of ZIP entries. |
@@ -411,7 +415,7 @@ sessions either.
 **Backup & restore → Download backup** produces `agt-dispatch-backup-<timestamp>.zip` containing:
 
 - `database.sqlite`: a consistent snapshot made with SQLite's online backup (admin sessions are removed),
-- `uploads/`: uploaded files (none yet: article images arrive with [#9](https://github.com/agtdarkshadow04/agt_dispatch/issues/9)),
+- `uploads/`: every uploaded image the database records (see [Images](#images)),
 - `config.yaml`: the current file exactly as mounted,
 - `manifest.json`: the backup format and its version, the app version, the database schema version, the creation time, and the size and SHA-256 checksum of every other file.
 
@@ -482,11 +486,24 @@ here.
 with **Manage categories** on the front page (`/?page=categories`): add, rename, reorder, and retire or restore. A
 retired category is no longer offered for new articles but stays on the articles that have it.
 
+## Images
+
+Reporters and above add images to articles: an image in the text, or a **cover image**, which is either an uploaded image or an `https:` address, always with a text alternative for readers who cannot see it.
+
+- **Uploads** are PNG, JPEG, WebP or GIF, checked by their content (never SVG), at most `uploads.maxImageBytes` (10 MB). The app stores each under a name of its own in `uploads/` in the data directory.
+- **Who sees an image:** everyone once a published level-0 article shows it; readers of a published article within their security level that shows it; the member who uploaded it; and whoever may see an article or proposed edit that uses it in the writing pages (its author, Editors within their level, and Chief Editors for deleted articles). Anyone else gets "not found". A writer may add only images they uploaded themselves.
+- **Unused images expire:** an image no article, proposed edit or deleted article still in its 30 days uses is deleted 24 hours after it became unused, by a job that runs every hour.
+- **The Admin's Images tab** (its API is in place; the tab follows in the second part of [#9](https://github.com/agtdarkshadow04/agt_dispatch/issues/9)) lists every image with its uploader and uses, previews it, deletes one, and removes every unused image at once. Deleting an image an article still shows leaves the article's text as it is: the image shows its fallback text instead. A cover image that was the deleted image is removed from its article, and the article's history says so.
+- **My images:** while `uploads.membersManage` is on, members list their own images and delete those that are unused or used only in their own articles and proposed edits. An image someone else's article uses can only be deleted by the Admin.
+- **Backups and taking an image down:** deleting an image never changes backups that already exist, and restoring a backup made before the delete brings the image back. To remove an image for good (for example illegal content), delete it in the Images tab, then delete every backup that contains it: the backups you downloaded and the automatic pre-restore backups in `backups/` in the data directory. A restore keeps each image's unused time as the backup has it, so images that were unused for more than 24 hours by then are deleted at the job's next run.
+
 ## Content safety
 
 - **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
 - **Links** from the settings are shown only when they are absolute `http:` or `https:` URLs, and open in a new tab with `rel="noopener noreferrer"`.
-- **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs; links open in a new tab with `rel="noopener noreferrer"`. Images load lazily, without a referrer, from their own hosts, so a reader's browser contacts those hosts directly; a broken image shows its alt text.
+- **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs and the app's own image paths (`/uploads/<id>.<ext>`); links open in a new tab with `rel="noopener noreferrer"`. Images load lazily and without a referrer; a broken image shows its alt text.
+- **External images:** an article may show images, and a cover image, from other sites by their `https:` address. Visitors' browsers load those images directly from their hosts, which then see the visitor's address; the app itself never fetches them.
+- **Uploaded images** are checked by their content, never trusted by name or declared type, never SVG, and served with their detected type, `Content-Disposition: inline` and `X-Content-Type-Options: nosniff`.
 - **Bundled assets:** all fonts and scripts are served by the app; see [Credits](#credits) for the fonts and their licences.
 
 ## Development

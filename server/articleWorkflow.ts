@@ -17,6 +17,7 @@ import type { ArticleAction, ArticleViewer } from '../src/lib/articleRules';
 import { REVISION_FIELDS, utcToday } from '../src/lib/articles';
 import type { ArticleCounts, ArticleStatus, ManagedArticle, RevisionContent } from '../src/lib/articles';
 import { fieldError } from '../src/lib/errors';
+import { uploadIdsIn } from '../src/lib/uploads';
 import type { FieldError } from '../src/lib/errors';
 import { isUuidV4, validateArticleInput } from '../src/lib/validation';
 import type { ArticleInput } from '../src/lib/validation';
@@ -50,6 +51,7 @@ function validation(errors: FieldError[]): never {
 const inputOf = (record: ArticleRecord): Record<string, unknown> => ({
   title: record.title, summary: record.summary, body: record.body, releaseDate: record.releaseDate, location: record.location,
   categoryId: record.category.id, civilizationId: record.civilization?.id ?? null, suggestedLevel: record.suggestedLevel,
+  coverUploadId: record.coverUploadId, coverUrl: record.coverUrl, coverAlt: record.coverAlt,
 });
 
 /** API-8: list cursors, opaque to clients. */
@@ -215,6 +217,29 @@ export class ArticleService {
     return errors;
   }
 
+  /**
+   * SEC-9 (stricter, as the spec allows): content may add a use only of an upload its writer uploaded. An upload the
+   * stored content already names (`stored`: the article's body and cover, and an open revision's body) stays allowed,
+   * so an Editor can edit an article that shows a Reporter's image. Anything else, a deleted or unknown upload
+   * included, is `400 validation_failed` with `not_allowed` on the field that names it.
+   */
+  private checkReferences(actor: ArticleActor, content: { body: string; coverUploadId?: string | null }, stored: { body: string; coverUploadId?: string | null }[]): void {
+    const known = new Set<string>();
+    for (const item of stored) {
+      for (const id of uploadIdsIn(item.body)) known.add(id);
+      if (item.coverUploadId) known.add(item.coverUploadId);
+    }
+    const added = (ids: string[]) => ids.filter((id) => !known.has(id));
+    const body = added(uploadIdsIn(content.body));
+    const cover = added(content.coverUploadId ? [content.coverUploadId] : []);
+    if (body.length === 0 && cover.length === 0) return;
+    const owned = actor.kind === 'member' ? repo.uploadsOwnedBy(this.db, [...body, ...cover], actor.member.id) : new Set<string>();
+    const errors: FieldError[] = [];
+    if (body.some((id) => !owned.has(id))) errors.push(fieldError('body', 'not_allowed', 'The body'));
+    if (cover.some((id) => !owned.has(id))) errors.push(fieldError('coverUploadId', 'not_allowed', 'The cover image'));
+    if (errors.length) validation(errors);
+  }
+
   /** Reporters may not submit a release date before today (UTC); Editors and the Admin set past dates (plan §4). */
   private checkSubmittedDate(actor: ArticleActor, releaseDate: string): void {
     if (actor.kind === 'member' && !roleAtLeast(actor.member.role, 'Editor') && releaseDate < utcToday()) {
@@ -252,6 +277,7 @@ export class ArticleService {
     if (!roleAtLeast(actor.member.role, 'Reporter')) throw forbidden();
     const input = this.checked(actor, raw, true);
     const id = this.write(() => {
+      this.checkReferences(actor, input, []);
       const created = repo.insertArticle(this.db, {
         status: 'draft', authorId: actor.member.id, authorName: actor.member.displayName, ...input,
       });
@@ -311,6 +337,8 @@ export class ArticleService {
     const contentChanged = changed.some((key) => key !== 'securityLevel' && key !== 'announce');
     if (contentChanged && (record.status === 'published' || record.status === 'unpublished')) changes.lastEditedAt = new Date().toISOString();
     this.write(() => {
+      const open = repo.getOpenRevision(this.db, record.id);
+      this.checkReferences(actor, input, [record, ...(open ? [open.content] : [])]);
       this.change(record.id, version, changes);
       if (!author || approved) this.event(actor, record.id, 'edited', { details: { changed, ...details } });
       for (const action of followUps) this.event(actor, record.id, action);
@@ -531,6 +559,7 @@ export class ArticleService {
     const changed = REVISION_FIELDS.filter((key) => content[key] !== record[key]);
     const open = repo.getOpenRevision(this.db, record.id);
     this.write(() => {
+      this.checkReferences(actor, content, [record, ...(open ? [open.content] : [])]);
       if (open) {
         if (open.version !== revisionVersion || !repo.updateRevisionContent(this.db, open.id, open.version, content, record.version)) throw conflict();
       } else {

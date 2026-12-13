@@ -57,6 +57,10 @@
   # adminUploads:
     # max: 120
     # windowMinutes: 15
+  # Members' image uploads, per address.
+  # memberUploads:
+    # max: 60
+    # windowMinutes: 15
 
 # AGT sign-in: members sign in with their AGT account through AGT IAM
 # (README: AGT sign-in). Off by default; while it is off the server makes no
@@ -98,6 +102,12 @@
   # Atom feed, share links), e.g. https://dispatch.example.org. Unset by default.
   # Config file only (CFG-5): the dashboard cannot set it.
   # publicUrl: https://dispatch.example.org
+
+# uploads:
+  # The largest image a member may upload, in bytes; at most 10 MB.
+  # maxImageBytes: 10485760
+  # Members manage their own images on a My images page (UPL-5).
+  # membersManage: true
 
 # news:
   # Days the front page covers.

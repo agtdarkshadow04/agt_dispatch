@@ -53,8 +53,37 @@ describe('validateArticleInput (plan §5.1)', () => {
     assert.ok(result.ok);
     assert.deepEqual(result.value, {
       title: 'A title', summary: '', body: '  Body\n', releaseDate: '2026-07-12', location: 'Euclid', categoryId: UUID,
-      civilizationId: null, suggestedLevel: 0,
+      civilizationId: null, suggestedLevel: 0, coverUploadId: null, coverUrl: '', coverAlt: '',
     });
+  });
+
+  it('takes a cover image as an upload or an https: URL, with its alt text once submitted (#9, A11Y-3)', () => {
+    const codes = (raw: Record<string, unknown>, draft = false) => {
+      const result = validateArticleInput({ ...complete, ...raw }, { draft });
+      return result.ok ? [] : result.errors.map((error) => `${error.field}:${error.code}`);
+    };
+    const upload = validateArticleInput({ ...complete, coverUploadId: UUID.toUpperCase(), coverAlt: ' A map ' });
+    assert.ok(upload.ok);
+    assert.equal(upload.value.coverUploadId, UUID);
+    assert.equal(upload.value.coverAlt, 'A map');
+    const url = validateArticleInput({ ...complete, coverUrl: 'https://images.example.com/a.png', coverAlt: 'A map' });
+    assert.ok(url.ok);
+    assert.equal(url.value.coverUrl, 'https://images.example.com/a.png');
+    // Alt text without a cover is dropped; a draft may leave it out for now.
+    const altOnly = validateArticleInput({ ...complete, coverAlt: 'Nothing' });
+    assert.ok(altOnly.ok);
+    assert.equal(altOnly.value.coverAlt, '');
+    assert.deepEqual(codes({ coverUploadId: UUID, coverAlt: 'x' }, true), []);
+    assert.deepEqual(codes({ coverUploadId: UUID }, true), []);
+    assert.deepEqual(codes({ coverUploadId: UUID }), ['coverAlt:required']);
+    assert.deepEqual(codes({ coverUploadId: 'nope', coverAlt: 'x' }), ['coverUploadId:invalid_format']);
+    assert.deepEqual(codes({ coverUrl: 'http://images.example.com/a.png', coverAlt: 'x' }), ['coverUrl:invalid_format']);
+    assert.deepEqual(codes({ coverUrl: 'javascript:alert(1)', coverAlt: 'x' }), ['coverUrl:invalid_format']);
+    assert.deepEqual(codes({ coverUrl: '/uploads/a.png', coverAlt: 'x' }), ['coverUrl:invalid_format']);
+    assert.deepEqual(codes({ coverUrl: `https://a.example/${'x'.repeat(2000)}`, coverAlt: 'x' }), ['coverUrl:too_long']);
+    assert.deepEqual(codes({ coverUploadId: UUID, coverUrl: 'https://a.example/a.png', coverAlt: 'x' }), ['coverUrl:not_allowed']);
+    assert.deepEqual(codes({ coverUrl: 'https://a.example/a.png', coverAlt: 'x'.repeat(301) }), ['coverAlt:too_long']);
+    assert.deepEqual(codes({ coverUrl: 'https://a.example/a.png', coverAlt: 'two\nlines' }), ['coverAlt:invalid_format']);
   });
 
   it('requires the title, body, date and category; a draft only the date and category', () => {

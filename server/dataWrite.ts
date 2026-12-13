@@ -59,7 +59,7 @@ const HEALTH_URL = '/api/health';
 
 /**
  * Applies the lock to an app: checks that every `/api/` route declares `writesData`, runs the handlers of data-writing
- * routes inside `withDataWrite()`, counts every `/api/` request except health, and answers them with
+ * routes inside `withDataWrite()`, counts every `/api/` request except health (and every `/uploads/` one), and answers them with
  * `503 maintenance` during a restore. Register before any route.
  */
 export function registerOperationLock(
@@ -86,7 +86,8 @@ export function registerOperationLock(
 
   const releases = new WeakMap<object, () => void>();
   app.addHook('onRequest', async (request) => {
-    if (!request.url.startsWith('/api/') || request.routeOptions.url === HEALTH_URL) return;
+    // Uploaded images (#9) are read from the data directory a restore swaps, so they count as activity too.
+    if (!(request.url.startsWith('/api/') || request.url.startsWith('/uploads/')) || request.routeOptions.url === HEALTH_URL) return;
     if (lock.maintenance && !(lock.state === 'restore_failed' && isRecoveryRequest(request))) throw maintenanceError();
     releases.set(request, lock.enterActivity());
   });

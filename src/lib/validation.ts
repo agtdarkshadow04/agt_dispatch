@@ -110,6 +110,8 @@ export const ARTICLE_LIMITS = {
   body: { max: 100_000 },
   location: { max: 200 },
   categoryName: { max: 40 },
+  coverUrl: { max: 2000 },
+  coverAlt: { max: 300 },
 } as const;
 
 /** An article's fields as a writer sends them; the byline, the dates of the workflow and the version are the server's. */
@@ -122,9 +124,15 @@ export interface ArticleInput {
   categoryId: string;
   civilizationId: string | null;
   suggestedLevel: number;
+  /** The cover image (plan §5.1): an upload's ID or an `https:` URL, never both, with its text alternative (A11Y-3). */
+  coverUploadId: string | null;
+  coverUrl: string;
+  coverAlt: string;
 }
 
-const ARTICLE_FIELDS = ['title', 'summary', 'body', 'releaseDate', 'location', 'categoryId', 'civilizationId', 'suggestedLevel'] as const;
+const ARTICLE_FIELDS = [
+  'title', 'summary', 'body', 'releaseDate', 'location', 'categoryId', 'civilizationId', 'suggestedLevel', 'coverUploadId', 'coverUrl', 'coverAlt',
+] as const;
 
 const hasControlCharacters = (value: string) => /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
 const isSingleLine = (value: string) => !/[\r\n]/.test(value);
@@ -186,11 +194,32 @@ export function validateArticleInput(raw: unknown, options: { draft?: boolean } 
     errors.push(fieldError('suggestedLevel', 'out_of_range', 'The security level', { min: 0, max: 5 }));
   }
 
+  // The cover image: an upload or an https: URL (SEC-13: only https, since the page itself is), with required alt text
+  // once the article is complete. Without an image the text is dropped.
+  const coverUploadId = text('coverUploadId', 'The cover image').trim().toLowerCase();
+  if (coverUploadId && !isUuidV4(coverUploadId)) errors.push(fieldError('coverUploadId', 'invalid_format', 'The cover image'));
+  const coverUrlText = text('coverUrl', 'The cover image address').trim();
+  let coverUrl = '';
+  if (coverUrlText) {
+    const safe = safeHttpUrl(coverUrlText);
+    if (lengthOf(coverUrlText) > ARTICLE_LIMITS.coverUrl.max) {
+      errors.push(fieldError('coverUrl', 'too_long', 'The cover image address', { max: ARTICLE_LIMITS.coverUrl.max }));
+    } else if (!safe || !safe.startsWith('https:')) errors.push(fieldError('coverUrl', 'invalid_format', 'The cover image address'));
+    else if (coverUploadId) errors.push(fieldError('coverUrl', 'not_allowed', 'The cover image address'));
+    else coverUrl = safe;
+  }
+  const hasCover = Boolean(coverUploadId || coverUrlText);
+  const coverAlt = text('coverAlt', 'The cover image text').trim();
+  if (hasCover && !coverAlt && required) errors.push(fieldError('coverAlt', 'required', 'The cover image text'));
+  else if (lengthOf(coverAlt) > ARTICLE_LIMITS.coverAlt.max) errors.push(fieldError('coverAlt', 'too_long', 'The cover image text', { max: ARTICLE_LIMITS.coverAlt.max }));
+  else if (hasControlCharacters(coverAlt) || !isSingleLine(coverAlt)) errors.push(fieldError('coverAlt', 'invalid_format', 'The cover image text'));
+
   if (errors.length) return { ok: false, errors, notices: [] };
   return {
     ok: true,
     value: {
       title, summary, body, releaseDate, location, categoryId, civilizationId: civilization || null, suggestedLevel: level as number,
+      coverUploadId: coverUploadId || null, coverUrl, coverAlt: hasCover ? coverAlt : '',
     },
     notices: [],
   };

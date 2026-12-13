@@ -105,3 +105,26 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   but never edits an article's text or decides proposed edits (the review queue shows them, marked as an Editor's to
   decide). **API:** `GET /api/admin/civilizations`, every
   civilization with whether the article form offers it.
+- **Images: the server** ([#9](https://github.com/agtdarkshadow04/agt_dispatch/issues/9), plan §5.2, spec §7.4,
+  SEC-9):
+  - **Uploads:** Reporters and above upload PNG, JPEG, WebP and GIF images (`POST /api/member/uploads`), checked by
+    their bytes (never SVG; the declared type and file name must match, `415 image_rejected` otherwise), at most
+    `uploads.maxImageBytes` (dashboard setting, default and maximum 10 MB) and `rateLimits.memberUploads` (60 per 15
+    minutes). An article shows one through its path, `/uploads/<id>.<ext>`, in its text.
+  - **Cover image:** an article's optional cover is an upload or an `https:` image URL, with its alt text, required
+    once the article is submitted (`coverUploadId`, `coverUrl`, `coverAlt`; `cover` in the public article).
+  - **Who sees an image:** anyone once a published level-0 article shows it; readers of a published article within
+    their level that shows it; its uploader; and whoever sees an article or an open proposed edit that uses it in the
+    writing pages. Anyone else gets `404`, the Admin cookie too (the Admin previews through the Images tab's route).
+    A writer may add only images they uploaded themselves (`400 validation_failed`, field code `not_allowed`).
+  - **Uses and expiry:** the server records which articles and open proposed edits use an image, in the same write;
+    an image unused for 24 hours is deleted by an hourly job (UPL-2, UPL-3).
+  - **The Images tab's API** (UPL-4): `GET /api/admin/images` (with `unused` and `uploader` filters),
+    `…/summary`, `…/{id}/file`, `DELETE /api/admin/images/{id}` (a cover that names it is emptied and the article's
+    history says so; the text keeps its link and shows the missing-image fallback) and
+    `POST /api/admin/images/cleanup`.
+  - **My images' API** (UPL-5): `GET /api/member/images` and `DELETE /api/member/images/{id}`, for images used only
+    in the member's own articles and proposed edits (`409 image_in_use` otherwise), while the dashboard setting
+    `uploads.membersManage` (default on) is on (`403 member_images_closed` otherwise).
+  - **Backups** carry every stored image and no stray file; a restore refuses an archive missing one (BAK-3). Deleting
+    an image never changes existing backups, and restoring an older one brings it back (UPL-7).
