@@ -130,5 +130,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     `uploads.membersManage` (default on) is on (`403 member_images_closed` otherwise).
   - **Backups** carry every stored image and no stray file; a restore refuses an archive missing one (BAK-3). An
     image whose file is missing from `uploads/` is left out of the backup, with its uses and cover, and the server log
-    says so with a warning. Deleting
-    an image never changes existing backups, and restoring an older one brings it back (UPL-7).
+    says so with a warning. Deleting an image never changes existing backups, and restoring an older one brings it
+    back (UPL-7).
+- **Images: the UI** ([#9](https://github.com/agtdarkshadow04/agt_dispatch/issues/9), plan §5.2, spec §7.4):
+  - **Insert image** on the write page uploads an image with its required description (A11Y-3) and puts it into the
+    text at the caret. The browser checks the file's type and size first; the server still reads its bytes.
+  - **Cover image** on the write page: upload one, or give an `https:` address, with its description; replace or
+    remove it. The article's page shows it above the text.
+  - **My images** (`?page=images`, UPL-5), linked from the account dialog while `uploads.membersManage` is on: the
+    member's own images with their uses, **Unused only**, and **Delete** after a confirmation.
+  - **The Images tab** (UPL-4): the summary, **Unused only**, each image previewed from `…/file` with its type, size,
+    upload time, uploader and uses (or when it expires), **Delete** and **Remove unused images**, both asked first.

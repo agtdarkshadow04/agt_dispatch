@@ -7,7 +7,7 @@ import { errorText } from '../lib/errors';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
 import { byline } from './FrontPage';
-import { Markdown } from './Markdown';
+import { Markdown, SafeImage } from './Markdown';
 import { NavLink } from './NavLink';
 
 interface ArticlePageProps {
@@ -22,7 +22,7 @@ interface ArticlePageProps {
 }
 
 /**
- * One article (`?article=<id>`, plan §6): title, byline with the civilization, both dates, location, category, the
+ * One article (`?article=<id>`, plan §6): its cover image (#9), title, byline with the civilization, both dates, location, category, the
  * body through the one Markdown renderer (SEC-12), and "Updated" once an Editor has edited it. An article the reader
  * may not read looks exactly like one that does not exist (`404`).
  */
@@ -97,6 +97,11 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
           </p>
         )}
       </header>
+      {article.cover && (
+        <figure className="article-cover">
+          <SafeImage className="cover-image" src={article.cover.url} alt={article.cover.alt} fallbackAlt={translations.coverImage} />
+        </figure>
+      )}
       <Markdown
         labels={{
           image: translations.markdownImage,

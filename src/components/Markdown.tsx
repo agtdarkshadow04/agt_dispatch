@@ -48,7 +48,11 @@ const safeUrl = (value: string): string | null => (parseUploadUrl(value) ? value
 
 export const markdownUrlTransform = (value: string): string => isFragment(value) ? value : safeUrl(value) ?? '';
 
-function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; fallbackAlt: string }) {
+/**
+ * An image from an article: one of this app's uploads or an absolute http(s) URL (anything else shows nothing), loaded
+ * lazily with no referrer; a broken one shows its alt text in brackets (plan §5.2). Also the article's cover.
+ */
+export function SafeImage({ src, alt, fallbackAlt, className = 'markdown-image' }: { src?: string; alt?: string; fallbackAlt: string; className?: string }) {
   const [failed, setFailed] = useState(false);
   const safe = typeof src === 'string' ? safeUrl(src) : null;
   if (!safe || failed) {
@@ -56,7 +60,7 @@ function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; 
   }
   return (
     <img
-      className="markdown-image"
+      className={className}
       src={safe}
       alt={alt || fallbackAlt}
       loading="lazy"
@@ -88,7 +92,7 @@ export function Markdown({ children, labels }: { children: string; labels: Markd
         <span>{linkChildren}</span>
       );
     },
-    img: ({ src, alt }) => <ExternalImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={labels.image} />,
+    img: ({ src, alt }) => <SafeImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={labels.image} />,
   };
   return (
     <div className="markdown-body">

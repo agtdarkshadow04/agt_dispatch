@@ -13,9 +13,11 @@ import type { ArticleFields } from '../lib/writingApi';
 import { createArticle, decideRevision, getCivilizations, getManagedArticle, proposeRevision, transitionArticle, updateArticle } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
+import { imageMarkdown, insertBlock } from '../lib/uploads';
 import { ArticleHistory, latestNote } from './ArticleHistory';
 import { FormField } from './FormField';
-import { Markdown } from './Markdown';
+import { ImageDialog } from './ImageDialog';
+import { Markdown, SafeImage } from './Markdown';
 import { TextField } from './TextField';
 
 const RichMarkdownEditor = lazy(() => import('./RichMarkdownEditor').then((module) => ({ default: module.RichMarkdownEditor })));
@@ -78,6 +80,8 @@ interface WritePageProps {
   onDone: (message: string) => void;
   /** Something changed that the header counts count. */
   onChanged: () => void;
+  /** `uploads.maxImageBytes`, for the image check before sending (FE-6). */
+  maxImageBytes: number;
 }
 
 /**
@@ -86,7 +90,7 @@ interface WritePageProps {
  * edit approved articles in place, with the final level and Announce on Discord; a Reporter proposes an edit of their
  * published article, which waits for an Editor while the published text stays live.
  */
-export function WritePage({ id, member, translations: t, locale, offsetMinutes, onCreated, onDone, onChanged }: WritePageProps) {
+export function WritePage({ id, member, translations: t, locale, offsetMinutes, onCreated, onDone, onChanged, maxImageBytes }: WritePageProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [article, setArticle] = useState<ManagedArticle | null>(null);
   const [form, setForm] = useState<FormState>(() => formOf(null));
@@ -101,6 +105,12 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const [dirty, setDirty] = useState(false);
   const [mode, setMode] = useState<'plain' | 'visual'>('plain');
   const [showPreview, setShowPreview] = useState(false);
+  /** The Insert image dialog, for the text or for the cover (#9). */
+  const [imageDialog, setImageDialog] = useState<'body' | 'cover' | null>(null);
+  /** The path of the cover upload, to show it: the stored cover's, or a new upload's. */
+  const [coverPreview, setCoverPreview] = useState('');
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const caretAfterInsert = useRef<number | null>(null);
   // Saves run one after another, each sending the form as it is when it starts (refs, not the render's values), so
   // text typed during a save is never lost: `changes` counts edits, and the form stays dirty until a save sent them all.
   const formRef = useRef(form);
@@ -112,7 +122,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const labels: Record<string, string> = {
     title: t.fieldTitle, summary: t.fieldSummary, body: t.fieldBody, releaseDate: t.fieldReleaseDate, location: t.columnLocation,
     categoryId: t.columnCategory, civilizationId: t.fieldCivilization, suggestedLevel: t.fieldSuggestedLevel,
-    securityLevel: t.columnLevel, announce: t.fieldAnnounce,
+    securityLevel: t.columnLevel, announce: t.fieldAnnounce, coverUploadId: t.coverImage, coverUrl: t.coverUrl, coverAlt: t.imageAlt,
   };
   const showErrors = (errors: FieldError[]) =>
     setFields(Object.fromEntries(errors.map((error) => [error.field, fieldErrorText(error, labels[error.field] ?? error.field, t)])));
@@ -136,6 +146,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
       if (!loaded && active[0]) next.categoryId = active[0].id;
       setForm(next);
       formRef.current = next;
+      if (loaded?.coverUploadId && loaded.cover) setCoverPreview(loaded.cover.url);
       // A retired category or an unselected civilization stays offered on the article that has it.
       setCategories(loaded && !active.some((category) => category.id === loaded.category.id)
         ? [...active, { ...loaded.category, position: active.length + 1, active: false }] : active);
@@ -274,6 +285,28 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     }
   }
 
+  /** Puts an uploaded image into the text at the caret (plain) or at the end (visual, which cannot show images). */
+  function insertImage(url: string, alt: string) {
+    const textarea = mode === 'plain' ? bodyRef.current : null;
+    const body = formRef.current.body;
+    const start = textarea ? textarea.selectionStart : body.length;
+    const end = textarea ? textarea.selectionEnd : body.length;
+    const result = insertBlock(body, start, end, imageMarkdown(alt, url));
+    caretAfterInsert.current = result.caret;
+    change({ body: result.text });
+    setMode('plain');
+    setMessage(t.imageInserted);
+  }
+
+  // After an insertion, the caret goes right after the image in the text (the dialog has returned focus to its opener).
+  useEffect(() => {
+    const caret = caretAfterInsert.current;
+    if (caret === null || imageDialog !== null || !bodyRef.current) return;
+    caretAfterInsert.current = null;
+    bodyRef.current.focus();
+    bodyRef.current.setSelectionRange(caret, caret);
+  }, [form.body, imageDialog, mode]);
+
   const editorMessages = useMemo(() => t as Record<string, string>, [t]);
 
   if (loading) return <p className="loading-note" role="status">{t.loadingArticle}</p>;
@@ -323,6 +356,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                 <button type="button" className={mode === 'visual' ? 'button button-secondary active' : 'button button-secondary'}
                   aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}>{t.editorVisual}</button>
               </div>
+              <button type="button" className="button button-secondary" onClick={() => setImageDialog('body')}>{t.insertImage}</button>
               <button type="button" className="button button-secondary" aria-pressed={showPreview} onClick={() => setShowPreview((shown) => !shown)}>
                 {showPreview ? t.hidePreview : t.showPreview}
               </button>
@@ -330,7 +364,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
             <div className={showPreview ? 'write-workspace with-preview' : 'write-workspace'}>
               <div className="write-input">
                 {mode === 'plain' ? (
-                  <textarea className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
+                  <textarea ref={bodyRef} className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
                     aria-invalid={fields.body ? true : undefined} value={form.body} required
                     onChange={(event) => change({ body: event.target.value })} />
                 ) : (
@@ -356,6 +390,39 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
               )}
             </div>
           </section>
+
+          {!proposing && (
+            <fieldset className="write-cover">
+              <legend>{t.coverImage}</legend>
+              <p className="field-help">{t.coverHelp}</p>
+              {(form.coverUploadId ? coverPreview : form.coverUrl) && (
+                <div className="write-cover-preview">
+                  <SafeImage key={form.coverUploadId ? coverPreview : form.coverUrl} className="cover-image"
+                    src={form.coverUploadId ? coverPreview : form.coverUrl} alt={form.coverAlt} fallbackAlt={t.coverImage} />
+                </div>
+              )}
+              {fields.coverUploadId && <p className="field-error">{fields.coverUploadId}</p>}
+              <div className="form-actions write-cover-actions">
+                <button type="button" className="button button-secondary" onClick={() => setImageDialog('cover')}>
+                  {form.coverUploadId ? t.replaceCover : t.uploadCover}
+                </button>
+                {(form.coverUploadId || form.coverUrl) && (
+                  <button type="button" className="button button-secondary"
+                    onClick={() => { change({ coverUploadId: '', coverUrl: '', coverAlt: '' }); setCoverPreview(''); }}>
+                    {t.removeCover}
+                  </button>
+                )}
+              </div>
+              {!form.coverUploadId && (
+                <TextField label={t.coverUrl} type="url" inputMode="url" value={form.coverUrl} maxLength={ARTICLE_LIMITS.coverUrl.max}
+                  error={fields.coverUrl} help={t.coverUrlHelp} onChange={(event) => change({ coverUrl: event.target.value })} />
+              )}
+              {(form.coverUploadId || form.coverUrl) && (
+                <TextField label={t.imageAlt} value={form.coverAlt} maxLength={ARTICLE_LIMITS.coverAlt.max} required
+                  error={fields.coverAlt} help={t.imageAltHelp} onChange={(event) => change({ coverAlt: event.target.value })} />
+              )}
+            </fieldset>
+          )}
 
           <div className="write-row">
             <TextField label={t.fieldReleaseDate} type="date" value={form.releaseDate} required error={fields.releaseDate}
@@ -434,6 +501,22 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
           </div>
         </fieldset>
       </form>
+      {imageDialog && (
+        <ImageDialog translations={t} locale={locale} maxBytes={maxImageBytes}
+          title={imageDialog === 'body' ? t.insertImage : t.uploadCover}
+          confirmLabel={imageDialog === 'body' ? t.insertImage : t.uploadCover}
+          initialAlt={imageDialog === 'cover' ? form.coverAlt : ''}
+          onCancel={() => setImageDialog(null)}
+          onDone={(upload, alt) => {
+            if (imageDialog === 'body') insertImage(upload.url, alt);
+            else {
+              change({ coverUploadId: upload.id, coverUrl: '', coverAlt: alt });
+              setCoverPreview(upload.url);
+              setMessage(t.coverUploaded);
+            }
+            setImageDialog(null);
+          }} />
+      )}
       {article && <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} />}
     </section>
   );
