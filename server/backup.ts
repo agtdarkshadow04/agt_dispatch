@@ -16,14 +16,13 @@ import type { RecoverySession } from './dataWrite';
 import { HttpError } from './http';
 import { parseStoredHash } from './passwords';
 import { settingOrDefault } from './context';
-import { contentCounts } from './repository';
+import { contentCounts, storedUploads } from './repository';
+import { STORED_UPLOAD_NAME } from '../src/lib/uploads';
 import { openSafeZip, writeZip, ZipRejectedError } from './zip';
 import Database from 'better-sqlite3';
 
 export const BACKUP_FORMAT = 'agt-dispatch-backup';
 
-/** Stored upload names (DATA-9): `<uuid>.<ext>`. Uploads arrive with article images (#9); until then a backup has none. */
-const STORED_UPLOAD_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp|gif)$/;
 export const BACKUP_FORMAT_VERSION = 1;
 
 export interface BackupManifest {
@@ -104,9 +103,36 @@ function tempDir(context: AppContext, prefix: string): string {
   return dir;
 }
 
-function uploadFiles(uploadsDir: string): string[] {
+/**
+ * Removes from a backup's snapshot the upload rows whose file is missing from `uploads/` (deleted by hand, or lost),
+ * with their uses and the covers that show them, so the archive stays restorable (BAK-3 refuses a row without its
+ * file). The live database keeps them. Returns the stored names left out.
+ */
+function dropMissingUploads(snapshotDb: Database.Database, uploadsDir: string): string[] {
+  const missing = storedUploads(snapshotDb)
+    .filter((upload) => !existsSync(path.join(uploadsDir, `${upload.id}.${upload.extension}`)));
+  if (missing.length === 0) return [];
+  const ids = JSON.stringify(missing.map((upload) => upload.id));
+  snapshotDb.transaction(() => {
+    snapshotDb.prepare(`UPDATE articles SET cover_upload_id = NULL, cover_alt = ''
+      WHERE cover_upload_id IN (SELECT value FROM json_each(?))`).run(ids);
+    snapshotDb.prepare('DELETE FROM upload_uses WHERE upload_id IN (SELECT value FROM json_each(?))').run(ids);
+    snapshotDb.prepare('DELETE FROM uploads WHERE id IN (SELECT value FROM json_each(?))').run(ids);
+  })();
+  return missing.map((upload) => `${upload.id}.${upload.extension}`);
+}
+
+/** The stored files the snapshot's upload rows name, sorted. */
+function uploadFiles(uploadsDir: string, snapshot: string): string[] {
   if (!existsSync(uploadsDir)) return [];
-  return readdirSync(uploadsDir).filter((name) => STORED_UPLOAD_NAME.test(name)).sort();
+  const db = new Database(snapshot, { readonly: true });
+  let named: Set<string>;
+  try {
+    named = new Set(storedUploads(db).map((upload) => `${upload.id}.${upload.extension}`));
+  } finally {
+    db.close();
+  }
+  return readdirSync(uploadsDir).filter((name) => STORED_UPLOAD_NAME.test(name) && named.has(name)).sort();
 }
 
 /**
@@ -123,6 +149,13 @@ export async function createBackup(context: AppContext, options: { keep?: boolea
       // Sessions are never backed up (BAK-2, MEM-9).
       snapshotDb.prepare('DELETE FROM sessions').run();
       snapshotDb.prepare('DELETE FROM member_sessions').run();
+      const missing = dropMissingUploads(snapshotDb, context.config.uploadsDir);
+      if (missing.length > 0) {
+        context.logs.writeServer({
+          level: 'warn', source: 'backup', details: { missingFiles: missing.length },
+          message: `${missing.length} image(s) have no stored file and were left out of the backup, with their uses: ${missing.join(' ')}`,
+        });
+      }
       snapshotDb.pragma('journal_mode = DELETE');
       snapshotDb.exec('VACUUM');
     } finally {
@@ -136,7 +169,8 @@ export async function createBackup(context: AppContext, options: { keep?: boolea
       manifestFiles.push({ path: name, size: data.length, sha256: sha256(data) });
     };
     add('database.sqlite', readFileSync(snapshot));
-    for (const name of uploadFiles(context.config.uploadsDir)) {
+    // The files the snapshot's upload rows name (#9); a stray file no row names stays out.
+    for (const name of uploadFiles(context.config.uploadsDir, snapshot)) {
       add(`uploads/${name}`, readFileSync(path.join(context.config.uploadsDir, name)));
     }
     if (context.config.rawText !== null) add('config.yaml', Buffer.from(context.config.rawText, 'utf8'));
@@ -303,8 +337,20 @@ async function stageRestore(context: AppContext, zipPath: string): Promise<Stage
       const foreignKeyProblems = db.pragma('foreign_key_check') as unknown[];
       if (foreignKeyProblems.length > 0) throw new RestoreRejectedError('database.sqlite has broken references between tables.');
 
-      // No table references uploads yet, so every upload in the archive is dropped (BAK-3).
-      for (const name of uploads.keys()) droppedFiles.push(`uploads/${name}`);
+      // Every stored upload must be in the archive, unchanged; files no row names are dropped (BAK-3, #9). Each row
+      // keeps its unused_since, so what was unused long enough goes at the expiry job's next run (UPL-7).
+      const stored = new Set<string>();
+      for (const upload of storedUploads(db)) {
+        const name = `${upload.id}.${upload.extension}`;
+        const data = uploads.get(name);
+        if (!data) throw new RestoreRejectedError(`uploads/${name} is missing from the backup, but the database uses it.`);
+        if (data.length !== upload.sizeBytes || sha256(data) !== upload.sha256) {
+          throw new RestoreRejectedError(`uploads/${name} does not match its record in the database.`);
+        }
+        writeFileSync(path.join(uploadsDir, name), data);
+        stored.add(name);
+      }
+      for (const name of uploads.keys()) if (!stored.has(name)) droppedFiles.push(`uploads/${name}`);
 
       const ignoredSettings: RestoreReport['ignoredSettings'] = [];
       for (const { key } of db.prepare('SELECT key FROM settings').all() as { key: string }[]) {
@@ -398,11 +444,8 @@ export async function restoreBackup(context: AppContext, zipPath: string, option
   }
 }
 
-/**
- * The step 5 health check of BAK-4, also run after a rollback. Returns the first problem, or null. `_uploadsDir` is
- * checked once the database references uploads (#9).
- */
-export function restoredDataProblem(db: Db, _uploadsDir: string): string | null {
+/** The step 5 health check of BAK-4, also run after a rollback: every stored upload has its file. Returns the first problem, or null. */
+export function restoredDataProblem(db: Db, uploadsDir: string): string | null {
   const integrity = db.pragma('integrity_check', { simple: true });
   if (integrity !== 'ok') return `the integrity check failed: ${String(integrity)}`;
   if ((db.pragma('foreign_key_check') as unknown[]).length > 0) return 'there are broken references between tables';
@@ -410,6 +453,9 @@ export function restoredDataProblem(db: Db, _uploadsDir: string): string | null 
   if (version !== SCHEMA_VERSION) return `the schema version is ${version}, not ${SCHEMA_VERSION}`;
   const missing = missingTables(db);
   if (missing.length > 0) return `tables are missing: ${missing.join(', ')}`;
+  for (const upload of storedUploads(db)) {
+    if (!existsSync(path.join(uploadsDir, `${upload.id}.${upload.extension}`))) return `the file of upload ${upload.id} is missing`;
+  }
   return null;
 }
 

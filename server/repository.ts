@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { AdminMember, AuthSource, MemberRole, MemberSession, SecurityLevel } from '../src/lib/api';
 import { articleSummary } from '../src/lib/articles';
 import type {
-  Article, ArticleEvent, ArticleListItem, ArticleStatus, Category, DeletionRequest, ManagedArticle, ManagedCategory, RevisionContent,
+  Article, ArticleCover, ArticleEvent, ArticleListItem, ArticleStatus, Category, DeletionRequest, ManagedArticle, ManagedCategory, RevisionContent,
 } from '../src/lib/articles';
 import type { RevisionStatus } from '../src/lib/articleRules';
+import { uploadPath } from '../src/lib/uploads';
+import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
+import type { UploadExtension, UploadMimeType } from '../src/lib/uploads';
 import { nameKey } from '../src/lib/validation';
 import type { Db } from './db';
 import { assertDataWrite } from './dataWrite';
@@ -395,10 +398,23 @@ interface ArticleRow {
   last_edited_at: string | null;
 }
 
+/** The cover columns, with the upload's extension for its path (#9). */
+interface CoverRow { cover_upload_id: string | null; cover_extension: UploadExtension | null; cover_url: string; cover_alt: string }
+
+const COVER_COLUMNS = 'a.cover_upload_id, u.extension AS cover_extension, a.cover_url, a.cover_alt';
+const COVER_JOIN = 'LEFT JOIN uploads u ON u.id = a.cover_upload_id';
+
+/** The cover to show: the upload's path, or the URL; null without one. */
+function coverOf(row: CoverRow): ArticleCover | null {
+  if (row.cover_upload_id && row.cover_extension) return { url: uploadPath(row.cover_upload_id, row.cover_extension), alt: row.cover_alt };
+  if (row.cover_url) return { url: row.cover_url, alt: row.cover_alt };
+  return null;
+}
+
 const ARTICLE_SELECT = `SELECT a.id, a.status, a.author_id, a.author_name, a.title, a.summary, a.body, a.release_date,
     a.location, a.category_id, c.name AS category_name, a.civilization_id, v.name AS civilization_name, a.security_level,
-    a.pinned, a.published_at, a.last_edited_at
-  FROM articles a JOIN categories c ON c.id = a.category_id LEFT JOIN civilizations v ON v.id = a.civilization_id`;
+    a.pinned, a.published_at, a.last_edited_at, ${COVER_COLUMNS}
+  FROM articles a JOIN categories c ON c.id = a.category_id LEFT JOIN civilizations v ON v.id = a.civilization_id ${COVER_JOIN}`;
 
 /** The readable condition, with the reader's level as `@level`. */
 const READABLE = "a.status = 'published' AND a.deleted_at IS NULL AND a.security_level <= @level";
@@ -464,8 +480,8 @@ export function olderArticles(db: Db, options: { level: number; after: ArticlePo
 
 /** One readable article with its body, or null when it does not exist or the reader may not see it (404). */
 export function readableArticle(db: Db, id: string, level: number): Article | null {
-  const row = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.id = @id`).get({ level, id }) as ArticleRow | undefined;
-  return row ? { ...toListItem(row), body: row.body, publishedAt: row.published_at } : null;
+  const row = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} AND a.id = @id`).get({ level, id }) as (ArticleRow & CoverRow) | undefined;
+  return row ? { ...toListItem(row), body: row.body, publishedAt: row.published_at, cover: coverOf(row) } : null;
 }
 
 /** An article as the repository stores it; used by the workflow (#8) and by tests. */
@@ -480,6 +496,9 @@ export interface NewArticle {
   location?: string;
   categoryId: string;
   civilizationId?: string | null;
+  coverUploadId?: string | null;
+  coverUrl?: string;
+  coverAlt?: string;
   suggestedLevel: number;
   securityLevel?: number | null;
   pinned?: boolean;
@@ -489,27 +508,29 @@ export interface NewArticle {
   deletedAt?: string | null;
 }
 
-/** Inserts an article and its search entry in one transaction. */
+/** Inserts an article with its search entry and its uploads' uses (UPL-2) in one transaction. */
 export function insertArticle(db: Db, article: NewArticle): string {
   assertDataWrite('insertArticle()');
   const id = randomUUID();
   const timestamp = now();
   db.transaction(() => {
     db.prepare(`INSERT INTO articles (id, status, author_id, author_name, title, summary, body, release_date, location,
-        category_id, civilization_id, suggested_level, security_level, pinned, announce, submitted_at, published_at,
-        last_edited_at, deleted_at, version, created_at, updated_at)
+        category_id, civilization_id, cover_upload_id, cover_url, cover_alt, suggested_level, security_level, pinned,
+        announce, submitted_at, published_at, last_edited_at, deleted_at, version, created_at, updated_at)
       VALUES (@id, @status, @authorId, @authorName, @title, @summary, @body, @releaseDate, @location, @categoryId,
-        @civilizationId, @suggestedLevel, @securityLevel, @pinned, 0, @submittedAt, @publishedAt, @lastEditedAt,
-        @deletedAt, 1, @timestamp, @timestamp)`).run({
+        @civilizationId, @coverUploadId, @coverUrl, @coverAlt, @suggestedLevel, @securityLevel, @pinned, 0, @submittedAt,
+        @publishedAt, @lastEditedAt, @deletedAt, 1, @timestamp, @timestamp)`).run({
       id, timestamp, status: article.status, authorId: article.authorId, authorName: article.authorName,
       title: article.title, summary: article.summary ?? '', body: article.body, releaseDate: article.releaseDate,
       location: article.location ?? '', categoryId: article.categoryId, civilizationId: article.civilizationId ?? null,
+      coverUploadId: article.coverUploadId ?? null, coverUrl: article.coverUrl ?? '', coverAlt: article.coverAlt ?? '',
       suggestedLevel: article.suggestedLevel, securityLevel: article.securityLevel ?? null, pinned: article.pinned ? 1 : 0,
       submittedAt: article.submittedAt ?? null, publishedAt: article.publishedAt ?? null,
       lastEditedAt: article.lastEditedAt ?? null, deletedAt: article.deletedAt ?? null,
     });
     db.prepare('INSERT INTO articles_fts (article_id, title, summary, body, location) VALUES (?, ?, ?, ?, ?)')
       .run(id, article.title, article.summary ?? '', article.body, article.location ?? '');
+    syncArticleUses(db, id);
   })();
   return id;
 }
@@ -542,6 +563,10 @@ interface ArticleRecordRow {
   category_name: string;
   civilization_id: string | null;
   civilization_name: string | null;
+  cover_upload_id: string | null;
+  cover_extension: UploadExtension | null;
+  cover_url: string;
+  cover_alt: string;
   suggested_level: number;
   security_level: number | null;
   pinned: number;
@@ -559,12 +584,12 @@ interface ArticleRecordRow {
 const ARTICLE_LEVEL = 'coalesce(a.security_level, a.suggested_level)';
 
 const RECORD_FROM = `FROM articles a JOIN categories c ON c.id = a.category_id
-  LEFT JOIN civilizations v ON v.id = a.civilization_id
+  LEFT JOIN civilizations v ON v.id = a.civilization_id ${COVER_JOIN}
   LEFT JOIN article_revisions r ON r.article_id = a.id AND r.status IN ('submitted', 'changes_requested')
   LEFT JOIN deletion_requests d ON d.article_id = a.id AND d.status = 'open'`;
 
 const RECORD_SELECT = `SELECT a.id, a.status, a.author_id, a.author_name, a.title, a.summary, a.body, a.release_date,
-    a.location, a.category_id, c.name AS category_name, a.civilization_id, v.name AS civilization_name,
+    a.location, a.category_id, c.name AS category_name, a.civilization_id, v.name AS civilization_name, ${COVER_COLUMNS},
     a.suggested_level, a.security_level, a.pinned, a.announce, a.submitted_at, a.published_at, a.last_edited_at,
     a.deleted_at, a.created_at, a.updated_at, a.version`;
 
@@ -580,6 +605,10 @@ function toRecord(row: ArticleRecordRow): ArticleRecord {
     category: { id: row.category_id, name: row.category_name },
     civilization: row.civilization_id && row.civilization_name ? { id: row.civilization_id, name: row.civilization_name } : null,
     author: { id: row.author_id, name: row.author_name },
+    coverUploadId: row.cover_upload_id,
+    coverUrl: row.cover_url,
+    coverAlt: row.cover_alt,
+    cover: coverOf(row),
     suggestedLevel: row.suggested_level,
     securityLevel: row.security_level,
     pinned: row.pinned === 1,
@@ -688,6 +717,9 @@ export interface ArticleChanges {
   location?: string;
   categoryId?: string;
   civilizationId?: string | null;
+  coverUploadId?: string | null;
+  coverUrl?: string;
+  coverAlt?: string;
   suggestedLevel?: number;
   securityLevel?: number | null;
   pinned?: boolean;
@@ -700,16 +732,19 @@ export interface ArticleChanges {
 
 const ARTICLE_COLUMNS: Record<keyof ArticleChanges, string> = {
   status: 'status', title: 'title', summary: 'summary', body: 'body', releaseDate: 'release_date', location: 'location',
-  categoryId: 'category_id', civilizationId: 'civilization_id', suggestedLevel: 'suggested_level',
+  categoryId: 'category_id', civilizationId: 'civilization_id', coverUploadId: 'cover_upload_id', coverUrl: 'cover_url',
+  coverAlt: 'cover_alt', suggestedLevel: 'suggested_level',
   securityLevel: 'security_level', pinned: 'pinned', announce: 'announce', submittedAt: 'submitted_at',
   publishedAt: 'published_at', lastEditedAt: 'last_edited_at', deletedAt: 'deleted_at',
 };
 
 const SEARCHED = ['title', 'summary', 'body', 'location'] as const;
+/** The fields whose change changes the article's uploads' uses (UPL-2). */
+const USING = ['body', 'coverUploadId'] as const;
 
 /**
- * Changes an article at `version`, keeping `articles_fts` in step when its searched text changes. False when the
- * version is stale or the article gone (`409 conflict`).
+ * Changes an article at `version`, keeping `articles_fts` and its uploads' uses (UPL-2) in step when its text or
+ * cover changes. False when the version is stale or the article gone (`409 conflict`).
  */
 export function updateArticle(db: Db, id: string, version: number, changes: ArticleChanges): boolean {
   assertDataWrite('updateArticle()');
@@ -729,6 +764,7 @@ export function updateArticle(db: Db, id: string, version: number, changes: Arti
       db.prepare('INSERT INTO articles_fts (article_id, title, summary, body, location) VALUES (?, ?, ?, ?, ?)')
         .run(id, row.title, row.summary, row.body, row.location);
     }
+    if (changed && keys.some((key) => (USING as readonly string[]).includes(key))) syncArticleUses(db, id);
     return changed;
   })();
 }
@@ -737,8 +773,14 @@ export function updateArticle(db: Db, id: string, version: number, changes: Arti
 export function deleteArticlePermanently(db: Db, id: string, version: number | null): boolean {
   assertDataWrite('deleteArticlePermanently()');
   return db.transaction(() => {
+    // The uses go with the article (ON DELETE CASCADE); the uploads they named become unused (UPL-2).
+    const used = (db.prepare('SELECT DISTINCT upload_id FROM upload_uses WHERE article_id = ?').all(id) as { upload_id: string }[])
+      .map((row) => row.upload_id);
     const deleted = db.prepare('DELETE FROM articles WHERE id = ? AND (? IS NULL OR version = ?)').run(id, version, version).changes > 0;
-    if (deleted) db.prepare('DELETE FROM articles_fts WHERE article_id = ?').run(id);
+    if (deleted) {
+      db.prepare('DELETE FROM articles_fts WHERE article_id = ?').run(id);
+      markUsage(db, used);
+    }
     return deleted;
   })();
 }
@@ -837,26 +879,41 @@ export function getOpenRevision(db: Db, articleId: string): RevisionRecord | nul
   return row ? toRevision(row) : null;
 }
 
-export function insertRevision(db: Db, revision: { articleId: string; authorId: string; authorName: string; content: RevisionContent; baseVersion: number }): void {
+/** Inserts a submitted revision with its uploads' uses (UPL-2); returns its ID. */
+export function insertRevision(db: Db, revision: { articleId: string; authorId: string; authorName: string; content: RevisionContent; baseVersion: number }): string {
   assertDataWrite('insertRevision()');
+  const id = randomUUID();
   const timestamp = now();
-  db.prepare(`INSERT INTO article_revisions (id, article_id, author_id, author_name, content, status, base_version, version, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'submitted', ?, 1, ?, ?)`).run(randomUUID(), revision.articleId, revision.authorId, revision.authorName,
-    JSON.stringify(revision.content), revision.baseVersion, timestamp, timestamp);
+  db.transaction(() => {
+    db.prepare(`INSERT INTO article_revisions (id, article_id, author_id, author_name, content, status, base_version, version, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'submitted', ?, 1, ?, ?)`).run(id, revision.articleId, revision.authorId, revision.authorName,
+      JSON.stringify(revision.content), revision.baseVersion, timestamp, timestamp);
+    syncRevisionUses(db, id);
+  })();
+  return id;
 }
 
-/** Replaces an open revision's content at `version`; it is submitted again. */
+/** Replaces an open revision's content at `version`; it is submitted again. Its uses follow its body (UPL-2). */
 export function updateRevisionContent(db: Db, id: string, version: number, content: RevisionContent, baseVersion: number): boolean {
   assertDataWrite('updateRevisionContent()');
-  return db.prepare(`UPDATE article_revisions SET content = ?, base_version = ?, status = 'submitted', version = version + 1, updated_at = ?
-    WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`)
-    .run(JSON.stringify(content), baseVersion, now(), id, version).changes > 0;
+  return db.transaction(() => {
+    const changed = db.prepare(`UPDATE article_revisions SET content = ?, base_version = ?, status = 'submitted', version = version + 1, updated_at = ?
+      WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`)
+      .run(JSON.stringify(content), baseVersion, now(), id, version).changes > 0;
+    if (changed) syncRevisionUses(db, id);
+    return changed;
+  })();
 }
 
+/** Changes an open revision's status at `version`; a closed revision no longer uses anything (UPL-2). */
 export function setRevisionStatus(db: Db, id: string, version: number, status: RevisionStatus): boolean {
   assertDataWrite('setRevisionStatus()');
-  return db.prepare(`UPDATE article_revisions SET status = ?, version = version + 1, updated_at = ?
-    WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`).run(status, now(), id, version).changes > 0;
+  return db.transaction(() => {
+    const changed = db.prepare(`UPDATE article_revisions SET status = ?, version = version + 1, updated_at = ?
+      WHERE id = ? AND version = ? AND status IN ('submitted', 'changes_requested')`).run(status, now(), id, version).changes > 0;
+    if (changed) syncRevisionUses(db, id);
+    return changed;
+  })();
 }
 
 // --- deletion requests
@@ -888,4 +945,256 @@ export function decideDeletionRequest(db: Db, articleId: string, status: 'accept
   const timestamp = now();
   return db.prepare(`UPDATE deletion_requests SET status = ?, decided_by_name = ?, decided_at = ?, updated_at = ?
     WHERE article_id = ? AND status = 'open'`).run(status, decidedByName, timestamp, timestamp, articleId).changes > 0;
+}
+
+// ------------------------------------------------------------------ uploads (#9, spec §7.4, SEC-9, DATA-9)
+
+/** An upload row (UPL-1). */
+export interface UploadRecord {
+  id: string;
+  uploaderType: 'admin' | 'member' | 'anonymous';
+  uploadedBy: string | null;
+  mimeType: UploadMimeType;
+  extension: UploadExtension;
+  sizeBytes: number;
+  sha256: string;
+  width: number;
+  height: number;
+  unusedSince: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface UploadRow {
+  id: string;
+  uploader_type: UploadRecord['uploaderType'];
+  uploaded_by: string | null;
+  mime_type: UploadMimeType;
+  extension: UploadExtension;
+  size_bytes: number;
+  sha256: string;
+  width: number;
+  height: number;
+  unused_since: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const toUpload = (row: UploadRow): UploadRecord => ({
+  id: row.id, uploaderType: row.uploader_type, uploadedBy: row.uploaded_by, mimeType: row.mime_type, extension: row.extension,
+  sizeBytes: row.size_bytes, sha256: row.sha256, width: row.width, height: row.height, unusedSince: row.unused_since,
+  createdAt: row.created_at, updatedAt: row.updated_at,
+});
+
+/** Records a stored file (its file is written first, BAK-8). Unused until content uses it (UPL-1: its upload time). */
+export function insertUpload(db: Db, upload: Omit<UploadRecord, 'unusedSince' | 'createdAt' | 'updatedAt'>): UploadRecord {
+  assertDataWrite('insertUpload()');
+  const timestamp = now();
+  db.prepare(`INSERT INTO uploads (id, uploader_type, uploaded_by, mime_type, extension, size_bytes, sha256, width, height,
+      unused_since, created_at, updated_at)
+    VALUES (@id, @uploaderType, @uploadedBy, @mimeType, @extension, @sizeBytes, @sha256, @width, @height, @timestamp, @timestamp, @timestamp)`)
+    .run({ ...upload, timestamp });
+  return { ...upload, unusedSince: timestamp, createdAt: timestamp, updatedAt: timestamp };
+}
+
+export function getUpload(db: Db, id: string): UploadRecord | null {
+  const row = db.prepare('SELECT * FROM uploads WHERE id = ?').get(id) as UploadRow | undefined;
+  return row ? toUpload(row) : null;
+}
+
+/** Of `ids`, those that exist and that `memberId` uploaded (SEC-9: the uploads a writer may add to content). */
+export function uploadsOwnedBy(db: Db, ids: readonly string[], memberId: string): Set<string> {
+  if (ids.length === 0) return new Set();
+  const rows = db.prepare(`SELECT id FROM uploads WHERE id IN (SELECT value FROM json_each(?))
+    AND uploader_type = 'member' AND uploaded_by = ?`).all(JSON.stringify(ids), memberId) as { id: string }[];
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The articles whose stored content uses an upload: the article itself or its open revision (SEC-9). */
+export function uploadUseArticles(db: Db, uploadId: string): { articleId: string; targetType: 'article' | 'revision' }[] {
+  return (db.prepare(`SELECT article_id, target_type FROM upload_uses WHERE upload_id = ? ORDER BY target_type, article_id`)
+    .all(uploadId) as { article_id: string; target_type: 'article' | 'revision' }[])
+    .map((row) => ({ articleId: row.article_id, targetType: row.target_type }));
+}
+
+/**
+ * The lowest level of a published, not deleted article that shows an upload (the article itself, not a proposed
+ * edit), or null: readers at that level or above read the upload (SEC-9). Uses `READABLE`'s conditions.
+ */
+export function uploadReaderLevel(db: Db, uploadId: string): number | null {
+  const row = db.prepare(`SELECT min(a.security_level) AS level FROM upload_uses x JOIN articles a ON a.id = x.target_id
+    WHERE x.upload_id = ? AND x.target_type = 'article' AND a.status = 'published' AND a.deleted_at IS NULL`)
+    .get(uploadId) as { level: number | null };
+  return row.level;
+}
+
+/**
+ * Sets `unused_since` of `ids` from their uses (UPL-1, UPL-2): cleared while anything uses an upload, else set to now
+ * when it becomes unused (kept when it already was). Runs in the transaction of the write that changed the uses.
+ */
+export function markUsage(db: Db, ids: readonly string[]): void {
+  assertDataWrite('markUsage()');
+  if (ids.length === 0) return;
+  const timestamp = now();
+  db.prepare(`UPDATE uploads SET
+      unused_since = CASE WHEN EXISTS (SELECT 1 FROM upload_uses x WHERE x.upload_id = uploads.id) THEN NULL ELSE coalesce(unused_since, @timestamp) END,
+      updated_at = @timestamp
+    WHERE id IN (SELECT value FROM json_each(@ids))
+      AND (unused_since IS NULL) = NOT EXISTS (SELECT 1 FROM upload_uses x WHERE x.upload_id = uploads.id)`)
+    .run({ ids: JSON.stringify(ids), timestamp });
+}
+
+/** Makes `target`'s recorded uses exactly `uploadIds` (those that still exist), and marks every upload it touched. */
+function setUses(db: Db, targetType: 'article' | 'revision', targetId: string, articleId: string, uploadIds: readonly string[]): void {
+  const before = (db.prepare('SELECT upload_id FROM upload_uses WHERE target_type = ? AND target_id = ?').all(targetType, targetId) as { upload_id: string }[])
+    .map((row) => row.upload_id);
+  const ids = JSON.stringify(uploadIds);
+  db.prepare(`DELETE FROM upload_uses WHERE target_type = ? AND target_id = ? AND upload_id NOT IN (SELECT value FROM json_each(?))`)
+    .run(targetType, targetId, ids);
+  const timestamp = now();
+  db.prepare(`INSERT OR IGNORE INTO upload_uses (upload_id, target_type, target_id, article_id, created_at, updated_at)
+    SELECT id, ?, ?, ?, ?, ? FROM uploads WHERE id IN (SELECT value FROM json_each(?))`).run(targetType, targetId, articleId, timestamp, timestamp, ids);
+  markUsage(db, [...new Set([...before, ...uploadIds])]);
+}
+
+/** An article's uses (UPL-2): the uploads its body names and its cover upload, found by the server. */
+function syncArticleUses(db: Db, articleId: string): void {
+  const row = db.prepare('SELECT body, cover_upload_id, cover_url FROM articles WHERE id = ?').get(articleId) as
+    { body: string; cover_upload_id: string | null; cover_url: string | null } | undefined;
+  if (!row) return;
+  const ids = new Set(uploadIdsInMarkdown(row.body));
+  if (row.cover_url) for (const id of uploadIdsInUrl(row.cover_url)) ids.add(id);
+  if (row.cover_upload_id) ids.add(row.cover_upload_id);
+  setUses(db, 'article', articleId, articleId, [...ids]);
+}
+
+/** A revision's uses (UPL-2): the uploads its body names while it is open; none once it is closed. */
+function syncRevisionUses(db: Db, revisionId: string): void {
+  const row = db.prepare('SELECT article_id, content, status FROM article_revisions WHERE id = ?').get(revisionId) as
+    { article_id: string; content: string; status: RevisionStatus } | undefined;
+  if (!row) return;
+  const open = row.status === 'submitted' || row.status === 'changes_requested';
+  setUses(db, 'revision', revisionId, row.article_id, open ? uploadIdsInMarkdown((JSON.parse(row.content) as RevisionContent).body) : []);
+}
+
+/** Every upload row (backups: each needs its file, BAK-3). */
+export function storedUploads(db: Db): UploadRecord[] {
+  return (db.prepare('SELECT * FROM uploads ORDER BY id').all() as UploadRow[]).map(toUpload);
+}
+
+/** An upload with who uploaded it and how many uses it has (UPL-4, UPL-5). */
+export interface UploadListItem extends UploadRecord {
+  uploaderUsername: string | null;
+  useCount: number;
+}
+
+/** Where an upload list stopped (API-8): the last upload's time and ID. */
+export interface UploadPosition { createdAt: string; id: string }
+
+/**
+ * Uploads newest first (UPL-4, UPL-5): every one, or one member's (`uploader`), only the unused ones with `unused`.
+ */
+export function listUploads(db: Db, options: { uploader?: string; unused?: boolean; limit: number; after: UploadPosition | null }):
+  { items: UploadListItem[]; next: UploadPosition | null } {
+  const rows = db.prepare(`SELECT u.*, m.username AS uploader_username,
+      (SELECT count(*) FROM upload_uses x WHERE x.upload_id = u.id) AS use_count
+    FROM uploads u LEFT JOIN members m ON m.id = u.uploaded_by
+    WHERE (@uploader IS NULL OR (u.uploader_type = 'member' AND u.uploaded_by = @uploader))
+      AND (@unused = 0 OR u.unused_since IS NOT NULL)
+      AND (@afterAt IS NULL OR u.created_at < @afterAt OR (u.created_at = @afterAt AND u.id < @afterId))
+    ORDER BY u.created_at DESC, u.id DESC LIMIT @take`).all({
+    uploader: options.uploader ?? null, unused: options.unused ? 1 : 0, afterAt: options.after?.createdAt ?? null,
+    afterId: options.after?.id ?? null, take: options.limit + 1,
+  }) as (UploadRow & { uploader_username: string | null; use_count: number })[];
+  const items = rows.slice(0, options.limit).map((row) => ({ ...toUpload(row), uploaderUsername: row.uploader_username, useCount: row.use_count }));
+  const last = items.at(-1);
+  return { items, next: rows.length > options.limit && last ? { createdAt: last.createdAt, id: last.id } : null };
+}
+
+/** The Images tab's summary (UPL-4). */
+export function uploadSummary(db: Db): { count: number; totalBytes: number; unusedCount: number; unusedBytes: number } {
+  return db.prepare(`SELECT count(*) AS count, coalesce(sum(size_bytes), 0) AS totalBytes,
+      count(unused_since) AS unusedCount, coalesce(sum(CASE WHEN unused_since IS NOT NULL THEN size_bytes END), 0) AS unusedBytes
+    FROM uploads`).get() as { count: number; totalBytes: number; unusedCount: number; unusedBytes: number };
+}
+
+/** One use of an upload, with the content it is in (UPL-4): an article, or an article's open proposed edit. */
+export interface UploadUse {
+  targetType: 'article' | 'revision';
+  targetId: string;
+  articleId: string;
+  title: string;
+  status: ArticleStatus;
+  deleted: boolean;
+  /** Who created the content: the article's author, or the proposed edit's (UPL-5). */
+  authorId: string | null;
+}
+
+/** The uses of `uploadIds`, at most `limit` per upload, articles first. */
+export function uploadUses(db: Db, uploadIds: readonly string[], limit = 20): Map<string, UploadUse[]> {
+  const uses = new Map<string, UploadUse[]>();
+  if (uploadIds.length === 0) return uses;
+  const rows = db.prepare(`SELECT x.upload_id, x.target_type, x.target_id, x.article_id, a.title, a.status, a.deleted_at,
+      CASE WHEN x.target_type = 'revision' THEN r.author_id ELSE a.author_id END AS author_id
+    FROM upload_uses x JOIN articles a ON a.id = x.article_id
+    LEFT JOIN article_revisions r ON x.target_type = 'revision' AND r.id = x.target_id
+    WHERE x.upload_id IN (SELECT value FROM json_each(?))
+    ORDER BY x.upload_id, x.target_type, a.title, x.target_id`).all(JSON.stringify(uploadIds)) as {
+    upload_id: string; target_type: 'article' | 'revision'; target_id: string; article_id: string; title: string;
+    status: ArticleStatus; deleted_at: string | null; author_id: string | null;
+  }[];
+  for (const row of rows) {
+    const list = uses.get(row.upload_id) ?? [];
+    if (list.length >= limit) continue;
+    list.push({
+      targetType: row.target_type, targetId: row.target_id, articleId: row.article_id, title: row.title, status: row.status,
+      deleted: row.deleted_at !== null, authorId: row.author_id,
+    });
+    uses.set(row.upload_id, list);
+  }
+  return uses;
+}
+
+/**
+ * Whether every use of an upload is in content `memberId` created (UPL-5): their own articles and their own proposed
+ * edits, whatever their status.
+ */
+export function usedOnlyInContentOf(db: Db, uploadId: string, memberId: string): boolean {
+  const row = db.prepare(`SELECT count(*) AS count FROM upload_uses x JOIN articles a ON a.id = x.article_id
+    LEFT JOIN article_revisions r ON x.target_type = 'revision' AND r.id = x.target_id
+    WHERE x.upload_id = ? AND (CASE WHEN x.target_type = 'revision' THEN r.author_id ELSE a.author_id END) IS NOT ?`)
+    .get(uploadId, memberId) as { count: number };
+  return row.count === 0;
+}
+
+/**
+ * Deletes an upload whatever uses it (UPL-4, UPL-5), in one transaction: a cover that names it is emptied, which
+ * changes that article's `version` and adds a `cover_removed` event; its uses go with it (ON DELETE CASCADE); stored text keeps its link (SEC-12).
+ * Returns what was deleted, so the caller removes the file after the commit, or null when it is gone.
+ */
+export function deleteUpload(db: Db, id: string, actor: Omit<ArticleEventInput, 'action'>):
+  { id: string; extension: UploadExtension; sizeBytes: number; mimeType: UploadMimeType; useCount: number } | null {
+  assertDataWrite('deleteUpload()');
+  return db.transaction(() => {
+    const useCount = (db.prepare('SELECT count(*) AS count FROM upload_uses WHERE upload_id = ?').get(id) as { count: number }).count;
+    const covers = (db.prepare('SELECT id FROM articles WHERE cover_upload_id = ?').all(id) as { id: string }[]).map((row) => row.id);
+    db.prepare(`UPDATE articles SET cover_upload_id = NULL, cover_alt = '', version = version + 1, updated_at = ?
+      WHERE cover_upload_id = ?`).run(now(), id);
+    for (const articleId of covers) insertArticleEvent(db, articleId, { ...actor, action: 'cover_removed' });
+    const row = db.prepare('DELETE FROM uploads WHERE id = ? RETURNING id, extension, size_bytes, mime_type').get(id) as
+      { id: string; extension: UploadExtension; size_bytes: number; mime_type: UploadMimeType } | undefined;
+    return row ? { id: row.id, extension: row.extension, sizeBytes: row.size_bytes, mimeType: row.mime_type, useCount } : null;
+  })();
+}
+
+/**
+ * Deletes every upload unused since before `before` (UPL-3), or every unused one with `before` null (UPL-4's
+ * clean-up). The condition is in the `DELETE` itself (UPL-2); the caller removes exactly the files it returns.
+ */
+export function deleteUnusedUploads(db: Db, before: string | null): { id: string; extension: UploadExtension; sizeBytes: number }[] {
+  assertDataWrite('deleteUnusedUploads()');
+  return (db.prepare(`DELETE FROM uploads WHERE unused_since IS NOT NULL AND (? IS NULL OR unused_since < ?)
+      AND NOT EXISTS (SELECT 1 FROM upload_uses x WHERE x.upload_id = uploads.id)
+    RETURNING id, extension, size_bytes`).all(before, before) as { id: string; extension: UploadExtension; size_bytes: number }[])
+    .map((row) => ({ id: row.id, extension: row.extension, sizeBytes: row.size_bytes }));
 }

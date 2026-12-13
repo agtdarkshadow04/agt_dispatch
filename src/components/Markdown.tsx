@@ -2,14 +2,15 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { parseUploadUrl } from '../lib/uploads';
 import { safeHttpUrl } from '../lib/validation';
 
 /**
  * The one Markdown renderer (SEC-12), as the AGT Event Calendar's. Article bodies can never load or run scripts:
  *  - raw HTML is never turned into elements: `remarkHtmlAsText` turns every raw-HTML node into plain text, which
  *    React escapes (never add rehype-raw, never use dangerouslySetInnerHTML, SEC-11);
- *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13) and same-page `#fragment` links (GFM footnotes),
- *    neutralising `javascript:`, `data:` and relative ones;
+ *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13), this app's exact upload paths `/uploads/<id>.<ext>`
+ *    (#9) and same-page `#fragment` links (GFM footnotes), neutralising `javascript:`, `data:` and other relative ones;
  *  - links open in a new tab with `rel="noopener noreferrer"`;
  *  - footnotes get the reader's own heading and back-link labels;
  *  - images load from their own hosts lazily, with no referrer, and a broken one shows its alt text (plan §5.2).
@@ -42,11 +43,14 @@ export function remarkHtmlAsText() {
  */
 const isFragment = (value: string) => /^#(?:[\w.-]|%[89A-Fa-f][0-9A-Fa-f])+$/.test(value);
 
-export const markdownUrlTransform = (value: string): string => isFragment(value) ? value : safeHttpUrl(value) ?? '';
+/** An absolute http(s) URL, or exactly one of this app's upload paths (#9); null for anything else. */
+const safeUrl = (value: string): string | null => (parseUploadUrl(value) ? value : safeHttpUrl(value));
+
+export const markdownUrlTransform = (value: string): string => isFragment(value) ? value : safeUrl(value) ?? '';
 
 function ExternalImage({ src, alt, fallbackAlt }: { src?: string; alt?: string; fallbackAlt: string }) {
   const [failed, setFailed] = useState(false);
-  const safe = typeof src === 'string' ? safeHttpUrl(src) : null;
+  const safe = typeof src === 'string' ? safeUrl(src) : null;
   if (!safe || failed) {
     return alt ? <span className="markdown-image-fallback">[{alt}]</span> : null;
   }
@@ -77,7 +81,7 @@ export function Markdown({ children, labels }: { children: string; labels: Markd
     a: ({ href, children: linkChildren, node: _node, ...rest }) => {
       // Footnotes stay on the page, with the attributes GFM gives them (their ids and ARIA labels).
       if (href && isFragment(href)) return <a href={href} {...rest}>{linkChildren}</a>;
-      const safe = href ? safeHttpUrl(href) : null;
+      const safe = href ? safeUrl(href) : null;
       return safe ? (
         <a href={safe} target="_blank" rel="noopener noreferrer">{linkChildren}</a>
       ) : (

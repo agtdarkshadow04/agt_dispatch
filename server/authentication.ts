@@ -3,7 +3,8 @@
  * - `/api/admin/*` (except the Admin's sign-in): the Admin's session cookie only;
  * - `/api/member/*` (except the two sign-in routes, which need only the CSRF header): the member cookie only;
  * - `/api/articles*` (#7): `viewer`, the member cookie if a valid one is sent (never renewed), else a visitor, who
- *   reads level 0. A wrong or ended cookie is not an error there: the reader just reads as a visitor.
+ *   reads level 0. A wrong or ended cookie is not an error there: the reader just reads as a visitor. The image
+ *   route `/uploads/:name` (#9) is a viewer route too.
  * One cookie never grants the other, and a request carrying both is judged by the route's mode alone. Every
  * state-changing request to these routes needs the CSRF header (SEC-5). Handlers read `request.member` and never
  * inspect cookies.
@@ -28,6 +29,9 @@ declare module 'fastify' {
 /** Member routes that need only the CSRF header: the sign-ins (MEM-6, IAM-6). */
 const MEMBER_SIGN_IN_ROUTES = new Set(['/api/member/login', '/api/member/iam/login']);
 
+/** The image route (#9, SEC-9): `viewer`, so it never reads the Admin cookie and never answers `401` (MEM-5). */
+export const UPLOAD_ROUTE = '/uploads/:name';
+
 export type AuthMode = 'none' | 'csrf' | 'admin' | 'member' | 'viewer';
 
 /** The authentication mode of a route path. */
@@ -35,7 +39,7 @@ export function authMode(route: string): AuthMode {
   if (route === '/api/admin/login' || MEMBER_SIGN_IN_ROUTES.has(route)) return 'csrf';
   if (route.startsWith('/api/admin/')) return 'admin';
   if (route.startsWith('/api/member/')) return 'member';
-  if (route === '/api/articles' || route.startsWith('/api/articles/')) return 'viewer';
+  if (route === '/api/articles' || route.startsWith('/api/articles/') || route === UPLOAD_ROUTE) return 'viewer';
   return 'none';
 }
 

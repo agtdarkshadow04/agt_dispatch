@@ -18,6 +18,13 @@ export interface ArticleFields {
   categoryId: string;
   civilizationId: string | null;
   suggestedLevel: number;
+  /**
+   * The cover image (#9): an upload of the writer's or an https address, and its text. The form sends them back with
+   * every save, because a save without them removes the cover.
+   */
+  coverUploadId: string | null;
+  coverUrl: string;
+  coverAlt: string;
 }
 
 /** An Editor's fields of an approved article: its final level and Announce on Discord. */

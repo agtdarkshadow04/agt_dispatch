@@ -410,6 +410,34 @@ test.describe('writing and review', () => {
     expect(saved).toMatchObject({ status: 'submitted', body: 'The first sentence. The second sentence. Typed during the save.' });
   });
 
+  test('saving a draft from the form keeps its cover image', async ({ page }) => {
+    // The form has no cover controls yet (#9, part 2): a save must still send the stored cover back, or it is removed.
+    await signInAs(page, 'writing.reporter');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const uploaded = await page.request.post('/api/member/uploads', {
+      headers: CSRF, multipart: { file: { name: 'cover.png', mimeType: 'image/png', buffer: png } },
+    });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const upload = await uploaded.json() as { id: string };
+    const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string }[] };
+    const created = await page.request.post('/api/member/articles', {
+      headers: CSRF,
+      data: {
+        title: 'E2E cover kept', summary: '', body: 'Text.', releaseDate: new Date().toISOString().slice(0, 10), location: '',
+        categoryId: categories.items[0].id, civilizationId: null, suggestedLevel: 0, coverUploadId: upload.id, coverUrl: '', coverAlt: 'A test cover',
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { article } = await created.json() as { article: { id: string } };
+
+    await page.goto(`/?page=write&id=${article.id}`);
+    await page.getByLabel('Title').fill('E2E cover kept, renamed');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Draft saved.' })).toBeVisible();
+    const saved = await (await page.request.get(`/api/member/articles/${article.id}`)).json() as Record<string, unknown>;
+    expect(saved).toMatchObject({ title: 'E2E cover kept, renamed', coverUploadId: upload.id, coverAlt: 'A test cover' });
+  });
+
   test('opening a text in the visual editor does not rewrite it', async ({ page }) => {
     await signInAs(page, 'writing.reporter');
     await page.goto('/?page=write');

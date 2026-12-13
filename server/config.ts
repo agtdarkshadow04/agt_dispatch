@@ -6,6 +6,7 @@ import { Value } from '@sinclair/typebox/value';
 import { parseDocument } from 'yaml';
 import { MEMBER_ROLES } from '../src/lib/api';
 import type { MemberRole } from '../src/lib/api';
+import { MAX_IMAGE_BYTES } from '../src/lib/uploads';
 const HttpUrl = Type.String({ pattern: '^https?://', maxLength: 2000 });
 const PositiveInt = (maximum: number) => Type.Integer({ minimum: 1, maximum });
 /** Log retention limits (AGT web app spec LOG-16). The audit minimum of 30 days is deliberate. */
@@ -21,6 +22,8 @@ const NEWS_LIMITS = {
   pageSize: Type.Integer({ minimum: 10, maximum: 100 }),
 };
 const MemberRoleSchema = Type.Union([Type.Literal('Reader'), Type.Literal('Reporter'), Type.Literal('Editor'), Type.Literal('Chief Editor')]) satisfies { anyOf: { const: (typeof MEMBER_ROLES)[number] }[] };
+/** The largest image an upload may be (SEC-9): at most 10 MB. */
+const MAX_IMAGE_BYTES_SCHEMA = Type.Integer({ minimum: 1024, maximum: MAX_IMAGE_BYTES });
 /** Remember me (MEM-11): 1–90 days. */
 const REMEMBER_ME_DAYS = Type.Integer({ minimum: 1, maximum: 90 });
 const RateLimit = Type.Object({
@@ -57,11 +60,16 @@ export const ConfigFileSchema = Type.Object({
     login: Type.Optional(RateLimit),
     setup: Type.Optional(RateLimit),
     adminUploads: Type.Optional(RateLimit),
+    memberUploads: Type.Optional(RateLimit),
   }, { additionalProperties: false })),
   site: Type.Optional(Type.Object({
     title: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
     supportUrl: Type.Optional(HttpUrl),
     publicUrl: Type.Optional(Type.String({ pattern: '^https?://[^/?#]+(/[^?#]*)?$', maxLength: 2000 })),
+  }, { additionalProperties: false })),
+  uploads: Type.Optional(Type.Object({
+    maxImageBytes: Type.Optional(MAX_IMAGE_BYTES_SCHEMA),
+    membersManage: Type.Optional(Type.Boolean()),
   }, { additionalProperties: false })),
   news: Type.Optional(Type.Object({
     frontPageDays: Type.Optional(NEWS_LIMITS.frontPageDays),
@@ -102,6 +110,8 @@ export const EDITABLE_SETTINGS = {
   'site.supportUrl': { schema: HttpUrl, default: 'https://www.nms-agt.com/support', description: 'Bug report / support link in the footer.' },
   'news.frontPageDays': { schema: NEWS_LIMITS.frontPageDays, default: 60, description: 'Days the front page covers (1–365).' },
   'news.pageSize': { schema: NEWS_LIMITS.pageSize, default: 25, description: 'Articles per page of older articles and search results (10–100).' },
+  'uploads.maxImageBytes': { schema: MAX_IMAGE_BYTES_SCHEMA, default: MAX_IMAGE_BYTES, description: 'Largest image a member may upload, in bytes (at most 10 MB).' },
+  'uploads.membersManage': { schema: Type.Boolean(), default: true, description: 'Members manage their own images on a My images page (UPL-5).' },
   'backup.maxZipBytes': { schema: Type.Integer({ minimum: 1024, maximum: 2 * 1024 ** 3 }), default: 200 * 1024 ** 2, description: 'Maximum size of a backup ZIP upload in bytes.' },
   'backup.maxUncompressedBytes': { schema: Type.Integer({ minimum: 1024, maximum: 8 * 1024 ** 3 }), default: 1024 ** 3, description: 'Maximum total uncompressed size of a backup ZIP in bytes.' },
   'backup.maxEntries': { schema: Type.Integer({ minimum: 1, maximum: 100_000 }), default: 10_000, description: 'Maximum number of entries in a backup ZIP.' },
@@ -137,7 +147,7 @@ export interface ResolvedConfig {
   publicUrl: string | null;
   sessionTtlHours: number;
   secureCookie: boolean | 'auto';
-  rateLimits: Record<'login' | 'setup' | 'adminUploads', { max: number; windowMinutes: number }>;
+  rateLimits: Record<'login' | 'setup' | 'adminUploads' | 'memberUploads', { max: number; windowMinutes: number }>;
   /** AGT sign-in (IAM-1); `iam.enabled` is a dashboard setting. */
   iam: {
     baseUrl: string | null;
@@ -243,6 +253,7 @@ export function resolveConfig(
       login: rate(file.rateLimits?.login, 10, 15),
       setup: rate(file.rateLimits?.setup, 10, 15),
       adminUploads: rate(file.rateLimits?.adminUploads, 120, 15),
+      memberUploads: rate(file.rateLimits?.memberUploads, 60, 15),
     },
     iam: {
       baseUrl: file.iam?.baseUrl === undefined ? null : checkIamBaseUrl(file.iam.baseUrl),

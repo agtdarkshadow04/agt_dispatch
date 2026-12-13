@@ -31,10 +31,14 @@ export interface ArticleListItem {
   lastEditedAt: string | null;
 }
 
+/** An article's cover image (plan §5.1): an upload's path or an `https:` URL, with its required alt text (A11Y-3). */
+export interface ArticleCover { url: string; alt: string }
+
 /** One published article, with its body (`?article=<id>`). */
 export interface Article extends ArticleListItem {
   body: string;
   publishedAt: string;
+  cover: ArticleCover | null;
 }
 
 /** The front page (plan §6): the pinned article, then the articles released in the last `news.frontPageDays` days. */
@@ -103,6 +107,12 @@ export interface ManagedArticle {
   category: { id: string; name: string };
   civilization: { id: string; name: string } | null;
   author: { id: string | null; name: string };
+  /** The cover image as the writer set it: an upload (#9) or an `https:` URL, never both; `coverAlt` is its alt text. */
+  coverUploadId: string | null;
+  coverUrl: string;
+  coverAlt: string;
+  /** The cover to show, or null: the upload's path, or the URL. Null when the upload was deleted (UPL-4). */
+  cover: ArticleCover | null;
   suggestedLevel: number;
   /** Set at approval; null before. */
   securityLevel: number | null;

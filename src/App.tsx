@@ -23,6 +23,7 @@ import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
 import { SignInPage } from './components/SignInPage';
 import { WritePage, canWrite } from './components/WritePage';
+import { MAX_IMAGE_BYTES } from './lib/uploads';
 
 /** Used until `GET /api/settings/public` answers, and if it fails: the defaults of `EDITABLE_SETTINGS`. */
 const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
@@ -31,6 +32,7 @@ const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   publicUrl: null,
   iam: { signIn: false },
   rememberMe: { enabled: false, days: 30 },
+  uploads: { membersManage: true, maxImageBytes: MAX_IMAGE_BYTES },
 };
 
 /** Links from the settings are shown only as absolute http(s) URLs (SEC-13). */

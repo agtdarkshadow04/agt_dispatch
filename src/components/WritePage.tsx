@@ -30,6 +30,10 @@ interface FormState {
   categoryId: string;
   civilizationId: string;
   suggestedLevel: number;
+  /** The cover image (#9), kept as stored until the form offers to change it. */
+  coverUploadId: string;
+  coverUrl: string;
+  coverAlt: string;
   securityLevel: number;
   announce: boolean;
 }
@@ -41,13 +45,14 @@ function formOf(article: ManagedArticle | null, content?: RevisionContent): Form
   if (!article) {
     return {
       title: '', summary: '', body: '', releaseDate: utcToday(), location: '', categoryId: '', civilizationId: '', suggestedLevel: 0,
-      securityLevel: 0, announce: false,
+      coverUploadId: '', coverUrl: '', coverAlt: '', securityLevel: 0, announce: false,
     };
   }
   return {
     title: content?.title ?? article.title, summary: content?.summary ?? article.summary, body: content?.body ?? article.body,
     releaseDate: article.releaseDate, location: content?.location ?? article.location, categoryId: article.category.id,
     civilizationId: article.civilization?.id ?? '', suggestedLevel: article.suggestedLevel,
+    coverUploadId: article.coverUploadId ?? '', coverUrl: article.coverUrl, coverAlt: article.coverAlt,
     securityLevel: article.securityLevel ?? article.suggestedLevel, announce: article.announce,
   };
 }
@@ -55,6 +60,7 @@ function formOf(article: ManagedArticle | null, content?: RevisionContent): Form
 const fieldsOf = (form: FormState): ArticleFields => ({
   title: form.title, summary: form.summary, body: form.body, releaseDate: form.releaseDate, location: form.location,
   categoryId: form.categoryId, civilizationId: form.civilizationId || null, suggestedLevel: form.suggestedLevel,
+  coverUploadId: form.coverUploadId || null, coverUrl: form.coverUrl, coverAlt: form.coverAlt,
 });
 
 const contentOf = (form: FormState): RevisionContent => ({ title: form.title, summary: form.summary, body: form.body, location: form.location });

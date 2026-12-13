@@ -14,6 +14,8 @@ export const ERROR_CODES = [
   'archive_rejected', 'rate_limited', 'internal', 'setup_password_missing', 'maintenance',
   // Members and AGT sign-in (spec §9.4, §9.5).
   'forbidden', 'managed_by_iam', 'iam_disabled', 'iam_unavailable', 'iam_bad_gateway', 'iam_timeout', 'app_access_denied',
+  // Uploads (SEC-9, spec §7.4).
+  'image_rejected', 'image_in_use', 'member_images_closed',
   // App-specific.
   'unexpected_file', 'revision_open',
 ] as const;

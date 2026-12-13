@@ -52,6 +52,15 @@ describe('Markdown rendering', () => {
     assert.match(html, /src="http:\/\/images\.example\.com\/a\.gif" alt="Image"/);
   });
 
+  it('keeps this app\'s exact upload paths (#9), and no other relative URL', () => {
+    const id = '0b6f3c1e-8a2d-4c7e-9f10-2a3b4c5d6e7f';
+    const html = render(`![Map](/uploads/${id}.png) [file](/uploads/${id}.webp) ![x](/uploads/${id}.svg) ![y](/uploads/../admin.png) ![z](/uploads/${id}.png?x=1)`);
+    assertInert(html);
+    assert.match(html, new RegExp(`<img class="markdown-image" src="/uploads/${id}\\.png" alt="Map" loading="lazy"`));
+    assert.match(html, new RegExp(`<a href="/uploads/${id}\\.webp" target="_blank" rel="noopener noreferrer">file</a>`));
+    assert.doesNotMatch(html, /\.svg"|\.\.\/admin|\?x=1/);
+  });
+
   it('keeps GFM footnotes working as same-page links, and no other fragment-like URL', () => {
     const html = render('A claim.[^1]\n\n[^1]: The source.\n\n[bad](#a"b) [script](#javascript:alert(1))');
     assertInert(html);
