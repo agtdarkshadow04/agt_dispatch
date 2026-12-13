@@ -98,3 +98,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - New runtime dependency `@mdxeditor/editor`, the visual editor, as in the AGT Knowledge Base (a deviation from
     STACK-3, UI-9 and A11Y-2, listed in `AGENTS.md`). Pasting Markdown into it keeps the formatting.
   - **API:** `GET /api/member/civilizations`, the selected civilizations for the form.
+- **The Admin's Articles tab** ([#8](https://github.com/agtdarkshadow04/agt_dispatch/issues/8), plan §3, §12), the
+  dashboard's first tab: every article but drafts, at every security level, filtered by status, the review queue,
+  deletion requests or deleted articles, each with its count. The Admin approves (at any level from 0 to 5), sends
+  back, rejects, schedules, publishes, unpublishes, pins, deletes and restores articles and decides deletion requests,
+  but never edits an article's text or decides proposed edits. **API:** `GET /api/admin/civilizations`, every
+  civilization with whether the article form offers it.

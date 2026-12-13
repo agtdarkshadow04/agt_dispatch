@@ -3,6 +3,12 @@ import type { Locale } from '../translations';
 
 const en = {
   'error.file_required': 'Choose a file to upload.',
+  tabArticles: 'Articles',
+  articlesIntro: 'Every article except drafts, at every security level. You approve, send back, reject, schedule, publish, unpublish, pin, delete and restore articles, and decide deletion requests. Only members edit an article’s text and decide proposed edits.',
+  articleFilter: 'Show',
+  articleFilterAll: 'All except drafts',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'No articles here.',
   tabMembers: 'Members',
   membersSearch: 'Search members',
   membersEmpty: 'No members match.',
@@ -165,6 +171,12 @@ export type AdminTranslations = { [Key in keyof typeof en]: string };
 
 const fr: AdminTranslations = {
   'error.file_required': 'Choisissez un fichier à envoyer.',
+  tabArticles: 'Articles',
+  articlesIntro: 'Tous les articles sauf les brouillons, à tous les niveaux de sécurité. Vous approuvez, renvoyez, refusez, programmez, publiez, dépubliez, épinglez, supprimez et restaurez les articles, et vous traitez les demandes de suppression. Seuls les membres modifient le texte d’un article et traitent les modifications proposées.',
+  articleFilter: 'Afficher',
+  articleFilterAll: 'Tous sauf les brouillons',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'Aucun article ici.',
   tabMembers: 'Membres',
   membersSearch: 'Rechercher des membres',
   membersEmpty: 'Aucun membre ne correspond.',
@@ -325,6 +337,12 @@ const fr: AdminTranslations = {
 
 const de: AdminTranslations = {
   'error.file_required': 'Wählen Sie eine Datei zum Hochladen.',
+  tabArticles: 'Artikel',
+  articlesIntro: 'Alle Artikel außer Entwürfen, auf jeder Sicherheitsstufe. Sie genehmigen, schicken zurück, lehnen ab, planen, veröffentlichen, ziehen zurück, heften an, löschen und stellen Artikel wieder her und entscheiden über Löschanträge. Nur Mitglieder bearbeiten den Text eines Artikels und entscheiden über vorgeschlagene Änderungen.',
+  articleFilter: 'Anzeigen',
+  articleFilterAll: 'Alle außer Entwürfen',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'Hier gibt es keine Artikel.',
   tabMembers: 'Mitglieder',
   membersSearch: 'Mitglieder suchen',
   membersEmpty: 'Keine Mitglieder gefunden.',
@@ -485,6 +503,12 @@ const de: AdminTranslations = {
 
 const es: AdminTranslations = {
   'error.file_required': 'Elige un archivo para subir.',
+  tabArticles: 'Artículos',
+  articlesIntro: 'Todos los artículos salvo los borradores, en todos los niveles de seguridad. Apruebas, devuelves, rechazas, programas, publicas, despublicas, fijas, eliminas y restauras artículos, y decides las solicitudes de eliminación. Solo los miembros editan el texto de un artículo y deciden las ediciones propuestas.',
+  articleFilter: 'Mostrar',
+  articleFilterAll: 'Todos salvo borradores',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'No hay artículos aquí.',
   tabMembers: 'Miembros',
   membersSearch: 'Buscar miembros',
   membersEmpty: 'Ningún miembro coincide.',
@@ -645,6 +669,12 @@ const es: AdminTranslations = {
 
 const pt: AdminTranslations = {
   'error.file_required': 'Escolha um arquivo para enviar.',
+  tabArticles: 'Artigos',
+  articlesIntro: 'Todos os artigos, exceto rascunhos, em todos os níveis de segurança. Você aprova, devolve, rejeita, agenda, publica, despublica, fixa, exclui e restaura artigos, e decide os pedidos de exclusão. Só os membros editam o texto de um artigo e decidem as edições propostas.',
+  articleFilter: 'Mostrar',
+  articleFilterAll: 'Todos, exceto rascunhos',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'Nenhum artigo aqui.',
   tabMembers: 'Membros',
   membersSearch: 'Pesquisar membros',
   membersEmpty: 'Nenhum membro corresponde.',
@@ -805,6 +835,12 @@ const pt: AdminTranslations = {
 
 const it: AdminTranslations = {
   'error.file_required': 'Scegli un file da caricare.',
+  tabArticles: 'Articoli',
+  articlesIntro: 'Tutti gli articoli tranne le bozze, a ogni livello di sicurezza. Approvi, rimandi indietro, rifiuti, programmi, pubblichi, ritiri, fissi, elimini e ripristini gli articoli, e decidi le richieste di eliminazione. Solo i membri modificano il testo di un articolo e decidono le modifiche proposte.',
+  articleFilter: 'Mostra',
+  articleFilterAll: 'Tutti tranne le bozze',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'Nessun articolo qui.',
   tabMembers: 'Membri',
   membersSearch: 'Cerca membri',
   membersEmpty: 'Nessun membro corrisponde.',
@@ -965,6 +1001,12 @@ const it: AdminTranslations = {
 
 const th: AdminTranslations = {
   'error.file_required': 'โปรดเลือกไฟล์ที่จะอัปโหลด',
+  tabArticles: 'บทความ',
+  articlesIntro: 'บทความทั้งหมดยกเว้นฉบับร่าง ในทุกระดับความปลอดภัย คุณอนุมัติ ส่งกลับ ปฏิเสธ ตั้งเวลา เผยแพร่ ยกเลิกการเผยแพร่ ปักหมุด ลบ และกู้คืนบทความ และตัดสินคำขอลบ มีเพียงสมาชิกที่แก้ไขข้อความของบทความและตัดสินการแก้ไขที่เสนอ',
+  articleFilter: 'แสดง',
+  articleFilterAll: 'ทั้งหมดยกเว้นฉบับร่าง',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'ไม่มีบทความที่นี่',
   tabMembers: 'สมาชิก',
   membersSearch: 'ค้นหาสมาชิก',
   membersEmpty: 'ไม่มีสมาชิกที่ตรงกัน',
@@ -1125,6 +1167,12 @@ const th: AdminTranslations = {
 
 const zh: AdminTranslations = {
   'error.file_required': '请选择要上传的文件。',
+  tabArticles: '文章',
+  articlesIntro: '除草稿外的所有文章，涵盖所有安全级别。你可以批准、退回、拒绝、定时、发布、撤销发布、置顶、删除和恢复文章，并处理删除请求。只有成员才能编辑文章正文和处理建议的修改。',
+  articleFilter: '显示',
+  articleFilterAll: '除草稿外全部',
+  articleFilterCount: '{{label}}（{{count}}）',
+  noAdminArticles: '这里没有文章。',
   tabMembers: '成员',
   membersSearch: '搜索成员',
   membersEmpty: '没有匹配的成员。',
@@ -1285,6 +1333,12 @@ const zh: AdminTranslations = {
 
 const hi: AdminTranslations = {
   'error.file_required': 'अपलोड करने के लिए एक फ़ाइल चुनें।',
+  tabArticles: 'लेख',
+  articlesIntro: 'ड्राफ़्ट को छोड़कर सभी लेख, हर सुरक्षा स्तर पर। आप लेखों को स्वीकृत करते हैं, वापस भेजते हैं, अस्वीकार करते हैं, शेड्यूल करते हैं, प्रकाशित करते हैं, अप्रकाशित करते हैं, पिन करते हैं, हटाते हैं और पुनर्स्थापित करते हैं, और हटाने के अनुरोधों पर निर्णय लेते हैं। केवल सदस्य ही लेख का पाठ संपादित करते हैं और प्रस्तावित संपादनों पर निर्णय लेते हैं।',
+  articleFilter: 'दिखाएँ',
+  articleFilterAll: 'ड्राफ़्ट को छोड़कर सभी',
+  articleFilterCount: '{{label}} ({{count}})',
+  noAdminArticles: 'यहाँ कोई लेख नहीं है।',
   tabMembers: 'सदस्य',
   membersSearch: 'सदस्य खोजें',
   membersEmpty: 'कोई सदस्य मेल नहीं खाता।',
@@ -1445,6 +1499,12 @@ const hi: AdminTranslations = {
 
 const ja: AdminTranslations = {
   'error.file_required': 'アップロードするファイルを選択してください。',
+  tabArticles: '記事',
+  articlesIntro: '下書きを除くすべての記事（すべてのセキュリティレベル）。記事の承認、差し戻し、却下、予約、公開、公開停止、ピン留め、削除、復元と、削除依頼の判断を行います。記事の本文の編集と提案された編集の判断はメンバーだけが行います。',
+  articleFilter: '表示',
+  articleFilterAll: '下書き以外すべて',
+  articleFilterCount: '{{label}}（{{count}}）',
+  noAdminArticles: 'ここに記事はありません。',
   tabMembers: 'メンバー',
   membersSearch: 'メンバーを検索',
   membersEmpty: '一致するメンバーはいません。',

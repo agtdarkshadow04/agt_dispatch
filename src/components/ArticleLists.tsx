@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MemberSession } from '../lib/api';
 import { getCategories } from '../lib/articleApi';
 import type { Category, ManagedArticle } from '../lib/articles';
@@ -8,10 +8,8 @@ import { ApiError } from '../lib/client';
 import type { FieldError } from '../lib/errors';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { writeHref } from '../lib/pages';
-import type { Approval, ArticleTransition, ListScope, RevisionAction } from '../lib/writingApi';
-import {
-  approveArticle, decideRevision, discardArticle, getCivilizations, listArticles, transitionArticle,
-} from '../lib/writingApi';
+import type { Approval, ArticleSource, ArticleTransition, ListScope, RevisionAction } from '../lib/writingApi';
+import { memberSource } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
 import { ArticleHistory, latestNote } from './ArticleHistory';
@@ -63,7 +61,7 @@ const ASKS: Partial<Record<ListAction, { note: 'required' | 'optional' | 'none';
 
 const PRIMARY: ListAction[] = ['submit', 'approve', 'publish-now', 'republish', 'restore', 'revision-accept'];
 
-/** Whether an article still belongs in a list after a change. */
+/** Whether an article still belongs in one of the member pages' lists after a change. */
 function stays(scope: ListScope, article: ManagedArticle): boolean {
   if (scope === 'queue') return article.deletedAt === null && (article.status === 'submitted' || article.revision?.status === 'submitted');
   if (scope === 'deletions') return article.deletedAt === null && article.deletionRequest?.status === 'open';
@@ -73,11 +71,67 @@ function stays(scope: ListScope, article: ManagedArticle): boolean {
 
 /**
  * The writing pages' lists (#8, plan §4, §6): `?page=my-articles` (the member's own), `?page=review` (the Editors'
- * queue, oldest first), `?page=deletions` and `?page=deleted` (Chief Editors). Each article offers the actions the
- * server allows the member (`actions`); the destructive ones and those with a note ask first.
+ * queue, oldest first), `?page=deletions` and `?page=deleted` (Chief Editors).
  */
-function ArticleList({ scope, member, translations: t, locale, offsetMinutes, onEdit, onChanged, initialMessage = '' }: ListProps) {
+function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const source = useMemo(() => memberSource(scope), [scope]);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [scope]);
+  const headings: Record<ListScope, { title: string; intro: string; empty: string }> = {
+    mine: { title: t.myArticles, intro: t.myArticlesIntro, empty: t.noMyArticles },
+    queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
+    deletions: { title: t.deletionRequests, intro: t.deletionRequestsIntro, empty: t.noDeletionRequests },
+    deleted: { title: t.deletedArticles, intro: formatTranslation(t.deletedIntro, { days: DELETED_DAYS }), empty: t.noDeletedArticles },
+  };
+  const heading = headings[scope];
+  return (
+    <section className="article-lists" aria-labelledby="article-list-title">
+      <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>
+      <p>{heading.intro}</p>
+      {scope === 'mine' && (
+        <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
+      )}
+      <ManagedArticles view={scope} source={source} stays={(article) => stays(scope, article)} maxLevel={member.securityLevel}
+        translations={t} onEdit={onEdit} empty={heading.empty} {...rest} />
+    </section>
+  );
+}
+
+export interface ManagedArticlesProps {
+  /** Which list this is: decides what each card shows (notes, dates, a proposed edit open or closed). */
+  view: ListScope | 'admin';
+  source: ArticleSource;
+  /** Whether an article still belongs in the list after a change. */
+  stays: (article: ManagedArticle) => boolean;
+  /** The highest final level approval offers: the member's own level, or 5 for the Admin (plan §3). */
+  maxLevel: number;
+  translations: Translations;
+  locale: string;
+  offsetMinutes: number;
+  /** Opens the write page; without it, no Edit links (the Admin never edits content). */
+  onEdit?: (id: string | null) => void;
+  /** Something changed that the counts count. */
+  onChanged: () => void;
+  /** Each loaded page, for counts that come with it (the Admin's tab). */
+  onLoaded?: (page: Awaited<ReturnType<ArticleSource['list']>>) => void;
+  /** A status message from the page that sent the member here, e.g. after a submission. */
+  initialMessage?: string;
+  empty: string;
+  /** The cards' heading level: 2 under a page's `h1`, 3 under the Admin tab's `h2`. */
+  cardHeadingLevel?: 2 | 3;
+}
+
+/**
+ * A list of articles with their status, notes, history, proposed edit and the actions the server allows (`actions`);
+ * the destructive actions and those with a note ask first, and approval asks for its fields. Shared by the member
+ * pages and the Admin's Articles tab (plan §3, §6), which differ only in their `source`.
+ */
+export function ManagedArticles({
+  view, source, stays: belongs, maxLevel, translations: t, locale, offsetMinutes, onEdit, onChanged, onLoaded, initialMessage = '', empty,
+  cardHeadingLevel = 2,
+}: ManagedArticlesProps) {
   const [articles, setArticles] = useState<ManagedArticle[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,28 +144,27 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
 
   const load = useCallback(async (cursor: string | null) => {
     try {
-      const page = await listArticles(scope, cursor);
+      const page = await source.list(cursor);
       setArticles((current) => (cursor ? [...current, ...page.items] : page.items));
       setNextCursor(page.nextCursor);
+      onLoaded?.(page);
     } catch (error) {
       setProblem(errorText(error, t));
     } finally {
       setLoading(false);
     }
-  }, [scope, t]);
+    // `onLoaded` and `t` are read at call time; a new source is a new list.
+  }, [source]);
 
   useEffect(() => {
     setLoading(true);
     setArticles([]);
+    setNextCursor(null);
     void load(null);
   }, [load]);
 
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, [scope]);
-
   const replace = (updated: ManagedArticle) => {
-    setArticles((current) => (stays(scope, updated)
+    setArticles((current) => (belongs(updated)
       ? current.map((item) => (item.id === updated.id ? updated : item))
       : current.filter((item) => item.id !== updated.id)));
   };
@@ -130,12 +183,12 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
     setMessage('');
     try {
       if (action === 'discard') {
-        await discardArticle(article);
+        await source.discard(article);
         setArticles((current) => current.filter((item) => item.id !== article.id));
       } else if (action.startsWith('revision-')) {
-        replace((await decideRevision(article, action.slice('revision-'.length) as RevisionAction, text)).article);
+        replace((await source.decideRevision(article, action.slice('revision-'.length) as RevisionAction, text)).article);
       } else {
-        replace((await transitionArticle(article, action as ArticleTransition, text)).article);
+        replace((await source.transition(article, action as ArticleTransition, text)).article);
       }
       setPending(null);
       setMessage(done[action]);
@@ -183,34 +236,23 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
     'decline-deletion': t.confirmDeclineDeletion, 'revision-request-changes': t.confirmRevisionChanges, 'revision-reject': t.confirmRevisionReject,
   } as Partial<Record<ListAction, string>>)[action] ?? '', { title, days: DELETED_DAYS });
 
-  const headings: Record<ListScope, { title: string; intro: string; empty: string }> = {
-    mine: { title: t.myArticles, intro: t.myArticlesIntro, empty: t.noMyArticles },
-    queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
-    deletions: { title: t.deletionRequests, intro: t.deletionRequestsIntro, empty: t.noDeletionRequests },
-    deleted: { title: t.deletedArticles, intro: formatTranslation(t.deletedIntro, { days: DELETED_DAYS }), empty: t.noDeletedArticles },
-  };
-  const heading = headings[scope];
   const status = (article: ManagedArticle) => (article.deletedAt ? t.statusDeleted : t[`status.${article.status}` as keyof Translations]);
   const level = (article: ManagedArticle) => (article.securityLevel === null
     ? formatTranslation(t.suggestedLevelValue, { level: article.suggestedLevel })
     : formatTranslation(t.levelValue, { level: article.securityLevel }));
 
+  const Heading = cardHeadingLevel === 3 ? 'h3' : 'h2';
   return (
-    <section className="article-lists" aria-labelledby="article-list-title">
-      <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>
-      <p>{heading.intro}</p>
-      {scope === 'mine' && (
-        <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
-      )}
+    <div className="managed-articles">
       <div role="status">{message && <p className="success-note">{message}</p>}</div>
       {problem && <p className="error-note" role="alert">{problem}</p>}
       {loading ? <p className="loading-note">{t.loadingArticles}</p> : articles.length === 0 ? (
-        <p className="empty-note">{heading.empty}</p>
+        <p className="empty-note">{empty}</p>
       ) : (
         <ul className="managed-list">
           {articles.map((article) => {
             const headingId = `managed-${article.id}`;
-            const authorNote = scope === 'mine' ? latestNote(article.events, article.revision !== null) : null;
+            const authorNote = view === 'mine' ? latestNote(article.events, article.revision !== null) : null;
             const actions = article.actions.filter((action) => action in ACTION_OF).map((action) => ACTION_OF[action]);
             return (
               <li key={article.id}>
@@ -226,23 +268,23 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
                     {article.pinned && <span className="status-pill">{t.pinnedLabel}</span>}
                     <span className="article-badge">{level(article)}</span>
                   </p>
-                  <h2 id={headingId}>{article.title || t.untitled}</h2>
+                  <Heading id={headingId}>{article.title || t.untitled}</Heading>
                   <p className="managed-meta">
                     <time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time>
                     {' · '}{article.category.name}
                     {' · '}{formatTranslation(t.byline, { name: article.author.name })}
                   </p>
                   <p className="field-help">
-                    {scope === 'queue' && article.submittedAt && article.status === 'submitted'
-                      ? formatTranslation(t.submittedOn, { date: formatTimestamp(article.submittedAt, locale, offsetMinutes) })
-                      : scope === 'deleted' && article.deletedAt
-                        ? formatTranslation(t.deletedOn, { date: formatTimestamp(article.deletedAt, locale, offsetMinutes) })
+                    {article.deletedAt
+                      ? formatTranslation(t.deletedOn, { date: formatTimestamp(article.deletedAt, locale, offsetMinutes) })
+                      : (view === 'queue' || view === 'admin') && article.submittedAt && article.status === 'submitted'
+                        ? formatTranslation(t.submittedOn, { date: formatTimestamp(article.submittedAt, locale, offsetMinutes) })
                         : formatTranslation(t.lastChanged, { date: formatTimestamp(article.updatedAt, locale, offsetMinutes) })}
                   </p>
                   {authorNote && (
                     <p className="review-note"><strong>{formatTranslation(t.noteFrom, { name: authorNote.actorName })}</strong> {authorNote.note}</p>
                   )}
-                  {article.deletionRequest && (scope === 'deletions' || scope === 'mine') && (
+                  {article.deletionRequest && view !== 'queue' && view !== 'deleted' && (
                     <p className="review-note">
                       <strong>{formatTranslation(article.deletionRequest.status === 'open' ? t.deletionRequestBy : t.deletionRequestDecided, {
                         name: article.deletionRequest.requestedByName, decision: article.deletionRequest.status === 'accepted' ? t.deletionAccepted : t.deletionDeclinedLabel,
@@ -250,19 +292,19 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
                       {article.deletionRequest.reason && <> {article.deletionRequest.reason}</>}
                     </p>
                   )}
-                  {scope === 'queue' && article.status === 'submitted' && article.summary && <p>{article.summary}</p>}
-                  {article.revision && scope !== 'deleted' && (
-                    <details open={scope === 'queue'}>
+                  {(view === 'queue' || view === 'admin') && article.status === 'submitted' && article.summary && <p>{article.summary}</p>}
+                  {article.revision && view !== 'deleted' && (
+                    <details open={view === 'queue'}>
                       <summary>{formatTranslation(t.revisionBy, { name: article.revision.authorName })}</summary>
                       <RevisionDiff article={article} proposed={article.revision.content} translations={t} />
                     </details>
                   )}
                   <details>
                     <summary>{t.history}</summary>
-                    <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} headingLevel={3} />
+                    <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} headingLevel={cardHeadingLevel + 1 as 3 | 4} />
                   </details>
                   <div className="form-actions">
-                    {(article.actions.includes('edit') || article.actions.includes('propose')) && (
+                    {onEdit && (article.actions.includes('edit') || article.actions.includes('propose')) && (
                       <NavLink className="button button-secondary" href={writeHref(article.id)} onNavigate={() => onEdit(article.id)}>
                         {article.actions.includes('edit') ? t.edit : article.revision ? t.editRevision : t.proposeEdit}
                         <span className="sr-only">: {article.title || t.untitled}</span>
@@ -300,7 +342,7 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
         </ConfirmDialog>
       )}
       {approving && (
-        <ApproveDialog article={approving} member={member} translations={t}
+        <ApproveDialog article={approving} maxLevel={maxLevel} source={source} translations={t}
           onCancel={() => setApproving(null)}
           onApproved={(updated) => {
             setApproving(null);
@@ -309,7 +351,7 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
             onChanged();
           }} />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -317,15 +359,16 @@ function ArticleList({ scope, member, translations: t, locale, offsetMinutes, on
  * Approval (plan §4): the Editor sets the final level (at most their own), the release date (a later one schedules the
  * article), the category, the civilization and **Announce on Discord** (level 0 only).
  */
-function ApproveDialog({ article, member, translations: t, onCancel, onApproved }: {
+function ApproveDialog({ article, maxLevel, source, translations: t, onCancel, onApproved }: {
   article: ManagedArticle;
-  member: MemberSession;
+  maxLevel: number;
+  source: ArticleSource;
   translations: Translations;
   onCancel: () => void;
   onApproved: (article: ManagedArticle) => void;
 }) {
   const [approval, setApproval] = useState<Approval>({
-    securityLevel: Math.min(article.suggestedLevel, member.securityLevel), releaseDate: article.releaseDate,
+    securityLevel: Math.min(article.suggestedLevel, maxLevel), releaseDate: article.releaseDate,
     categoryId: article.category.id, civilizationId: article.civilization?.id ?? null, announce: false,
   });
   const [categories, setCategories] = useState<Category[]>([]);
@@ -339,7 +382,7 @@ function ApproveDialog({ article, member, translations: t, onCancel, onApproved 
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getCategories(controller.signal), getCivilizations(controller.signal)]).then(([active, selected]) => {
+    Promise.all([getCategories(controller.signal), source.civilizations(controller.signal)]).then(([active, selected]) => {
       setCategories(active.some((category) => category.id === article.category.id) ? active : [...active, { ...article.category, position: 0, active: false }]);
       setCivilizations(article.civilization && !selected.some((entry) => entry.id === article.civilization!.id) ? [...selected, article.civilization] : selected);
     }).catch((error: unknown) => { if (!controller.signal.aborted) setProblem(errorText(error, t)); });
@@ -350,7 +393,7 @@ function ApproveDialog({ article, member, translations: t, onCancel, onApproved 
     setProblem('');
     setFields({});
     try {
-      onApproved((await approveArticle(article, approval)).article);
+      onApproved((await source.approve(article, approval)).article);
     } catch (error) {
       if (error instanceof ApiError && error.fields?.length) {
         setFields(Object.fromEntries(error.fields.map((field: FieldError) => [field.field, fieldErrorText(field, labels[field.field] ?? field.field, t)])));
@@ -372,7 +415,7 @@ function ApproveDialog({ article, member, translations: t, onCancel, onApproved 
               const level = Number(event.target.value);
               change({ securityLevel: level, announce: level > 0 ? false : approval.announce });
             }}>
-            {Array.from({ length: member.securityLevel + 1 }, (_, level) => (
+            {Array.from({ length: maxLevel + 1 }, (_, level) => (
               <option key={level} value={level}>{`${level} · ${t[`securityLevel.${level}` as keyof Translations]}`}</option>
             ))}
           </select>

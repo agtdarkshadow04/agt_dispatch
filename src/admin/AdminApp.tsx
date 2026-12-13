@@ -4,6 +4,7 @@ import { ApiError, apiRequest } from '../lib/client';
 import { loadSettings, resolveTimeZone } from '../lib/settings';
 import { formatTranslation, getTranslations } from '../translations';
 import { AccountPanel } from './AccountPanel';
+import { ArticlesPanel } from './ArticlesPanel';
 import { AuditLogPanel } from './AuditLogPanel';
 import { BackupPanel } from './BackupPanel';
 import { MembersPanel } from './MembersPanel';
@@ -21,7 +22,7 @@ type Phase =
   | { kind: 'dashboard'; username: string; setupPasswordStillSet: boolean; version: string };
 
 /** The standard tabs in the order of UI-8; resource tabs come first as the app gains them. */
-const TABS = ['members', 'settings', 'serverLog', 'auditLog', 'backup', 'account'] as const;
+const TABS = ['articles', 'members', 'settings', 'serverLog', 'auditLog', 'backup', 'account'] as const;
 type Tab = (typeof TABS)[number];
 
 function SetupScreen({ configured, onDone }: { configured: boolean; onDone: () => void }) {
@@ -135,7 +136,7 @@ export function AdminApp() {
   }), [locale, zone]);
   const { t } = context;
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
-  const [tab, setTab] = useState<Tab>('members');
+  const [tab, setTab] = useState<Tab>('articles');
   const [logSummary, setLogSummary] = useState({ unseenWarnings: 0, unseenErrors: 0 });
   const [loginNotice, setLoginNotice] = useState('');
 
@@ -212,6 +213,7 @@ export function AdminApp() {
   };
 
   const tabLabels: Record<Tab, string> = {
+    articles: t.tabArticles,
     members: t.tabMembers,
     settings: t.tabSettings,
     serverLog: t.tabServerLog,
@@ -278,6 +280,7 @@ export function AdminApp() {
                 ))}
               </nav>
               <div id="admin-tab-panel" role="tabpanel" aria-label={tabLabels[tab]}>
+                {tab === 'articles' && <ArticlesPanel />}
                 {tab === 'members' && <MembersPanel />}
                 {tab === 'settings' && <SettingsPanel />}
                 {tab === 'serverLog' && <ServerLogPanel onCleared={() => void refreshLogSummary(true)} />}
