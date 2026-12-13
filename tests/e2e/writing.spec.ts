@@ -264,15 +264,30 @@ test.describe('writing and review', () => {
 
     // The block-type select: opens from the keyboard, offers headings 2–4 only, closes with Escape, focus returns.
     const blockType = page.getByRole('combobox', { name: 'Block type' });
+    const stylesBefore = await page.locator('style').count();
     await blockType.focus();
     await page.keyboard.press('Enter');
     const listbox = page.getByRole('listbox');
     await expect(listbox).toBeVisible();
+    // While it is open: the <style> elements it added, which it removes again on close.
+    const added = await page.locator('style').evaluateAll((elements, before) => elements.slice(before).map((element) => element.textContent ?? ''), stylesBefore);
     await expect(listbox.getByRole('option', { name: 'Heading 2' })).toHaveCount(1);
     await expect(listbox.getByRole('option', { name: 'Heading 1' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(listbox).toBeHidden();
     await expect(blockType).toBeFocused();
+    // The one exception (AGENTS.md, Deviations): opening the select makes Radix add two <style> elements, its scroll
+    // lock and the rule that hides the list's scroll bar, which the CSP blocks. Chrome reports each one twice, as the
+    // violation event and as its own console line. Any other blocked style, or anything else, fails the test.
+    expect(added).toHaveLength(2);
+    expect(added.some((text) => text.includes('body[data-scroll-locked]'))).toBe(true);
+    expect(added.some((text) => text.startsWith('[data-radix-select-viewport]{scrollbar-width:none;'))).toBe(true);
+    const violation = 'console: CSP violation: style-src-elem inline';
+    const chromeLine = 'console: Applying inline style violates the following Content Security Policy directive \'style-src \'self\'\'.';
+    expect(pageProblems.filter((problem) => problem !== violation && !problem.startsWith(chromeLine))).toEqual([]);
+    expect(pageProblems.filter((problem) => problem === violation)).toHaveLength(added.length);
+    expect(pageProblems.filter((problem) => problem.startsWith(chromeLine))).toHaveLength(added.length);
+    const allowed = pageProblems.length;
 
     // The link dialog opens and closes with Escape.
     await editor.click();
@@ -286,11 +301,89 @@ test.describe('writing and review', () => {
     await page.getByRole('button', { name: 'Save draft' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Draft saved.' })).toBeVisible();
 
-    // The one exception (AGENTS.md, Deviations): the Radix select's scroll-lock <style> element, which the CSP blocks.
-    // Chrome reports it twice: as the violation event and as its own console message.
-    const radixStyle = (problem: string) => problem === 'console: CSP violation: style-src-elem inline'
-      || problem.startsWith('console: Applying inline style violates the following Content Security Policy directive \'style-src \'self\'\'.');
-    expect(pageProblems.filter((problem) => !radixStyle(problem))).toEqual([]);
+    expect(pageProblems.length, pageProblems.join('\n')).toBe(allowed);
     pageProblems.length = 0;
+  });
+  test('Write an article starts a new article after a draft was saved, not the saved one', async ({ page }) => {
+    await signInAs(page, 'writing.reporter');
+    await page.goto('/?page=write');
+    await page.getByLabel('Title').fill('E2E first draft');
+    await page.getByRole('textbox', { name: 'Text' }).fill('The first draft.');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
+    const firstId = new URL(page.url()).searchParams.get('id')!;
+
+    const writeLink = page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: 'Write an article' });
+    await expect(writeLink).not.toHaveAttribute('aria-current', 'page');
+    await writeLink.click();
+    await expect(page).toHaveURL(/\?page=write$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Write an article' })).toBeVisible();
+    await expect(page.getByLabel('Title')).toHaveValue('');
+    await page.getByLabel('Title').fill('E2E second draft');
+    await page.getByRole('textbox', { name: 'Text' }).fill('The second draft.');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
+    expect(new URL(page.url()).searchParams.get('id')).not.toBe(firstId);
+
+    const first = await (await page.request.get(`/api/member/articles/${firstId}`)).json() as { title: string };
+    expect(first.title).toBe('E2E first draft');
+  });
+
+  test('text typed during a save is saved too, and Submit waits for the save in flight', async ({ page }) => {
+    await signInAs(page, 'writing.reporter');
+    await page.goto('/?page=write');
+    await page.getByLabel('Title').fill('E2E slow save');
+    const body = page.getByRole('textbox', { name: 'Text' });
+    await body.fill('The first sentence.');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
+    const id = new URL(page.url()).searchParams.get('id')!;
+
+    // Hold the next save until the author has typed more and clicked Submit: the server has no slow mode to ask for.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let firstPut = true;
+    await page.route(`**/api/member/articles/${id}`, async (route) => {
+      if (route.request().method() === 'PUT' && firstPut) {
+        firstPut = false;
+        await held;
+      }
+      await route.continue();
+    });
+    await body.fill('The first sentence. The second sentence.');
+    const saving = page.waitForRequest((request) => request.method() === 'PUT' && request.url().endsWith(id));
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await saving;
+    await body.fill('The first sentence. The second sentence. Typed during the save.');
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    release();
+    await expect(page).toHaveURL(/\?page=my-articles$/);
+    await expect(page.getByRole('status').filter({ hasText: 'Article submitted for review.' })).toBeVisible();
+
+    const saved = await (await page.request.get(`/api/member/articles/${id}`)).json() as { body: string; status: string };
+    expect(saved).toMatchObject({ status: 'submitted', body: 'The first sentence. The second sentence. Typed during the save.' });
+  });
+
+  test('opening a text in the visual editor does not rewrite it', async ({ page }) => {
+    await signInAs(page, 'writing.reporter');
+    await page.goto('/?page=write');
+    await page.getByLabel('Title').fill('E2E normalized list');
+    // Markdown MDXEditor would write differently (`*em*`, `**strong**`, `1.`) once it has read it.
+    const markdown = '_First_ and __second__ items:\n\n1) first item\n2) second item';
+    await page.getByRole('textbox', { name: 'Text' }).fill(markdown);
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
+    const id = new URL(page.url()).searchParams.get('id')!;
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Visual' }).click();
+    await expect(page.locator('.rich-editor-content[contenteditable="true"]')).toContainText('second item');
+    await page.getByRole('button', { name: 'Plain Markdown' }).click();
+    await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue(markdown);
+    // Nothing to save: Save draft sends the text as it was, and the server has it unchanged.
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Draft saved.' })).toBeVisible();
+    const saved = await (await page.request.get(`/api/member/articles/${id}`)).json() as { body: string };
+    expect(saved.body).toBe(markdown);
   });
 });

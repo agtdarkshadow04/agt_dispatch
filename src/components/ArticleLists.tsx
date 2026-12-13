@@ -348,6 +348,7 @@ function ApproveDialog({ article, member, translations: t, onCancel, onApproved 
 
   async function approve() {
     setProblem('');
+    setFields({});
     try {
       onApproved((await approveArticle(article, approval)).article);
     } catch (error) {

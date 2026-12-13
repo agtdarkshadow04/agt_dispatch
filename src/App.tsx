@@ -51,13 +51,15 @@ function App() {
   const [counts, setCounts] = useState<ArticleCounts | null>(null);
   /** A status message for the next writing page, e.g. "Article submitted." on My articles. */
   const [handoff, setHandoff] = useState('');
+  /** A new key for every navigation to the write page, so a new article never reuses the last one's form. */
+  const [writeKey, setWriteKey] = useState(0);
   const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const returnedHome = useRef(false);
   const translations = getTranslations(settings.locale);
 
   // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
   useEffect(() => {
-    const follow = () => { setHandoff(''); setView(viewFromSearch(window.location.search)); };
+    const follow = () => { setHandoff(''); setWriteKey((key) => key + 1); setView(viewFromSearch(window.location.search)); };
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
   }, []);
@@ -73,7 +75,7 @@ function App() {
   const openSignIn = useCallback(() => navigate({ kind: 'page', page: 'login' }), [navigate]);
   const openArticle = useCallback((id: string) => navigate({ kind: 'article', id }), [navigate]);
   const openPage = useCallback((page: PageName) => { setHandoff(''); navigate({ kind: 'page', page }); }, [navigate]);
-  const openWrite = useCallback((id: string | null) => navigate({ kind: 'write', id }), [navigate]);
+  const openWrite = useCallback((id: string | null) => { setWriteKey((key) => key + 1); navigate({ kind: 'write', id }); }, [navigate]);
 
   const refreshCounts = useCallback(() => {
     if (!canWrite(member)) { setCounts(null); return; }
@@ -305,13 +307,17 @@ function App() {
           </section>
         ) : view.kind === 'write' && member ? (
           <WritePage
-            key={view.id ?? 'new'}
+            key={writeKey}
             id={view.id}
             member={member}
             translations={translations}
             locale={settings.locale}
             offsetMinutes={offsetMinutes}
-            onCreated={(id) => window.history.replaceState(null, '', writeHref(id))}
+            onCreated={(id) => {
+              // The same page goes on editing the saved draft (same key); the header's Write an article starts anew.
+              window.history.replaceState(null, '', writeHref(id));
+              setView({ kind: 'write', id });
+            }}
             onChanged={refreshCounts}
             onDone={(message) => { navigate({ kind: 'page', page: 'my-articles' }); setHandoff(message); }}
           />

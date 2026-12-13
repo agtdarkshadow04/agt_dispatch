@@ -29,6 +29,7 @@ import { pastedMarkdown } from '../lib/markdownPaste';
  */
 interface RichMarkdownEditorProps {
   value: string;
+  /** The author's edits only: never MDXEditor's normalization of the text it was given. */
   onChange(value: string): void;
   /** The `mdx.*` strings of the reader's language (I18N-3). */
   messages: EditorMessages;
@@ -111,7 +112,9 @@ export function RichMarkdownEditor({ value, onChange, messages, labelledBy, onUn
         className="dark-theme"
         translation={translation}
         markdown={value}
-        onChange={onChange}
+        // MDXEditor calls onChange with `initialMarkdownNormalize` when it only rewrites the text it was given
+        // (bullet symbols, spacing, escapes): opening a text in Visual mode must not change or autosave it.
+        onChange={(markdown, initialMarkdownNormalize) => { if (!initialMarkdownNormalize) onChange(markdown); }}
         onError={onUnsupported}
         contentEditableClassName="rich-editor-content"
         plugins={[

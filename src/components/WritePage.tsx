@@ -95,7 +95,13 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const [dirty, setDirty] = useState(false);
   const [mode, setMode] = useState<'plain' | 'visual'>('plain');
   const [showPreview, setShowPreview] = useState(false);
-  const saving = useRef(false);
+  // Saves run one after another, each sending the form as it is when it starts (refs, not the render's values), so
+  // text typed during a save is never lost: `changes` counts edits, and the form stays dirty until a save sent them all.
+  const formRef = useRef(form);
+  const articleRef = useRef<ManagedArticle | null>(null);
+  const changes = useRef(0);
+  const savedChanges = useRef(0);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const labels: Record<string, string> = {
     title: t.fieldTitle, summary: t.fieldSummary, body: t.fieldBody, releaseDate: t.fieldReleaseDate, location: t.columnLocation,
@@ -117,11 +123,13 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
       getCivilizations(controller.signal),
     ]).then(([loaded, active, selected]) => {
       setArticle(loaded);
+      articleRef.current = loaded;
       // A Reporter's open proposed edit is what they keep editing (plan §4); otherwise the article as it is.
       const proposing = loaded && loaded.actions.includes('propose') && !loaded.actions.includes('edit');
       const next = formOf(loaded, proposing && loaded.revision ? loaded.revision.content : undefined);
       if (!loaded && active[0]) next.categoryId = active[0].id;
       setForm(next);
+      formRef.current = next;
       // A retired category or an unselected civilization stays offered on the article that has it.
       setCategories(loaded && !active.some((category) => category.id === loaded.category.id)
         ? [...active, { ...loaded.category, position: active.length + 1, active: false }] : active);
@@ -152,28 +160,48 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const maxLevel = member.securityLevel;
   const levels = Array.from({ length: maxLevel + 1 }, (_, level) => level);
 
-  /** Saves the form: creates the draft at its first save, then replaces it at its version. Returns the saved article. */
-  const save = useCallback(async (quiet: boolean): Promise<ManagedArticle | null> => {
-    if (saving.current) return null;
-    saving.current = true;
-    setFormError('');
-    try {
-      const result = article === null
-        ? await createArticle(fieldsOf(form))
-        : await updateArticle(article, { ...fieldsOf(form), ...(editorApproved ? { securityLevel: form.securityLevel, announce: form.announce } : {}) });
-      setArticle(result.article);
-      setDirty(false);
-      setFields({});
-      if (article === null) onCreated(result.article.id);
-      if (!quiet) setMessage(isDraft ? t.draftSaved : t.changesSaved);
-      return result.article;
-    } catch (error) {
-      fail(error);
-      return null;
-    } finally {
-      saving.current = false;
-    }
-  }, [article, form, isDraft, editorApproved]);
+  /**
+   * Saves the form: creates the draft at its first save, then replaces it at its version. Queued behind a save in
+   * flight; returns the saved article, or null after a failure (shown).
+   */
+  const latest = useRef({ fail, onCreated, t });
+  latest.current = { fail, onCreated, t };
+  const save = useCallback((quiet: boolean): Promise<ManagedArticle | null> => {
+    const run = async (): Promise<ManagedArticle | null> => {
+      const { fail, onCreated, t } = latest.current;
+      const current = articleRef.current;
+      const sent = formRef.current;
+      const count = changes.current;
+      const draft = current === null || current.status === 'draft';
+      const finalLevel = current !== null && APPROVED.includes(current.status) && current.actions.includes('edit');
+      setFormError('');
+      try {
+        const result = current === null
+          ? await createArticle(fieldsOf(sent))
+          : await updateArticle(current, { ...fieldsOf(sent), ...(finalLevel ? { securityLevel: sent.securityLevel, announce: sent.announce } : {}) });
+        articleRef.current = result.article;
+        setArticle(result.article);
+        savedChanges.current = count;
+        setDirty(changes.current !== count);
+        setFields({});
+        if (current === null) onCreated(result.article.id);
+        if (!quiet) setMessage(draft ? t.draftSaved : t.changesSaved);
+        return result.article;
+      } catch (error) {
+        fail(error);
+        return null;
+      }
+    };
+    const next = saveQueue.current.then(run);
+    saveQueue.current = next;
+    return next;
+  }, []);
+
+  /** The saved article with every change so far: waits for a save in flight, then saves what is left. */
+  const saveAll = async (): Promise<ManagedArticle | null> => {
+    await saveQueue.current;
+    return articleRef.current === null || changes.current !== savedChanges.current ? save(true) : articleRef.current;
+  };
 
   // Drafts are saved on the server a moment after the author stops typing.
   useEffect(() => {
@@ -183,14 +211,16 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   }, [dirty, form, isDraft, canEdit, save, t.draftSaved]);
 
   const change = (next: Partial<FormState>) => {
-    setForm((current) => ({ ...current, ...next }));
+    formRef.current = { ...formRef.current, ...next };
+    changes.current += 1;
+    setForm(formRef.current);
     setDirty(true);
     setMessage('');
   };
 
   /** FE-6: the server's rules first; it stays the authority. */
   const checked = (): boolean => {
-    const result = validateArticleInput(fieldsOf(form));
+    const result = validateArticleInput(fieldsOf(formRef.current));
     if (!result.ok) { showErrors(result.errors); return false; }
     return true;
   };
@@ -203,11 +233,11 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     setBusy(true);
     try {
       if (proposing && article) {
-        await proposeRevision(article, contentOf(form));
+        await proposeRevision(article, contentOf(formRef.current));
         onChanged();
         onDone(t.revisionSubmitted);
       } else if (canSubmit) {
-        const saved = dirty || article === null ? await save(true) : article;
+        const saved = await saveAll();
         if (!saved) return;
         await transitionArticle(saved, 'submit');
         onChanged();
