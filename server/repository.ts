@@ -6,7 +6,8 @@ import type {
   Article, ArticleCover, ArticleEvent, ArticleListItem, ArticleStatus, Category, DeletionRequest, ManagedArticle, ManagedCategory, RevisionContent,
 } from '../src/lib/articles';
 import type { RevisionStatus } from '../src/lib/articleRules';
-import { uploadIdsIn, uploadPath } from '../src/lib/uploads';
+import { uploadPath } from '../src/lib/uploads';
+import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
 import type { UploadExtension, UploadMimeType } from '../src/lib/uploads';
 import { nameKey } from '../src/lib/validation';
 import type { Db } from './db';
@@ -1058,11 +1059,13 @@ function setUses(db: Db, targetType: 'article' | 'revision', targetId: string, a
 
 /** An article's uses (UPL-2): the uploads its body names and its cover upload, found by the server. */
 function syncArticleUses(db: Db, articleId: string): void {
-  const row = db.prepare('SELECT body, cover_upload_id FROM articles WHERE id = ?').get(articleId) as { body: string; cover_upload_id: string | null } | undefined;
+  const row = db.prepare('SELECT body, cover_upload_id, cover_url FROM articles WHERE id = ?').get(articleId) as
+    { body: string; cover_upload_id: string | null; cover_url: string | null } | undefined;
   if (!row) return;
-  const ids = uploadIdsIn(row.body);
-  if (row.cover_upload_id && !ids.includes(row.cover_upload_id)) ids.push(row.cover_upload_id);
-  setUses(db, 'article', articleId, articleId, ids);
+  const ids = new Set(uploadIdsInMarkdown(row.body));
+  if (row.cover_url) for (const id of uploadIdsInUrl(row.cover_url)) ids.add(id);
+  if (row.cover_upload_id) ids.add(row.cover_upload_id);
+  setUses(db, 'article', articleId, articleId, [...ids]);
 }
 
 /** A revision's uses (UPL-2): the uploads its body names while it is open; none once it is closed. */
@@ -1071,7 +1074,7 @@ function syncRevisionUses(db: Db, revisionId: string): void {
     { article_id: string; content: string; status: RevisionStatus } | undefined;
   if (!row) return;
   const open = row.status === 'submitted' || row.status === 'changes_requested';
-  setUses(db, 'revision', revisionId, row.article_id, open ? uploadIdsIn((JSON.parse(row.content) as RevisionContent).body) : []);
+  setUses(db, 'revision', revisionId, row.article_id, open ? uploadIdsInMarkdown((JSON.parse(row.content) as RevisionContent).body) : []);
 }
 
 /** Every upload row (backups: each needs its file, BAK-3). */

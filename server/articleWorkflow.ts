@@ -17,7 +17,6 @@ import type { ArticleAction, ArticleViewer } from '../src/lib/articleRules';
 import { REVISION_FIELDS, utcToday } from '../src/lib/articles';
 import type { ArticleCounts, ArticleStatus, ManagedArticle, RevisionContent } from '../src/lib/articles';
 import { fieldError } from '../src/lib/errors';
-import { uploadIdsIn } from '../src/lib/uploads';
 import type { FieldError } from '../src/lib/errors';
 import { isUuidV4, validateArticleInput } from '../src/lib/validation';
 import type { ArticleInput } from '../src/lib/validation';
@@ -25,6 +24,15 @@ import type { AppContext } from './context';
 import { HttpError } from './http';
 import * as repo from './repository';
 import type { ArticleChanges, ArticleRecord, ArticleScope, ManagedArticlePosition } from './repository';
+import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
+
+/** The content `checkReferences()` reads: a body, and an article's cover. */
+type ReferencingContent = { body: string; coverUploadId?: string | null; coverUrl?: string | null };
+
+const coverUploadIds = (item: ReferencingContent) => [
+  ...(item.coverUploadId ? [item.coverUploadId] : []),
+  ...(item.coverUrl ? uploadIdsInUrl(item.coverUrl) : []),
+];
 
 /** Who acts: a member, or the Admin (the Articles tab, plan §3). */
 export type ArticleActor = { kind: 'member'; member: AdminMember } | { kind: 'admin'; username: string };
@@ -223,20 +231,19 @@ export class ArticleService {
    * so an Editor can edit an article that shows a Reporter's image. Anything else, a deleted or unknown upload
    * included, is `400 validation_failed` with `not_allowed` on the field that names it.
    */
-  private checkReferences(actor: ArticleActor, content: { body: string; coverUploadId?: string | null }, stored: { body: string; coverUploadId?: string | null }[]): void {
+  private checkReferences(actor: ArticleActor, content: ReferencingContent, stored: ReferencingContent[]): void {
     const known = new Set<string>();
-    for (const item of stored) {
-      for (const id of uploadIdsIn(item.body)) known.add(id);
-      if (item.coverUploadId) known.add(item.coverUploadId);
-    }
+    for (const item of stored) for (const id of [...uploadIdsInMarkdown(item.body), ...coverUploadIds(item)]) known.add(id);
     const added = (ids: string[]) => ids.filter((id) => !known.has(id));
-    const body = added(uploadIdsIn(content.body));
+    const body = added(uploadIdsInMarkdown(content.body));
     const cover = added(content.coverUploadId ? [content.coverUploadId] : []);
-    if (body.length === 0 && cover.length === 0) return;
-    const owned = actor.kind === 'member' ? repo.uploadsOwnedBy(this.db, [...body, ...cover], actor.member.id) : new Set<string>();
+    const coverUrl = added(content.coverUrl ? uploadIdsInUrl(content.coverUrl) : []);
+    if (body.length === 0 && cover.length === 0 && coverUrl.length === 0) return;
+    const owned = actor.kind === 'member' ? repo.uploadsOwnedBy(this.db, [...body, ...cover, ...coverUrl], actor.member.id) : new Set<string>();
     const errors: FieldError[] = [];
     if (body.some((id) => !owned.has(id))) errors.push(fieldError('body', 'not_allowed', 'The body'));
     if (cover.some((id) => !owned.has(id))) errors.push(fieldError('coverUploadId', 'not_allowed', 'The cover image'));
+    if (coverUrl.some((id) => !owned.has(id))) errors.push(fieldError('coverUrl', 'not_allowed', 'The cover image address'));
     if (errors.length) validation(errors);
   }
 

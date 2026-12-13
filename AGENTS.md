@@ -84,6 +84,7 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
 | `server/articleRoutes.ts` | Reading (#7, plan §6): `GET /api/articles/front-page`, `/older` (API-8 cursors) and `/{id}` at `readerLevel()` (`404` above it), `GET /api/categories`, and the Chief Editors' `/api/member/categories` routes (add, rename, retire and restore at a `version`, reorder) |
 | `server/articleWorkflow.ts`, `server/articleWriteRoutes.ts` | Writing and review (#8, plan §3, §4): `ArticleService` (drafts, submit, withdraw, redraft, discard; approve with scheduling, request changes, reject, publish now, unschedule, unpublish, republish, pin, unpin; edits in place with `409 revision_open`; Reporters' proposed edits; deletion, restore and deletion requests; the lists and header counts; every change at a `version` with an `article_events` row) and `scheduleArticleJob()` (every five minutes: publish due scheduled articles, purge deleted ones after 30 days; a data write, BAK-8); the `/api/member/articles*` routes and the Admin's `/api/admin/articles*` |
 | `server/images.ts` | Images (#9, spec §7.4, SEC-9): `detectImage()`/`checkImage()` (magic bytes, never SVG, `415 image_rejected`), `storeUpload()` (file, then row), `uploadAccess()` (who may read an upload on `GET /uploads/:name`, a `viewer` route that never reads the Admin cookie), `expireUploads()` and `scheduleUploadExpiry()` (hourly, a data write, UPL-3), `POST /api/member/uploads`, the Images tab's `/api/admin/images*` (UPL-4) and My images' `/api/member/images*` (UPL-5) |
+| `server/markdownUploads.ts` | The uploads an article's text and cover URL name (#9, UPL-2, SEC-9): `uploadIdsInMarkdown()` parses the text with the renderer's parser (`unified`, `remark-parse`, `remark-gfm`) and `uploadIdsInUrl()` resolves each address (dot segments, backslashes, percent-encoding, any host); the uses and `checkReferences()` both read it |
 | `server/members.ts`, `server/memberRoutes.ts` | Members (#6, §9.4): `MemberAuthService` (local sign-in, sessions with Remember me, MEM-11, the password change, sign-out on all devices; AGT sign-in: `verifyIam()` in the route's `prepare` step, outside the write lock, `completeIamLogin()` inside the data write), `applyRememberMeLimits()` (at startup and on every settings change) and `AdminMemberService` (the Members tab; every access change ends the member's sessions, AUTH-4); the `/api/member/*` routes, `/api/admin/members*` (with `POST …/{id}/logout`) and `GET /api/admin/iam` |
 | `server/iam.ts` | AGT sign-in (§9.5): `IamClient`, the only code that makes an outbound request (IAM-2), its answer mapping (IAM-4, IAM-5; the role from `iam.roleMap`, the security level as AGT IAM sends it), `iamStatus()` and `parseExpiresIn()` |
 | `server/adminRoutes.ts`, `server/logRoutes.ts` | Admin API: session, logout, password, settings, backup and restore; the log routes (`/api/admin/logs/*`), which never edit or delete audit entries |
@@ -166,7 +167,8 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
   an article above level 0 clears `announce` and unpins it in the same write. Request schemas refuse undeclared
   properties (`removeAdditional: false` in `server/app.ts`).
 - **Images (#9, spec §7.4, SEC-9):** uploads are checked by their bytes through `checkImage()`, never trusted by name
-  or declared type, never SVG. An article's uses of uploads (its body's `/uploads/<id>.<ext>` paths and its cover, an
+  or declared type, never SVG. An article's uses of uploads (the uploads its body and cover URL name, however the address is
+  written (`server/markdownUploads.ts`), its cover upload, an
   open proposed edit's body) are found by the server and kept in step by the repository in the write's transaction,
   with `unused_since`; never take them from the client. A content write may add only an upload its writer uploaded
   (`checkReferences()` in `ArticleService`, `400 not_allowed`); keep that check in every write that saves content. Who
@@ -189,7 +191,8 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
   Never skip or weaken a test to make a change pass (TEST-5).
 - **Dependencies:** a new runtime dependency needs a reason in the PR (STACK-1). Every dependency with an install script
   needs an `allowScripts` decision (`npm install-scripts approve|deny <pkg>`, STACK-7); `esbuild` and `better-sqlite3`
-  are approved. `react-markdown` and `remark-gfm` render article bodies (#7), as in the AGT Event Calendar;
+  are approved. `react-markdown` and `remark-gfm` render article bodies (#7), as in the AGT Event Calendar, and the
+  server reads the uploads a body names with `unified` and `remark-parse`, the same parser (#9);
   `@mdxeditor/editor` is the visual editor (#8, the deviation below), as in the AGT Knowledge Base.
 - Update `README.md` when a change affects setup, configuration or user-visible behaviour.
 - Commit subjects are short and imperative, with `Refs #<issue>` in the body when working from an issue.

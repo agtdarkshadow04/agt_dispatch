@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import type { MemberRole, SecurityLevel } from '../../src/lib/api';
@@ -252,6 +252,41 @@ describe('uses (UPL-2) and references (SEC-9)', () => {
     assert.deepEqual(publicArticle.cover, { url: own.url, alt: 'Own' });
   });
 
+  it('finds an upload however its address is written: entities, escapes, dot segments, percent-encoding, any host', async () => {
+    const f = await fixture();
+    const others = await upload(f, 'other');
+    const own = await upload(f);
+    const fields = (response: Response) => json<{ fields: { field: string; code: string }[] }>(response, 400).fields.map((item) => `${item.field}:${item.code}`);
+    const name = others.url.slice('/uploads/'.length);
+    const disguised = [
+      `[x](/upload&#115;/${name})`,
+      `[x](/uploads\\/${name})`,
+      `![x](/uploads/./${name})`,
+      `![x](/uploads/x/../${name})`,
+      `![x](/upload%73/${name})`,
+      `![x](/uploads%2f${name})`,
+      `![x](/uploads/%2e/${name})`,
+      `![x](https://dispatch.example/uploads/./${name})`,
+      `![x](//dispatch.example/uploads/${name.toUpperCase()})`,
+      `![x][ref]\n\n[ref]: /uploads/./${name}`,
+      `<https://dispatch.example/uploads/./${name}>`,
+    ];
+    for (const body of disguised) {
+      assert.deepEqual(fields(await call(f, 'reporter', 'POST', '/api/member/articles', draftBody(f, { body }))), ['body:not_allowed'], body);
+    }
+    assert.deepEqual(fields(await call(f, 'reporter', 'POST', '/api/member/articles',
+      draftBody(f, { coverUrl: `https://dispatch.example/uploads/./${name}`, coverAlt: 'x' }))), ['coverUrl:not_allowed']);
+    assert.notEqual(unusedSince(f, others.id), null, 'a refused write records nothing');
+
+    // The writer's own upload, written the same ways, is allowed and recorded as a use.
+    const ownName = own.url.slice('/uploads/'.length);
+    await draft(f, 'reporter', { body: `[x](/upload&#115;/${ownName})` });
+    assert.equal(unusedSince(f, own.id), null);
+    const coverOnly = await upload(f);
+    await draft(f, 'reporter', { coverUrl: `https://dispatch.example/uploads/./${coverOnly.url.slice('/uploads/'.length)}`, coverAlt: 'x' });
+    assert.equal(unusedSince(f, coverOnly.id), null);
+  });
+
   it('counts an open proposed edit\'s images until it is decided, and only its own uploader\'s', async () => {
     const f = await fixture();
     const own = await upload(f);
@@ -474,5 +509,29 @@ describe('backups (UPL-7, BAK-3)', () => {
     const refused = await restore(zip);
     assert.equal(refused.statusCode, 422, refused.body);
     assert.match(refused.json().message, /missing from the backup/);
+  });
+
+  it('leave out an image whose file is missing, with its uses and cover, so the archive stays restorable', async () => {
+    const f = await fixture();
+    const lost = await upload(f);
+    const kept = await upload(f);
+    const article = await published(f, { body: `![Lost](${lost.url}) ![Kept](${kept.url})`, coverUploadId: lost.id, coverAlt: 'Lost' });
+    rmSync(path.join(f.test.context.config.uploadsDir, lost.url.slice('/uploads/'.length)));
+
+    const backup = await call(f, 'admin', 'GET', '/api/admin/backup');
+    assert.equal(backup.statusCode, 200, backup.body);
+    const files = await zipFiles(f.test.dir, backup.rawPayload);
+    assert.deepEqual([...files.keys()].filter((name) => name.startsWith('uploads/')), [`uploads/${kept.id}.png`]);
+    const warning = f.test.context.logs.listServer({ source: 'backup', level: 'warn' }, 10).items;
+    assert.equal(warning.length, 1);
+    assert.match(warning[0].message, new RegExp(`1 image\\(s\\) have no stored file.*${lost.id}`));
+    assert.notEqual(getUpload(f.test.context.db, lost.id), null, 'the live database keeps the row');
+
+    const body = multipart({ action: 'restore' }, [{ name: 'backup', fileName: 'backup.zip', contentType: 'application/zip', data: backup.rawPayload }]);
+    const restored = await f.test.app.inject({ method: 'POST', url: '/api/admin/restore', payload: body.payload, headers: { ...CSRF, cookie: f.admin, ...body.headers } });
+    assert.equal(restored.statusCode, 200, restored.body);
+    assert.equal(getUpload(f.test.context.db, lost.id), null);
+    assert.equal(getUpload(f.test.context.db, kept.id)!.unusedSince, null);
+    assert.equal(getArticleRecord(f.test.context.db, article.id)!.coverUploadId, null);
   });
 });

@@ -117,7 +117,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     their level that shows it; its uploader; and whoever sees an article or an open proposed edit that uses it in the
     writing pages. Anyone else gets `404`, the Admin cookie too (the Admin previews through the Images tab's route).
     A writer may add only images they uploaded themselves (`400 validation_failed`, field code `not_allowed`).
-  - **Uses and expiry:** the server records which articles and open proposed edits use an image, in the same write;
+  - **Uses and expiry:** the server records which articles and open proposed edits use an image, in the same write,
+    reading the text's links, images and reference definitions as the renderer does, however their address is written
+    (entities, escapes, dot segments, percent-encoding, any host), and a cover URL that points at an image;
     an image unused for 24 hours is deleted by an hourly job (UPL-2, UPL-3).
   - **The Images tab's API** (UPL-4): `GET /api/admin/images` (with `unused` and `uploader` filters),
     `…/summary`, `…/{id}/file`, `DELETE /api/admin/images/{id}` (a cover that names it is emptied and the article's
@@ -126,5 +128,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - **My images' API** (UPL-5): `GET /api/member/images` and `DELETE /api/member/images/{id}`, for images used only
     in the member's own articles and proposed edits (`409 image_in_use` otherwise), while the dashboard setting
     `uploads.membersManage` (default on) is on (`403 member_images_closed` otherwise).
-  - **Backups** carry every stored image and no stray file; a restore refuses an archive missing one (BAK-3). Deleting
+  - **Backups** carry every stored image and no stray file; a restore refuses an archive missing one (BAK-3). An
+    image whose file is missing from `uploads/` is left out of the backup, with its uses and cover, and the server log
+    says so with a warning. Deleting
     an image never changes existing backups, and restoring an older one brings it back (UPL-7).

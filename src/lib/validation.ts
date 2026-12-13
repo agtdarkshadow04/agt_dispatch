@@ -202,7 +202,8 @@ export function validateArticleInput(raw: unknown, options: { draft?: boolean } 
   let coverUrl = '';
   if (coverUrlText) {
     const safe = safeHttpUrl(coverUrlText);
-    if (lengthOf(coverUrlText) > ARTICLE_LIMITS.coverUrl.max) {
+    // The limit applies to the address as stored: `safeHttpUrl()` percent-encodes, so it can be longer than typed.
+    if (lengthOf(coverUrlText) > ARTICLE_LIMITS.coverUrl.max || (safe !== null && lengthOf(safe) > ARTICLE_LIMITS.coverUrl.max)) {
       errors.push(fieldError('coverUrl', 'too_long', 'The cover image address', { max: ARTICLE_LIMITS.coverUrl.max }));
     } else if (!safe || !safe.startsWith('https:')) errors.push(fieldError('coverUrl', 'invalid_format', 'The cover image address'));
     else if (coverUploadId) errors.push(fieldError('coverUrl', 'not_allowed', 'The cover image address'));

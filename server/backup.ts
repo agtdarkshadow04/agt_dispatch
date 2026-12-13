@@ -103,6 +103,25 @@ function tempDir(context: AppContext, prefix: string): string {
   return dir;
 }
 
+/**
+ * Removes from a backup's snapshot the upload rows whose file is missing from `uploads/` (deleted by hand, or lost),
+ * with their uses and the covers that show them, so the archive stays restorable (BAK-3 refuses a row without its
+ * file). The live database keeps them. Returns the stored names left out.
+ */
+function dropMissingUploads(snapshotDb: Database.Database, uploadsDir: string): string[] {
+  const missing = storedUploads(snapshotDb)
+    .filter((upload) => !existsSync(path.join(uploadsDir, `${upload.id}.${upload.extension}`)));
+  if (missing.length === 0) return [];
+  const ids = JSON.stringify(missing.map((upload) => upload.id));
+  snapshotDb.transaction(() => {
+    snapshotDb.prepare(`UPDATE articles SET cover_upload_id = NULL, cover_alt = ''
+      WHERE cover_upload_id IN (SELECT value FROM json_each(?))`).run(ids);
+    snapshotDb.prepare('DELETE FROM upload_uses WHERE upload_id IN (SELECT value FROM json_each(?))').run(ids);
+    snapshotDb.prepare('DELETE FROM uploads WHERE id IN (SELECT value FROM json_each(?))').run(ids);
+  })();
+  return missing.map((upload) => `${upload.id}.${upload.extension}`);
+}
+
 /** The stored files the snapshot's upload rows name, sorted. */
 function uploadFiles(uploadsDir: string, snapshot: string): string[] {
   if (!existsSync(uploadsDir)) return [];
@@ -130,6 +149,13 @@ export async function createBackup(context: AppContext, options: { keep?: boolea
       // Sessions are never backed up (BAK-2, MEM-9).
       snapshotDb.prepare('DELETE FROM sessions').run();
       snapshotDb.prepare('DELETE FROM member_sessions').run();
+      const missing = dropMissingUploads(snapshotDb, context.config.uploadsDir);
+      if (missing.length > 0) {
+        context.logs.writeServer({
+          level: 'warn', source: 'backup', details: { missingFiles: missing.length },
+          message: `${missing.length} image(s) have no stored file and were left out of the backup, with their uses: ${missing.join(' ')}`,
+        });
+      }
       snapshotDb.pragma('journal_mode = DELETE');
       snapshotDb.exec('VACUUM');
     } finally {

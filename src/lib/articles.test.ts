@@ -81,6 +81,10 @@ describe('validateArticleInput (plan §5.1)', () => {
     assert.deepEqual(codes({ coverUrl: 'javascript:alert(1)', coverAlt: 'x' }), ['coverUrl:invalid_format']);
     assert.deepEqual(codes({ coverUrl: '/uploads/a.png', coverAlt: 'x' }), ['coverUrl:invalid_format']);
     assert.deepEqual(codes({ coverUrl: `https://a.example/${'x'.repeat(2000)}`, coverAlt: 'x' }), ['coverUrl:too_long']);
+    // 520 characters as typed, 3020 once percent-encoded: the limit is on the address as stored.
+    assert.deepEqual(codes({ coverUrl: `https://example.com/${'é'.repeat(500)}`, coverAlt: 'x' }), ['coverUrl:too_long']);
+    const encoded = validateArticleInput({ ...complete, coverUrl: `https://example.com/${'é'.repeat(300)}`, coverAlt: 'x' });
+    assert.ok(encoded.ok && encoded.value.coverUrl.length <= 2000);
     assert.deepEqual(codes({ coverUploadId: UUID, coverUrl: 'https://a.example/a.png', coverAlt: 'x' }), ['coverUrl:not_allowed']);
     assert.deepEqual(codes({ coverUrl: 'https://a.example/a.png', coverAlt: 'x'.repeat(301) }), ['coverAlt:too_long']);
     assert.deepEqual(codes({ coverUrl: 'https://a.example/a.png', coverAlt: 'two\nlines' }), ['coverAlt:invalid_format']);
