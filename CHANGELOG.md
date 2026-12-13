@@ -102,5 +102,6 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   dashboard's first tab: every article but drafts, at every security level, filtered by status, the review queue,
   deletion requests or deleted articles, each with its count. The Admin approves (at any level from 0 to 5), sends
   back, rejects, schedules, publishes, unpublishes, pins, deletes and restores articles and decides deletion requests,
-  but never edits an article's text or decides proposed edits. **API:** `GET /api/admin/civilizations`, every
+  but never edits an article's text or decides proposed edits (the review queue shows them, marked as an Editor's to
+  decide). **API:** `GET /api/admin/civilizations`, every
   civilization with whether the article form offers it.

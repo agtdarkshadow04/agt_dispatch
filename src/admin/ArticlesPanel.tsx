@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ManagedArticle } from '../lib/articles';
 import type { AdminArticleFilter, AdminArticlePage } from '../lib/writingApi';
 import { adminSource, listAdminArticles } from '../lib/writingApi';
@@ -31,6 +31,7 @@ export function ArticlesPanel() {
   const [counts, setCounts] = useState<Counts | null>(null);
   const source = useMemo(() => adminSource(filter), [filter]);
 
+  // Every page of the list brings the counts; after an action, which reloads no page, one short request refreshes them.
   const refreshCounts = useCallback(async () => {
     try {
       setCounts((await listAdminArticles('', null, undefined, 1)).counts);
@@ -38,9 +39,6 @@ export function ArticlesPanel() {
       // The list shows its own errors; the counts keep their last values.
     }
   }, []);
-  useEffect(() => {
-    void refreshCounts();
-  }, [refreshCounts]);
 
   const statuses = counts?.statuses ?? {};
   const all = STATUSES.reduce((sum, status) => sum + (statuses[status] ?? 0), 0);
@@ -68,6 +66,7 @@ export function ArticlesPanel() {
         </div>
         <ManagedArticles key={filter} view="admin" source={source} stays={(article) => stays(filter, article)} maxLevel={5}
           translations={pt} locale={locale} offsetMinutes={timeZoneOffset} onChanged={() => void refreshCounts()}
+          onLoaded={(page) => setCounts((page as AdminArticlePage).counts)}
           empty={t.noAdminArticles} cardHeadingLevel={3} />
       </section>
     </div>

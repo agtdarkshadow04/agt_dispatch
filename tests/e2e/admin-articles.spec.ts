@@ -124,6 +124,22 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
   await expect(panel.getByRole('status').filter({ hasText: 'Deletion request declined.' })).toBeVisible();
   await expect(asking).toHaveCount(0);
 
+  // A proposed edit in the Review list: the Admin sees it, nested below the card's title, but an Editor decides it.
+  const latest = await (await reporter.get(`/api/member/articles/${requestedId}`)).json() as { version: number };
+  const proposed = await reporter.put(`/api/member/articles/${requestedId}/revision`, {
+    headers: CSRF, data: { version: latest.version, title: `${requested} (corrected)` },
+  });
+  expect(proposed.status(), await proposed.text()).toBe(200);
+  await show.selectOption({ label: (await show.locator('option', { hasText: /^Review \(/ }).textContent()) ?? '' });
+  const revised = card(page, requested);
+  await expect(revised.getByRole('heading', { level: 3, name: requested })).toBeVisible();
+  await expect(revised).toContainText('An Editor decides this proposed edit.');
+  await expect(revised.getByRole('button', { name: /Accept the edit/ })).toHaveCount(0);
+  await revised.getByText('Proposed edit by').click();
+  await expect(revised.getByRole('heading', { level: 4, name: 'Title' })).toBeVisible();
+  const order = await new AxeBuilder({ page }).withRules(['heading-order']).analyze();
+  expect(order.violations.map((violation) => violation.nodes.map((node) => node.target.join(' ')).join(', '))).toEqual([]);
+
   await visitor.dispose();
   await reporter.dispose();
   await adminContext.close();

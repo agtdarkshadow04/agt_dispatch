@@ -315,7 +315,7 @@ Editors **Deletion requests** and **Deleted** ([the plan's](docs/PLAN.md) ยง3, ย
 **Articles** tab: every article but drafts, at every level, with a **Show** filter (all, the review queue, deletion
 requests, each status, deleted) and its counts. There you approve articles at any level, send them back, reject,
 schedule, publish, unpublish, pin, delete and restore them, and decide deletion requests; only members edit an
-article's text and decide proposed edits.
+article's text and decide proposed edits (the Review list shows them, marked as an Editor's to decide).
 
 Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
 are not signed in read level 0 only.

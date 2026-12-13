@@ -142,18 +142,20 @@ export function ManagedArticles({
   const [noteError, setNoteError] = useState('');
   const [approving, setApproving] = useState<ManagedArticle | null>(null);
 
+  // Read at call time, so a language change neither refetches the list nor leaves a later error in the old language.
+  const latest = useRef({ t, onLoaded });
+  latest.current = { t, onLoaded };
   const load = useCallback(async (cursor: string | null) => {
     try {
       const page = await source.list(cursor);
       setArticles((current) => (cursor ? [...current, ...page.items] : page.items));
       setNextCursor(page.nextCursor);
-      onLoaded?.(page);
+      latest.current.onLoaded?.(page);
     } catch (error) {
-      setProblem(errorText(error, t));
+      setProblem(errorText(error, latest.current.t));
     } finally {
       setLoading(false);
     }
-    // `onLoaded` and `t` are read at call time; a new source is a new list.
   }, [source]);
 
   useEffect(() => {
@@ -293,10 +295,11 @@ export function ManagedArticles({
                     </p>
                   )}
                   {(view === 'queue' || view === 'admin') && article.status === 'submitted' && article.summary && <p>{article.summary}</p>}
+                  {view === 'admin' && article.revision?.status === 'submitted' && !article.deletedAt && <p className="field-help">{t.revisionEditorDecides}</p>}
                   {article.revision && view !== 'deleted' && (
                     <details open={view === 'queue'}>
                       <summary>{formatTranslation(t.revisionBy, { name: article.revision.authorName })}</summary>
-                      <RevisionDiff article={article} proposed={article.revision.content} translations={t} />
+                      <RevisionDiff article={article} proposed={article.revision.content} translations={t} headingLevel={cardHeadingLevel + 1 as 3 | 4} />
                     </details>
                   )}
                   <details>
