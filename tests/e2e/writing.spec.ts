@@ -329,6 +329,52 @@ test.describe('writing and review', () => {
     expect(first.title).toBe('E2E first draft');
   });
 
+  test('a first save that ends after the member left the write page does not bring them back', async ({ page }) => {
+    await signInAs(page, 'writing.reporter');
+    const nav = page.getByRole('navigation', { name: 'Writing' });
+    // Hold each first save (POST) until the member has moved on: the server has no slow mode to ask for.
+    const releases: (() => void)[] = [];
+    await page.route('**/api/member/articles', async (route) => {
+      if (route.request().method() === 'POST') await new Promise<void>((resolve) => releases.push(resolve));
+      await route.continue();
+    });
+    const created = () => page.waitForResponse((response) => response.request().method() === 'POST'
+      && response.url().endsWith('/api/member/articles') && response.status() === 201);
+
+    // Left for My articles during the save.
+    await page.goto('/?page=write');
+    await page.getByLabel('Title').fill('E2E left behind');
+    await page.getByRole('textbox', { name: 'Text' }).fill('Saved after the member left.');
+    let posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/member/articles'));
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await posted;
+    await nav.getByRole('link', { name: /^My articles/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'My articles' })).toBeVisible();
+    let done = created();
+    releases.shift()!();
+    await done;
+    await expect(page).toHaveURL(/\?page=my-articles$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'My articles' })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\?page=write$/);
+
+    // A new article started during the save.
+    await page.getByLabel('Title').fill('E2E replaced form');
+    await page.getByRole('textbox', { name: 'Text' }).fill('Saved after Write an article.');
+    posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/member/articles'));
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await posted;
+    await nav.getByRole('link', { name: 'Write an article' }).click();
+    await expect(page.getByLabel('Title')).toHaveValue('');
+    done = created();
+    releases.shift()!();
+    await done;
+    await expect(page).toHaveURL(/\?page=write$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Write an article' })).toBeVisible();
+    await expect(page.getByLabel('Title')).toHaveValue('');
+    await page.unroute('**/api/member/articles');
+  });
+
   test('text typed during a save is saved too, and Submit waits for the save in flight', async ({ page }) => {
     await signInAs(page, 'writing.reporter');
     await page.goto('/?page=write');

@@ -51,31 +51,37 @@ function App() {
   const [counts, setCounts] = useState<ArticleCounts | null>(null);
   /** A status message for the next writing page, e.g. "Article submitted." on My articles. */
   const [handoff, setHandoff] = useState('');
-  /** A new key for every navigation to the write page, so a new article never reuses the last one's form. */
+  /**
+   * A new key for every navigation, so a write page is never reused: a new article never gets the last one's form,
+   * and a write page's late first save (`onCreated`) acts only while that page is still the one shown.
+   */
   const [writeKey, setWriteKey] = useState(0);
+  const writeKeyRef = useRef(0);
+  const nextWriteKey = useCallback(() => { writeKeyRef.current += 1; setWriteKey(writeKeyRef.current); }, []);
   const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const returnedHome = useRef(false);
   const translations = getTranslations(settings.locale);
 
   // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
   useEffect(() => {
-    const follow = () => { setHandoff(''); setWriteKey((key) => key + 1); setView(viewFromSearch(window.location.search)); };
+    const follow = () => { setHandoff(''); nextWriteKey(); setView(viewFromSearch(window.location.search)); };
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
-  }, []);
+  }, [nextWriteKey]);
 
   const navigate = useCallback((next: View) => {
     window.history.pushState(null, '', viewHref(next));
+    nextWriteKey();
     setView(next);
     setStatus('');
     setStatusError('');
     window.scrollTo(0, 0);
-  }, []);
+  }, [nextWriteKey]);
 
   const openSignIn = useCallback(() => navigate({ kind: 'page', page: 'login' }), [navigate]);
   const openArticle = useCallback((id: string) => navigate({ kind: 'article', id }), [navigate]);
   const openPage = useCallback((page: PageName) => { setHandoff(''); navigate({ kind: 'page', page }); }, [navigate]);
-  const openWrite = useCallback((id: string | null) => { setWriteKey((key) => key + 1); navigate({ kind: 'write', id }); }, [navigate]);
+  const openWrite = useCallback((id: string | null) => navigate({ kind: 'write', id }), [navigate]);
 
   const refreshCounts = useCallback(() => {
     if (!canWrite(member)) { setCounts(null); return; }
@@ -313,11 +319,13 @@ function App() {
             translations={translations}
             locale={settings.locale}
             offsetMinutes={offsetMinutes}
-            onCreated={(id) => {
+            onCreated={((pageKey) => (id: string) => {
+              // A first save that ends after the member left this page changes nothing: they are elsewhere now.
+              if (writeKeyRef.current !== pageKey) return;
               // The same page goes on editing the saved draft (same key); the header's Write an article starts anew.
               window.history.replaceState(null, '', writeHref(id));
               setView({ kind: 'write', id });
-            }}
+            })(writeKey)}
             onChanged={refreshCounts}
             onDone={(message) => { navigate({ kind: 'page', page: 'my-articles' }); setHandoff(message); }}
           />
