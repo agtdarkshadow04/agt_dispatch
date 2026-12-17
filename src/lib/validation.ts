@@ -83,6 +83,18 @@ export function displayNameError(displayName: string, field = 'displayName'): Fi
   return null;
 }
 
+/** A civilization's name (plan §5.3, FET-3): the same rule for a directory entry and one typed by hand. */
+export const CIVILIZATION_NAME_MAX = 100;
+
+/** A civilization name, trimmed: 1–100 characters, no control characters. Keyed by `nameKey()`. */
+export function civilizationNameError(name: string, field = 'name'): FieldError | null {
+  const value = name.trim();
+  if (!value) return fieldError(field, 'required', 'The civilization');
+  if (lengthOf(value) > CIVILIZATION_NAME_MAX) return fieldError(field, 'too_long', 'The civilization', { max: CIVILIZATION_NAME_MAX });
+  if (/\p{Cc}/u.test(value)) return fieldError(field, 'invalid_format', 'The civilization');
+  return null;
+}
+
 /** The form display names are compared in: NFC, lowercase, so "Ana" and "ANA" are the same name (plan §3). */
 export const nameKey = (name: string): string => name.trim().normalize('NFC').toLowerCase();
 

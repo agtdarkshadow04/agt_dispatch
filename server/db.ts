@@ -8,6 +8,7 @@ import articles from './migrations/0003_articles.sql';
 import writing from './migrations/0004_writing.sql';
 import images from './migrations/0005_images.sql';
 import discord from './migrations/0006_discord.sql';
+import listFetches from './migrations/0007_list_fetches.sql';
 
 export type Db = SqliteDatabase;
 
@@ -21,6 +22,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: '0004_writing', sql: writing },
   { version: 5, name: '0005_images', sql: images },
   { version: 6, name: '0006_discord', sql: discord },
+  { version: 7, name: '0007_list_fetches', sql: listFetches },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
@@ -28,7 +30,7 @@ export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 export const EXPECTED_TABLES = [
   'settings', 'admin', 'sessions', 'app_secrets', 'members', 'member_sessions',
   'categories', 'civilizations', 'articles', 'article_events', 'articles_fts',
-  'article_revisions', 'deletion_requests', 'uploads', 'upload_uses', 'discord_outbox',
+  'article_revisions', 'deletion_requests', 'uploads', 'upload_uses', 'discord_outbox', 'list_fetches',
 ];
 
 export function schemaVersion(db: Db): number {

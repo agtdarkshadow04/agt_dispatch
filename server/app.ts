@@ -14,6 +14,7 @@ import type { FieldError } from '../src/lib/errors';
 import type { PublicSettings } from '../src/lib/api';
 import { registerAdminRoutes } from './adminRoutes';
 import { registerArticleRoutes } from './articleRoutes';
+import { registerCivilizationRoutes } from './civilizations';
 import { registerDiscordRoutes } from './discord';
 import { registerDiscoveryRoutes } from './discoveryRoutes';
 import { registerArticleWriteRoutes } from './articleWriteRoutes';
@@ -353,6 +354,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   registerArticleWriteRoutes(app, context);
   registerImageRoutes(app, context);
   registerDiscordRoutes(app, context);
+  registerCivilizationRoutes(app, context);
 
   // ------------------------------------------------------------- built SPA
 

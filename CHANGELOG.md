@@ -190,3 +190,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   its messages waiting, sent and given up, **Send a test message**, and the latest messages given up with their
   article, attempts and translated reason. `GET /api/admin/discord` now returns each given-up message's
   `articleTitle`. The webhook URLs are never shown.
+- **Civilizations: the directory sync** ([#11](https://github.com/agtdarkshadow04/agt_dispatch/issues/11), plan §5.3,
+  spec §10.10):
+  - `POST /api/admin/civilizations/sync` fetches the AGT civilization directory (`civilizations.sourceUrl`, default
+    `https://civ.nms-agt.com/civilizations.csv`) and applies it. New entries arrive unselected and marked new;
+    entries that left the directory are marked no longer listed and stay offered while selected. Nothing is deleted,
+    and entries added by hand are never touched (FET-4).
+  - The request is made outside any data write: one `GET`, no credentials, no redirects, `civilizations.timeoutSeconds`
+    and `civilizations.maxBytes`. A failed sync changes nothing and records its reason code (FET-2, FET-3, FET-6).
+    One sync runs at a time (`409 fetch_running`); an empty `sourceUrl` turns syncing off (`409 fetch_unavailable`).
+  - `civilizations.syncIntervalHours` (dashboard, default 0) runs it on a schedule, never during a restore (FET-5).
+  - `GET /api/admin/civilizations` now returns each entry's `source`, `listed`, `isNew` and `lastSeenAt`, and the
+    sync's status (`fetch`).
+  - `POST /api/admin/civilizations/selection` selects or clears entries, and `POST /api/admin/civilizations/seen`
+    clears the New marks.
+  - Migration 0007 adds `list_fetches`, the sync's status.

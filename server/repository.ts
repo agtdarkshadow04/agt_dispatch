@@ -667,6 +667,109 @@ export function listCivilizations(db: Db, selectedOnly = false): { id: string; n
   return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1 }));
 }
 
+/** A civilization as the Admin's Civilizations tab lists it (#11, plan §5.3). */
+export interface AdminCivilization {
+  id: string;
+  name: string;
+  source: 'seed' | 'sync' | 'manual';
+  selected: boolean;
+  listed: boolean;
+  isNew: boolean;
+  lastSeenAt: string | null;
+}
+
+/** Every civilization in name order, with the sync's markers, for the Admin. */
+export function adminCivilizations(db: Db): AdminCivilization[] {
+  const rows = db.prepare(`SELECT id, name, source, selected, listed, is_new, last_seen_at FROM civilizations ORDER BY name_key, id`)
+    .all() as { id: string; name: string; source: AdminCivilization['source']; selected: number; listed: number; is_new: number; last_seen_at: string | null }[];
+  return rows.map((row) => ({
+    id: row.id, name: row.name, source: row.source, selected: row.selected === 1, listed: row.listed === 1,
+    isNew: row.is_new === 1, lastSeenAt: row.last_seen_at,
+  }));
+}
+
+/**
+ * Applies a fetched directory in one transaction (FET-4): a name not stored yet is added unselected and marked new; a
+ * stored entry the directory has is listed again; a stored entry it no longer has is marked as no longer listed. It
+ * never deletes an entry, never changes `selected` (what users see) and never touches an entry added by hand.
+ * `entries` are the directory's names with their `nameKey()`, without duplicate keys.
+ */
+export function applyCivilizationDirectory(db: Db, entries: { name: string; key: string }[], at = now()): { added: number; marked: number } {
+  assertDataWrite('applyCivilizationDirectory()');
+  return db.transaction(() => {
+    const stored = new Map((db.prepare('SELECT id, name_key, source, listed FROM civilizations').all() as
+      { id: string; name_key: string; source: string; listed: number }[]).map((row) => [row.name_key, row]));
+    const insert = db.prepare(`INSERT INTO civilizations (id, name, name_key, source, selected, listed, is_new, last_seen_at, created_at, updated_at)
+      VALUES (?, ?, ?, 'sync', 0, 1, 1, ?, ?, ?)`);
+    const seen = db.prepare('UPDATE civilizations SET listed = 1, last_seen_at = ?, updated_at = CASE WHEN listed = 1 THEN updated_at ELSE ? END WHERE id = ?');
+    const unlist = db.prepare('UPDATE civilizations SET listed = 0, updated_at = ? WHERE id = ?');
+    const keys = new Set<string>();
+    let added = 0;
+    for (const entry of entries) {
+      keys.add(entry.key);
+      const row = stored.get(entry.key);
+      if (!row) {
+        insert.run(randomUUID(), entry.name, entry.key, at, at, at);
+        added += 1;
+      } else if (row.source !== 'manual') {
+        seen.run(at, at, row.id);
+      }
+    }
+    let marked = 0;
+    for (const row of stored.values()) {
+      if (row.source !== 'manual' && row.listed === 1 && !keys.has(row.name_key)) {
+        unlist.run(at, row.id);
+        marked += 1;
+      }
+    }
+    return { added, marked };
+  })();
+}
+
+/** Selects or clears civilizations for the article form; either clears their New mark. Returns how many exist. */
+export function setCivilizationsSelected(db: Db, ids: string[], selected: boolean): number {
+  assertDataWrite('setCivilizationsSelected()');
+  const update = db.prepare('UPDATE civilizations SET selected = ?, is_new = 0, updated_at = ? WHERE id = ?');
+  const at = now();
+  return db.transaction(() => ids.reduce((count, id) => count + update.run(selected ? 1 : 0, at, id).changes, 0))();
+}
+
+/** Clears every New mark (the Admin has seen them). Returns how many. */
+export function clearNewCivilizations(db: Db): number {
+  assertDataWrite('clearNewCivilizations()');
+  return db.prepare('UPDATE civilizations SET is_new = 0, updated_at = ? WHERE is_new = 1').run(now()).changes;
+}
+
+/** A fetched list's status (FET-6). */
+export interface ListFetchStatus {
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  added: number;
+  marked: number;
+  lastError: string;
+}
+
+export function listFetchStatus(db: Db, list: 'civilizations'): ListFetchStatus {
+  const row = db.prepare(`SELECT last_attempt_at AS lastAttemptAt, last_success_at AS lastSuccessAt, added, marked, last_error AS lastError
+    FROM list_fetches WHERE list = ?`).get(list) as ListFetchStatus | undefined;
+  return row ?? { lastAttemptAt: null, lastSuccessAt: null, added: 0, marked: 0, lastError: '' };
+}
+
+/** Records a fetch, failed or not, in a short write of its own (FET-4, FET-6). A failure keeps the last success's counts. */
+export function recordListFetch(db: Db, list: 'civilizations', result: { ok: true; added: number; marked: number } | { ok: false; error: string }, at = now()): void {
+  assertDataWrite('recordListFetch()');
+  if (result.ok) {
+    db.prepare(`INSERT INTO list_fetches (list, last_attempt_at, last_success_at, added, marked, last_error, created_at, updated_at)
+      VALUES (@list, @at, @at, @added, @marked, '', @at, @at)
+      ON CONFLICT (list) DO UPDATE SET last_attempt_at = @at, last_success_at = @at, added = @added, marked = @marked, last_error = '', updated_at = @at`)
+      .run({ list, at, added: result.added, marked: result.marked });
+  } else {
+    db.prepare(`INSERT INTO list_fetches (list, last_attempt_at, last_error, created_at, updated_at) VALUES (@list, @at, @error, @at, @at)
+      ON CONFLICT (list) DO UPDATE SET last_attempt_at = @at, last_error = @error, updated_at = @at`)
+      .run({ list, at, error: result.error });
+  }
+}
+
 // ---------------------------------------------------------------- writing and review (#8, plan §3, §4, §9)
 // These read articles in every status for the writing pages, the review queue and the Admin's Articles tab. Who may
 // see which article is decided by `canSeeArticle()` (src/lib/articleRules.ts) and, for lists, by the scope's level.
