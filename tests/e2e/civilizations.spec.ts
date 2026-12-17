@@ -45,8 +45,26 @@ test('the Civilizations tab: sync, search, select and clear, mark seen, and a fa
     await expectNoAxeViolations(page, 'the Civilizations tab');
 
     // Sync now: 19 new entries arrive unselected and New; the 41 seed entries the cut lacks are marked, still selected.
+    // The list read after the sync is held until a checkbox change has settled: it is dropped, and read again.
+    let releaseList!: () => void;
+    const listHeld = new Promise<void>((resolve) => { releaseList = resolve; });
+    let listRequested!: () => void;
+    const listRequest = new Promise<void>((resolve) => { listRequested = resolve; });
+    await page.route('**/api/admin/civilizations', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      listRequested();
+      await listHeld;
+      await route.continue();
+    }, { times: 1 });
     await sync.getByRole('button', { name: 'Sync now' }).click();
     await expect(sync.getByRole('status')).toHaveText('Synced: the directory has 22 entries; 19 added, 41 no longer listed.');
+    await listRequest;
+    const portal = list.getByRole('checkbox', { name: 'Portal Insurance', exact: true });
+    await portal.uncheck();
+    await expect(list.getByRole('status')).toHaveText('Portal Insurance is no longer offered in the article form.');
+    releaseList();
+    await expect(list.getByText('63 entries · 43 selected · 19 new · 41 no longer listed')).toBeVisible();
+    await portal.check();
     await expect(list.getByText('63 entries · 44 selected · 19 new · 41 no longer listed')).toBeVisible();
     await expect(sync.getByText('(19 added, 41 no longer listed)')).toBeVisible();
 

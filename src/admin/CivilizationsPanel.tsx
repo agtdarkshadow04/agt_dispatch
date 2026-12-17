@@ -52,12 +52,14 @@ export function CivilizationsPanel() {
   // it is dropped, and the list is read again once every change has settled.
   const changes = useRef({ pending: 0, epoch: 0, reload: false });
 
-  const load = useCallback(async () => {
+  const load = useCallback(async function load(): Promise<void> {
     const epoch = changes.current.epoch;
     try {
       const next = await civilizationOverview();
       if (changes.current.pending > 0 || changes.current.epoch !== epoch) {
-        changes.current.reload = true;
+        // Read again once nothing is pending: now if every change has settled, else when the last one does.
+        if (changes.current.pending > 0) changes.current.reload = true;
+        else void load();
         return;
       }
       setOverview(next);
