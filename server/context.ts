@@ -16,6 +16,11 @@ export interface AppContext {
   setupPassword: string | null;
   /** `AGT_DISPATCH_IAM_API_KEY` (IAM-1, SEC-8): the App ID's API key for AGT sign-in, or null. */
   iamApiKey: string | null;
+  /**
+   * The Discord webhook URLs (DSC-1, SEC-8), checked at startup: `AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL` and
+   * `AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL`, or null. Never logged, stored, backed up or returned.
+   */
+  discordWebhooks: { announce: string | null; staff: string | null };
   version: string;
   /** The backup/restore operation lock and data-write barrier (BAK-8). */
   operation: OperationLock;

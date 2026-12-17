@@ -166,3 +166,20 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     the browser on `site.publicUrl` (or the page's own address), and **Copy link**, the only one restricted articles
     offer (SEC-13, SEC-14).
   - An **Atom feed** link in the footer while `site.publicUrl` is set.
+- **Discord: the server** ([#11](https://github.com/agtdarkshadow04/agt_dispatch/issues/11), plan §7, spec §10.9),
+  off by default, with two webhooks whose URLs are secrets in `.env`:
+  - **Announcements** (`AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL`, `discord.announce.enabled`): a level-0 article an
+    Editor ticked **Announce on Discord** for is posted once, when it first goes live (at approval, **Publish now** or
+    its scheduled day): its title, summary, cover image, Earth and AGT date, category and a link. Republishing never
+    announces again.
+  - **Staff messages** (`AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL`, `discord.staff.enabled`): a submitted article, a new
+    or resent proposed edit and a deletion request each tell Editors their kind, level and category, with a link to
+    the queue; never the title, text or author.
+  - Messages are queued in the change's own transaction (`discord_outbox`, migration 0006) and sent every 30 seconds
+    outside any data write, after checking the article may still be announced (DSC-4): up to 5 sends with backoff and
+    Discord's `retry_after`; text kept literal and cut to Discord's limits; no mentions (DSC-3). A restore gives up
+    every pending message.
+  - `GET /api/admin/discord` (each webhook's status and counts, the latest messages given up) and
+    `POST /api/admin/discord/test` (a test message now; `409 discord_unavailable` while not available) (DSC-5);
+    `discord.timeoutSeconds` (1–30, default 10) in `config.yaml`. A webhook URL that is set but not a Discord webhook
+    stops the server with one line naming the variable; one that is on but missing something is a startup warning.

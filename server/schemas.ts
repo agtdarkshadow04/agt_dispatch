@@ -365,6 +365,42 @@ export const IamStatusSchema = Type.Object({
   missing: Type.Array(Type.Union([Type.Literal('baseUrl'), Type.Literal('appId'), Type.Literal('apiKey')])),
 }, { description: 'AGT sign-in\'s status (IAM-1).' });
 
+// ------------------------------------------------------------------ Discord (#11, plan §7, DSC-5)
+
+const DiscordWebhookName = Type.Union([Type.Literal('announce'), Type.Literal('staff')], { description: '`announce`: level-0 articles; `staff`: messages to Editors.' });
+
+const OutboxCountsSchema = Type.Object({
+  pending: Type.Integer({ minimum: 0 }),
+  sent: Type.Integer({ minimum: 0 }),
+  failed: Type.Integer({ minimum: 0 }),
+}, { description: 'The webhook\'s messages by status.' });
+
+export const DiscordStatusSchema = Type.Object({
+  webhooks: Type.Array(Type.Object({
+    name: DiscordWebhookName,
+    enabled: Type.Boolean({ description: 'The effective `discord.<name>.enabled` setting.' }),
+    available: Type.Boolean({ description: 'Enabled, with its webhook URL and `site.publicUrl` set: messages are sent.' }),
+    missing: Type.Array(Type.Union([Type.Literal('webhookUrl'), Type.Literal('publicUrl')])),
+    counts: OutboxCountsSchema,
+  })),
+  failed: Type.Array(Type.Object({
+    id: Type.String(),
+    webhook: DiscordWebhookName,
+    event: Type.Union([Type.Literal('published'), Type.Literal('submitted'), Type.Literal('revision'), Type.Literal('deletion_request')]),
+    articleId: Type.String(),
+    attempts: Type.Integer({ minimum: 0 }),
+    error: Type.String({ description: 'The reason code: `timeout`, `network`, `rate_limited`, `http_<status>` or `restored`.' }),
+    updatedAt: Type.String({ format: 'date-time' }),
+  }), { description: 'The latest messages given up, newest first, without their text.' }),
+}, { description: 'Discord\'s status (DSC-5). Never the webhook URLs.' });
+
+export const DiscordTestBodySchema = Type.Object({ webhook: DiscordWebhookName }, { additionalProperties: false });
+
+export const DiscordTestResultSchema = Type.Object({
+  sent: Type.Boolean(),
+  error: Type.Union([Type.String(), Type.Null()], { description: 'The reason code when Discord did not take the message.' }),
+}, { description: 'What the test message did (DSC-5).' });
+
 // ------------------------------------------------------------------ articles and categories (#7, plan §4–§6)
 
 const IsoDate = Type.String({ description: 'A UTC calendar date, YYYY-MM-DD.' });

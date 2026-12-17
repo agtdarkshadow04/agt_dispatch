@@ -517,6 +517,8 @@ async function applyRestore(
       db.prepare('DELETE FROM sessions').run();
       // A restore signs every member out (MEM-9).
       db.prepare('DELETE FROM member_sessions').run();
+      // Restored messages are never sent: restoring an old backup must not post old news (DSC-4).
+      db.prepare("UPDATE discord_outbox SET status = 'failed', last_error = 'restored', updated_at = ? WHERE status = 'pending'").run(new Date().toISOString());
       hooks.inCommit?.();
     })();
   } catch (error) {

@@ -10,6 +10,7 @@ import { SCHEMA_VERSION } from './db';
 import type { Migration } from './db';
 import { LOG_SCHEMA_VERSION } from './logs';
 import { iamMissingName, iamStatus } from './iam';
+import { DISCORD_WEBHOOKS, discordMissingName, discordStatus } from './discord';
 import { getAdmin } from './repository';
 
 /**
@@ -92,6 +93,13 @@ export function logStartup(log: FastifyBaseLogger, context: AppContext, info: St
   }
 
   // IAM-1: AGT sign-in is on but cannot work; name what is missing, never a value.
+  for (const webhook of DISCORD_WEBHOOKS) {
+    const status = discordStatus(context, webhook);
+    if (status.enabled && !status.available) {
+      const missing = status.missing.map((item) => discordMissingName(webhook, item));
+      log.warn({ source: 'config', webhook, missing }, `Discord (${webhook}) is on but not available: set ${missing.join(', ')}.`);
+    }
+  }
   const iam = iamStatus(context);
   if (iam.enabled && !iam.available) {
     log.warn({ source: 'config', missing: iam.missing.map(iamMissingName) },

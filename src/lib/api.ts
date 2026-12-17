@@ -64,6 +64,14 @@ export interface IamStatus {
   missing: ('baseUrl' | 'appId' | 'apiKey')[];
 }
 
+/** One Discord webhook's status for the Admin (DSC-1, DSC-5). */
+export interface DiscordWebhookStatus {
+  name: 'announce' | 'staff';
+  enabled: boolean;
+  available: boolean;
+  missing: ('webhookUrl' | 'publicUrl')[];
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;

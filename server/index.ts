@@ -5,6 +5,7 @@ import { buildApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import type { AppContext } from './context';
 import { OperationLock } from './dataWrite';
+import { readDiscordWebhooks } from './discord';
 import { openDatabase } from './db';
 import type { Migration } from './db';
 import { LogStore, createLogger } from './logs';
@@ -36,6 +37,14 @@ async function main() {
     refuse(error instanceof ConfigError ? error : new Error(`Unable to load ${configPath}: ${(error as Error).message}`));
   }
 
+  // A webhook URL that is set but is not one refuses startup, naming the variable, never its value (DSC-1).
+  let discordWebhooks: AppContext['discordWebhooks'];
+  try {
+    discordWebhooks = readDiscordWebhooks(process.env);
+  } catch (error) {
+    refuse(error);
+  }
+
   const restoreFailed = restoreFailedError(config.dataDir);
   if (restoreFailed) refuse(restoreFailed);
 
@@ -63,6 +72,7 @@ async function main() {
     logs,
     setupPassword: setupPassword.value,
     iamApiKey: process.env.AGT_DISPATCH_IAM_API_KEY?.trim() || null,
+    discordWebhooks,
     operation: new OperationLock(),
     version: appVersion(root),
   };
