@@ -6,13 +6,16 @@ import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
 import type { ArticleCounts } from './lib/articles';
 import { getArticleCounts } from './lib/writingApi';
-import { pageHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
+import { pageHref, searchHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
 import type { PageName, View } from './lib/pages';
+import { emptySearch } from './lib/articleSearch';
+import type { SearchFilters } from './lib/articleSearch';
 import { loadSettings, resolveTimeZone, saveSettings } from './lib/settings';
 import { safeHttpUrl } from './lib/validation';
 import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
 import { ArticlePage } from './components/ArticlePage';
+import { AuthorPage } from './components/AuthorPage';
 import { DeletedArticlesPage, DeletionRequestsPage, MyArticlesPage, ReviewPage } from './components/ArticleLists';
 import { CategoriesPage } from './components/CategoriesPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -22,7 +25,9 @@ import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
+import { SearchPage } from './components/SearchPage';
 import { SignInPage } from './components/SignInPage';
+import { StatsPage } from './components/StatsPage';
 import { WritePage, canWrite } from './components/WritePage';
 import { MAX_IMAGE_BYTES } from './lib/uploads';
 
@@ -85,6 +90,8 @@ function App() {
   const openArticle = useCallback((id: string) => navigate({ kind: 'article', id }), [navigate]);
   const openPage = useCallback((page: PageName) => { setHandoff(''); navigate({ kind: 'page', page }); }, [navigate]);
   const openWrite = useCallback((id: string | null) => navigate({ kind: 'write', id }), [navigate]);
+  const openAuthor = useCallback((id: string) => navigate({ kind: 'author', id }), [navigate]);
+  const openSearch = useCallback((filters: SearchFilters) => navigate({ kind: 'search', filters }), [navigate]);
 
   const refreshCounts = useCallback(() => {
     if (!canWrite(member)) { setCounts(null); return; }
@@ -179,6 +186,11 @@ function App() {
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
   } : null;
+  const readingProps = {
+    translations, locale: settings.locale, showLevel: member != null, onOpenArticle: openArticle, onOpenAuthor: openAuthor,
+  };
+  /** The Atom feed exists only with `site.publicUrl` (#10). */
+  const hasFeed = publicSettings.publicUrl !== null;
   const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
 
   return (
@@ -265,6 +277,15 @@ function App() {
       <main id="main-content" className="main-content">
         <div role="status" className="member-status">{status && <p className="success-note">{status}</p>}</div>
         {statusError && <p className="error-note" role="alert">{statusError}</p>}
+        {!onLoginPage && (
+          <nav className="reading-nav" aria-label={translations.readingNav}>
+            <NavLink href="/" onNavigate={showHome} aria-current={view.kind === 'home' ? 'page' : undefined}>{translations.frontPageLink}</NavLink>
+            <NavLink href={searchHref(emptySearch())} onNavigate={() => openSearch(emptySearch())}
+              aria-current={view.kind === 'search' ? 'page' : undefined}>{translations.searchHeading}</NavLink>
+            <NavLink href={pageHref('stats')} onNavigate={() => openPage('stats')}
+              aria-current={view.kind === 'page' && view.page === 'stats' ? 'page' : undefined}>{translations.statsHeading}</NavLink>
+          </nav>
+        )}
         {writer && member && !onLoginPage && (
           <nav className="writing-nav" aria-label={translations.writingNav}>
             <NavLink href={writeHref(null)} onNavigate={() => openWrite(null)} aria-current={view.kind === 'write' && view.id === null ? 'page' : undefined}>
@@ -345,6 +366,14 @@ function App() {
           <MyImagesPage translations={translations} locale={settings.locale} offsetMinutes={offsetMinutes} />
         ) : view.kind === 'page' && view.page === 'categories' ? (
           <CategoriesPage translations={translations} onHome={showHome} />
+        ) : view.kind === 'search' ? (
+          readerKey !== 'pending' && <SearchPage {...readingProps} filters={view.filters} readerKey={readerKey} onSearch={openSearch} />
+        ) : view.kind === 'author' ? (
+          readerKey !== 'pending' && <AuthorPage key={view.id} {...readingProps} id={view.id} readerKey={readerKey} onHome={showHome} />
+        ) : view.kind === 'page' && view.page === 'stats' ? (
+          readerKey !== 'pending' && (
+            <StatsPage readerKey={readerKey} translations={translations} locale={settings.locale} onSearch={openSearch} onOpenAuthor={openAuthor} />
+          )
         ) : view.kind === 'article' ? (
           readerKey !== 'pending' && (
             <ArticlePage
@@ -355,6 +384,8 @@ function App() {
               offsetMinutes={offsetMinutes}
               showLevel={member != null}
               onHome={showHome}
+              onOpenAuthor={openAuthor}
+              publicUrl={publicSettings.publicUrl}
             />
           )
         ) : (
@@ -374,13 +405,7 @@ function App() {
             {readerKey === 'pending'
               ? <p className="loading-note" role="status">{translations.loadingArticles}</p>
               : (
-                <FrontPage
-                  readerKey={readerKey}
-                  translations={translations}
-                  locale={settings.locale}
-                  showLevel={member != null}
-                  onOpenArticle={openArticle}
-                />
+                <FrontPage readerKey={readerKey} {...readingProps} />
               )}
           </>
         )}
@@ -392,6 +417,7 @@ function App() {
             {supportUrl && (
               <a href={supportUrl} target="_blank" rel="noopener noreferrer">{translations.support}</a>
             )}
+            {hasFeed && <a href="/api/articles.atom" type="application/atom+xml">{translations.atomFeed}</a>}
           </nav>
         </div>
       </footer>

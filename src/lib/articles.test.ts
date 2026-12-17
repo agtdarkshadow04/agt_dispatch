@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agtDate, articleSummary, daysBefore, formatTimestamp, isIsoDate, markdownToText, utcToday } from './articles';
+import { agtDate, articleSummary, daysBefore, formatMonth, formatTimestamp, isIsoDate, monthRange, markdownToText, utcToday } from './articles';
 import { categoryNameError, validateArticleInput } from './validation';
 
 const UUID = '5f0c3a1e-2b4d-4c6e-8f10-123456789abc';
@@ -20,6 +20,18 @@ describe('dates (plan §5.1)', () => {
     assert.equal(daysBefore('2026-03-01', 1), '2026-02-28');
     assert.equal(daysBefore('2026-01-01', 0), '2026-01-01');
     assert.equal(utcToday(new Date('2026-05-04T23:59:59Z')), '2026-05-04');
+  });
+});
+
+describe('release months (#10)', () => {
+  it('names a month in the reader\'s language and gives its first and last day', () => {
+    assert.equal(formatMonth('3001-03', 'en'), 'March 3001');
+    assert.equal(formatMonth('3001-03', 'fr'), 'mars 3001');
+    assert.equal(formatMonth('nope', 'en'), 'nope');
+    assert.deepEqual(monthRange('3001-03'), { from: '3001-03-01', to: '3001-03-31' });
+    assert.deepEqual(monthRange('2024-02'), { from: '2024-02-01', to: '2024-02-29' });
+    assert.deepEqual(monthRange('2023-02'), { from: '2023-02-01', to: '2023-02-28' });
+    assert.deepEqual(monthRange('2026-12'), { from: '2026-12-01', to: '2026-12-31' });
   });
 });
 

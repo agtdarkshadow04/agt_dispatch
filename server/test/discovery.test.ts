@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, describe, it } from 'node:test';
 import type { SecurityLevel } from '../../src/lib/api';
 import { authMode } from '../authentication';
@@ -197,6 +198,35 @@ describe('statistics (plan §6)', () => {
     assert.equal(stats.authors.rows.length, STATS_TOP);
     assert.equal(stats.authors.distinct, STATS_TOP + 2);
     assert.deepEqual(stats.authors.rows[0], { id: null, name: 'Author 51', count: 2 });
+  });
+});
+
+describe('search choices (plan §6)', () => {
+  it('offers every category and civilization with a readable article, all of them, at the reader\'s level', async () => {
+    const test = await server();
+    const [first, second] = listCategories(test.context.db, true);
+    // More civilizations than the statistics list (STATS_TOP), which the 44 seeded ones are not.
+    const now = new Date().toISOString();
+    const add = test.context.db.prepare(`INSERT INTO civilizations (id, name, name_key, source, created_at, updated_at)
+      VALUES (?, ?, ?, 'manual', ?, ?)`);
+    for (let index = 0; index < 10; index += 1) add.run(randomUUID(), `Zz Extra ${index}`, `zz extra ${index}`, now, now);
+    const civilizations = listCivilizations(test.context.db, false);
+    assert.ok(civilizations.length > STATS_TOP + 1, 'enough civilizations');
+    for (const civilization of civilizations.slice(0, STATS_TOP + 1)) seedArticle(test, { categoryId: first.id, civilizationId: civilization.id });
+    const hidden = civilizations[STATS_TOP + 1];
+    seedArticle(test, { categoryId: second.id, civilizationId: hidden.id, securityLevel: 3 });
+    seedArticle(test, { categoryId: second.id, civilizationId: hidden.id, status: 'draft' });
+
+    const choices = (await get(test, '/api/articles/search-choices')).json();
+    assert.deepEqual(choices.categories, [{ id: first.id, name: first.name }]);
+    assert.equal(choices.civilizations.length, STATS_TOP + 1);
+    assert.ok(!choices.civilizations.some((row: { id: string }) => row.id === hidden.id));
+    const names = choices.civilizations.map((row: { name: string }) => row.name);
+    assert.deepEqual(names, [...names].sort((a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase())));
+
+    const higher = (await get(test, '/api/articles/search-choices', await reader(test, 3))).json();
+    assert.deepEqual(higher.categories.map((row: { id: string }) => row.id), [first.id, second.id]);
+    assert.ok(higher.civilizations.some((row: { id: string }) => row.id === hidden.id));
   });
 });
 

@@ -17,7 +17,7 @@ import { setting } from './context';
 import { HttpError } from './http';
 import { SECURITY, errorResponses } from './openapi';
 import * as repo from './repository';
-import { ArticleSearchQuery, ArticleSearchSchema, ArticleStatsSchema, AuthorPageQuery, AuthorPageSchema, binaryResponse } from './schemas';
+import { ArticleSearchQuery, ArticleSearchSchema, ArticleStatsSchema, AuthorPageQuery, AuthorPageSchema, SearchChoicesSchema, binaryResponse } from './schemas';
 
 /** How many civilizations and authors the statistics list; the rest are counted in `distinct`. */
 export const STATS_TOP = 50;
@@ -58,6 +58,15 @@ export function registerDiscoveryRoutes(fastify: FastifyInstance, context: AppCo
     });
     return { items: page.items, nextCursor: page.next ? encodeArticleCursor(page.next) : null, total: page.total };
   });
+
+  app.get('/api/articles/search-choices', {
+    config: { writesData: false },
+    schema: {
+      operationId: 'getSearchChoices', tags: ['articles'], security: SECURITY.viewer,
+      summary: 'Lists the categories and civilizations the search form offers: every one with an article the reader may read.',
+      response: { 200: SearchChoicesSchema, ...errorResponses },
+    },
+  }, async (request) => repo.searchChoices(context.db, readerLevel(request)));
 
   app.get('/api/articles/stats', {
     config: { writesData: false },

@@ -224,6 +224,19 @@ export function formatReleaseDate(date: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 }
 
+/** A release month (YYYY-MM) in the reader's language, e.g. "March 3001" (the statistics, #10). */
+export function formatMonth(month: string, locale: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return month;
+  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+}
+
+/** The first and last day of a release month (YYYY-MM), for a search over it. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [year, number] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+}
+
 /** The day of a UTC timestamp at the reader's UTC offset, in their language. */
 export function formatDay(timestamp: string, locale: string, offsetMinutes: number): string {
   const time = Date.parse(timestamp);

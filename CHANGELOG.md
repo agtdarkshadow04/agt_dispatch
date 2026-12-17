@@ -145,10 +145,24 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   result and count covers only the articles the reader may read:
   - **Search:** `GET /api/articles/search` with words over the title, summary, body and location (each word matched
     as the start of a word, all required, FTS5 syntax never passed through), release dates `from` and `to`, a
-    category and a civilization; newest first, paged with cursors (API-8), with the `total`.
+    category and a civilization; newest first, paged with cursors (API-8), with the `total`. `GET
+    /api/articles/search-choices` lists every category and civilization with an article the reader may read, for the
+    search form.
   - **Author pages:** `GET /api/authors/{id}`, a member's current name and their articles, newest first; `404` for a
     deleted member and for one whose articles the reader may read none of.
   - **Statistics:** `GET /api/articles/stats`, articles per release month, category, civilization and author (the 50
     with the most articles, and how many there are); a deleted member's articles count under their byline.
   - **Atom feed:** `GET /api/articles.atom` (RFC 4287), the 50 most recently published level-0 articles with absolute links on
     `site.publicUrl`; `404` while it is not set.
+- **Discovery: the pages** ([#10](https://github.com/agtdarkshadow04/agt_dispatch/issues/10), plan §6), linked
+  from a **Reading** bar under the header (Front page, Search, Statistics):
+  - **Search** (`?page=search&q=…&from=…&to=…&category=…&civilization=…`): words, release dates, and a category or
+    civilization chosen from all those of the articles the reader may read; checked in the browser with the server's rules
+    first (FE-6), kept in the address bar (FE-4), with the number found and **Show more articles**.
+  - **Author pages** (`?author=<member id>`): every byline links to its author's page, except a deleted member's.
+  - **Statistics** (`?page=stats`): tables per month, category, civilization and author, each row linking to the
+    articles it counts.
+  - **Share links** under each article: X, Reddit, Facebook and Bluesky for level-0 articles, as plain links built in
+    the browser on `site.publicUrl` (or the page's own address), and **Copy link**, the only one restricted articles
+    offer (SEC-13, SEC-14).
+  - An **Atom feed** link in the footer while `site.publicUrl` is set.

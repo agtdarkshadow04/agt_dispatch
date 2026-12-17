@@ -495,6 +495,13 @@ export const AuthorPageSchema = Type.Object({
   nextCursor: Nullable(Type.String()),
 });
 
+const ChoiceSchema = Type.Object({ id: Uuid, name: Type.String() });
+
+export const SearchChoicesSchema = Type.Object({
+  categories: Type.Array(ChoiceSchema, { description: 'Every category with an article the reader may read, in the categories\' order.' }),
+  civilizations: Type.Array(ChoiceSchema, { description: 'Every civilization with an article the reader may read, by name; never cut short.' }),
+});
+
 const StatRowSchema = Type.Object({
   id: Nullable(Uuid),
   name: Type.String(),

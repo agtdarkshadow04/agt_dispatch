@@ -581,6 +581,21 @@ export function articleStats(db: Db, level: number, top: number): {
   };
 }
 
+/**
+ * The search form's choices (#10): every category and every civilization with an article the reader may read, never
+ * cut short; categories in their order, civilizations by name.
+ */
+export function searchChoices(db: Db, level: number): { categories: { id: string; name: string }[]; civilizations: { id: string; name: string }[] } {
+  const params = { level };
+  return {
+    categories: db.prepare(`SELECT c.id, c.name FROM categories c WHERE EXISTS (SELECT 1 FROM articles a WHERE a.category_id = c.id AND ${READABLE})
+      ORDER BY c.position, c.id`).all(params) as { id: string; name: string }[],
+    civilizations: db.prepare(`SELECT v.id, v.name FROM civilizations v
+      WHERE EXISTS (SELECT 1 FROM articles a WHERE a.civilization_id = v.id AND ${READABLE}) ORDER BY v.name COLLATE NOCASE, v.id`)
+      .all(params) as { id: string; name: string }[],
+  };
+}
+
 /** An article as the Atom feed shows it: with its text, when it was published and when it last changed. */
 export interface FeedArticle extends ArticleListItem { body: string; publishedAt: string; updatedAt: string }
 
