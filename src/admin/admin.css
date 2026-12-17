@@ -448,3 +448,8 @@
   gap: 0.75rem;
   max-width: 32rem;
 }
+
+/* The Discord tab (#11): a missing setting's name, such as AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL, wraps at 300 px. */
+.discord-state {
+  overflow-wrap: anywhere;
+}

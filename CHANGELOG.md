@@ -185,3 +185,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     `POST /api/admin/discord/test` (a test message now; `409 discord_unavailable` while not available) (DSC-5);
     `discord.timeoutSeconds` (1–30, default 10) in `config.yaml`. A webhook URL that is set but not a Discord webhook
     stops the server with one line naming the variable; one that is on but missing something is a startup warning.
+- **Discord: the Admin's tab** ([#11](https://github.com/agtdarkshadow04/agt_dispatch/issues/11), plan §7, DSC-5): a
+  **Discord** tab after Members shows each webhook's state (on, off, or on without its URL or `site.publicUrl`, named),
+  its messages waiting, sent and given up, **Send a test message**, and the latest messages given up with their
+  article, attempts and translated reason. `GET /api/admin/discord` now returns each given-up message's
+  `articleTitle`. The webhook URLs are never shown.

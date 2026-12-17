@@ -1403,8 +1403,13 @@ export function outboxCounts(db: Db): Record<DiscordWebhook, Record<OutboxRow['s
 }
 
 /** The latest failed messages, newest first, for the Discord tab: no text, only what and why (DSC-5). */
-export function failedOutbox(db: Db, limit: number): OutboxRow[] {
-  return db.prepare(`${OUTBOX_SELECT} WHERE status = 'failed' ORDER BY updated_at DESC, id LIMIT ?`).all(limit) as OutboxRow[];
+/** The latest messages given up, newest first, with their article's title for the Discord tab. */
+export function failedOutbox(db: Db, limit: number): (OutboxRow & { articleTitle: string })[] {
+  return db.prepare(`SELECT o.id, o.webhook, o.event, o.article_id AS articleId, o.status, o.attempts,
+      o.next_attempt_at AS nextAttemptAt, o.last_error AS lastError, o.created_at AS createdAt, o.updated_at AS updatedAt,
+      a.title AS articleTitle
+    FROM discord_outbox o JOIN articles a ON a.id = o.article_id
+    WHERE o.status = 'failed' ORDER BY o.updated_at DESC, o.id LIMIT ?`).all(limit) as (OutboxRow & { articleTitle: string })[];
 }
 
 /** Whether a webhook has messages waiting. */
