@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { agtDate, formatReleaseDate } from '../lib/articles';
 import type { ArticleListItem, FrontPage as FrontPageData } from '../lib/articles';
 import { getFrontPage, getOlderArticles } from '../lib/articleApi';
 import { errorText } from '../lib/errors';
-import { articleHref } from '../lib/pages';
+import { articleHref, authorHref } from '../lib/pages';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
 import { NavLink } from './NavLink';
 
-interface ArticleListProps {
+export interface ArticleListProps {
   translations: Translations;
   locale: string;
   /** Whether to show each article's security level: signed-in members only (plan §6). */
   showLevel: boolean;
   onOpenArticle: (id: string) => void;
+  /** Opens an author's page (#10); bylines of deleted members are not links. */
+  onOpenAuthor: (id: string) => void;
 }
 
 /** The byline: the author's name, with their civilization when the article names one. */
@@ -24,10 +27,30 @@ export function byline(article: ArticleListItem, translations: Translations): st
 }
 
 /**
+ * The byline with the author's name linked to their page (`?author=<id>`, #10). A deleted member's byline (no `id`)
+ * stays text. The template is split at `{{name}}` before the civilization goes in, so no name can add a placeholder.
+ */
+export function Byline({ article, translations, onOpenAuthor }: { article: ArticleListItem; translations: Translations; onOpenAuthor: (id: string) => void }): ReactNode {
+  const authorId = article.author.id;
+  if (!authorId) return byline(article, translations);
+  const template = article.civilization ? translations.bylineCivilization : translations.byline;
+  const civilization = { civilization: article.civilization?.name ?? '' };
+  const [before, ...after] = template.split('{{name}}');
+  if (after.length === 0) return byline(article, translations);
+  return (
+    <>
+      {formatTranslation(before, civilization)}
+      <NavLink href={authorHref(authorId)} onNavigate={() => onOpenAuthor(authorId)} className="author-link">{article.author.name}</NavLink>
+      {formatTranslation(after.join('{{name}}'), civilization)}
+    </>
+  );
+}
+
+/**
  * The articles as a table: Earth and AGT date, title with summary, category, location, byline and, for members, the
  * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`).
  */
-function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle }: ArticleListProps & { articles: ArticleListItem[]; labelledBy: string }) {
+export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticleListProps & { articles: ArticleListItem[]; labelledBy: string }) {
   return (
     <table className="article-table" aria-labelledby={labelledBy}>
       <thead>
@@ -55,7 +78,7 @@ function ArticleTable({ articles, labelledBy, translations, locale, showLevel, o
             </td>
             <td data-label={translations.columnCategory}>{article.category.name}</td>
             <td data-label={translations.columnLocation}>{article.location || '–'}</td>
-            <td data-label={translations.columnAuthor}>{byline(article, translations)}</td>
+            <td data-label={translations.columnAuthor}><Byline article={article} translations={translations} onOpenAuthor={onOpenAuthor} /></td>
             {showLevel && <td data-label={translations.columnLevel}>{article.securityLevel}</td>}
           </tr>
         ))}
@@ -71,7 +94,7 @@ interface FrontPageProps extends ArticleListProps {
 
 /** The front page (plan §6): the pinned article, the recent articles, and Older articles, page by page (API-8). */
 export function FrontPage({ readerKey, ...list }: FrontPageProps) {
-  const { translations, locale, onOpenArticle } = list;
+  const { translations, locale, onOpenArticle, onOpenAuthor } = list;
   const [front, setFront] = useState<FrontPageData | null>(null);
   const [error, setError] = useState('');
   const [older, setOlder] = useState<ArticleListItem[] | null>(null);
@@ -137,7 +160,7 @@ export function FrontPage({ readerKey, ...list }: FrontPageProps) {
             <span>{formatTranslation(translations.agtDateValue, { date: agtDate(pinned.releaseDate) })}</span>
             <span>{pinned.category.name}</span>
             {pinned.location && <span>{pinned.location}</span>}
-            <span>{byline(pinned, translations)}</span>
+            <span><Byline article={pinned} translations={translations} onOpenAuthor={onOpenAuthor} /></span>
           </p>
         </section>
       )}

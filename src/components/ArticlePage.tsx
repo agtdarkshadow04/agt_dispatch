@@ -6,9 +6,10 @@ import { ApiError } from '../lib/client';
 import { errorText } from '../lib/errors';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
-import { byline } from './FrontPage';
+import { Byline } from './FrontPage';
 import { Markdown, SafeImage } from './Markdown';
 import { NavLink } from './NavLink';
+import { ShareLinks } from './ShareLinks';
 
 interface ArticlePageProps {
   id: string;
@@ -19,14 +20,17 @@ interface ArticlePageProps {
   offsetMinutes: number;
   showLevel: boolean;
   onHome: () => void;
+  onOpenAuthor: (id: string) => void;
+  /** `site.publicUrl`, for the share links' address (#10). */
+  publicUrl: string | null;
 }
 
 /**
  * One article (`?article=<id>`, plan §6): its cover image (#9), title, byline with the civilization, both dates, location, category, the
- * body through the one Markdown renderer (SEC-12), and "Updated" once an Editor has edited it. An article the reader
+ * body through the one Markdown renderer (SEC-12), "Updated" once an Editor has edited it, and the share links (#10). An article the reader
  * may not read looks exactly like one that does not exist (`404`).
  */
-export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes, showLevel, onHome }: ArticlePageProps) {
+export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes, showLevel, onHome, onOpenAuthor, publicUrl }: ArticlePageProps) {
   const [article, setArticle] = useState<Article | null>(null);
   const [error, setError] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -68,7 +72,7 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
       <header className="article-header">
         <p className="eyebrow">{article.category.name}</p>
         <h1 id="article-heading" ref={headingRef} tabIndex={-1}>{article.title}</h1>
-        <p className="article-byline">{byline(article, translations)}</p>
+        <p className="article-byline"><Byline article={article} translations={translations} onOpenAuthor={onOpenAuthor} /></p>
         <dl className="article-facts">
           <div>
             <dt>{translations.earthDate}</dt>
@@ -109,6 +113,7 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
           footnoteBack: translations.markdownFootnoteBack,
         }}
       >{article.body}</Markdown>
+      <ShareLinks article={article} translations={translations} publicUrl={publicUrl} />
     </article>
   );
 }

@@ -19,6 +19,8 @@ export interface TestArticle {
   pinned?: boolean;
   civilization?: string;
   authorName?: string;
+  /** The member who wrote it (#10's author pages); none, as for a deleted member, by default. */
+  authorId?: string;
 }
 
 const databaseFile = () => path.join(process.env.DISPATCH_E2E_DIR ?? '', 'data', 'agt-dispatch.sqlite');
@@ -34,14 +36,14 @@ export function seedArticles(articles: TestArticle[]): string[] {
     const insert = db.prepare(`INSERT INTO articles (id, status, author_id, author_name, title, summary, body, release_date,
         location, category_id, civilization_id, suggested_level, security_level, pinned, announce, published_at, version,
         created_at, updated_at)
-      VALUES (@id, @status, NULL, @authorName, @title, @summary, @body, @releaseDate, @location, @category, @civilization,
+      VALUES (@id, @status, @authorId, @authorName, @title, @summary, @body, @releaseDate, @location, @category, @civilization,
         @level, @securityLevel, @pinned, 0, @publishedAt, 1, @now, @now)`);
     const search = db.prepare('INSERT INTO articles_fts (article_id, title, summary, body, location) VALUES (?, ?, ?, ?, ?)');
     return db.transaction(() => articles.map((article) => {
       const id = randomUUID();
       const published = (article.status ?? 'published') === 'published';
       const row = {
-        id, now, category, status: article.status ?? 'published', authorName: article.authorName ?? 'E2E Reporter',
+        id, now, category, authorId: article.authorId ?? null, status: article.status ?? 'published', authorName: article.authorName ?? 'E2E Reporter',
         title: article.title, summary: article.summary ?? '', body: article.body ?? `The body of ${article.title}.`,
         releaseDate: article.releaseDate, location: article.location ?? '', level: article.level ?? 0,
         civilization: article.civilization ? civilizationId(article.civilization) : null,

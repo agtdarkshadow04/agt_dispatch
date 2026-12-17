@@ -502,7 +502,20 @@ Reporters and above add images to articles: an image in the text, or a **cover i
 
 ## Discovery
 
-- **Atom feed:** `/api/articles.atom` carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
+The **Reading** bar under the header leads to the front page, **Search** and **Statistics**.
+
+- **Search** (`?page=search`) finds articles by words (each word matches the start of a word in the title, summary,
+  text or location; all must match), a range of release dates, a category and a civilization. The search stays in the
+  address bar, so a search can be bookmarked or shared.
+- **Author pages** (`?author=<member id>`): every byline links to its author's page, with every article of theirs the
+  reader may read. **Statistics** (`?page=stats`) counts articles per month, category, civilization and author; each
+  row opens the articles it counts.
+- **Share links:** under each public (level-0) article, links to share it on X, Reddit, Facebook or Bluesky, and
+  **Copy link**. They are plain links that open those sites' share forms in a new tab; Dispatch contacts none of
+  them and loads none of their scripts. The address is built on `site.publicUrl`, or on the address the page was
+  opened at when it is not set. Restricted articles offer **Copy link** only: the link opens only for members who
+  may read the article.
+- **Atom feed:** `/api/articles.atom`, linked in the footer, carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
   newest first, with links on `site.publicUrl`. It exists only while `site.publicUrl` is set in `config.yaml`, since
   a feed needs absolute links; restricted articles are never in it, whoever asks.
 - **Search, author pages and statistics** cover only what the reader may read: a visitor searches and counts level-0

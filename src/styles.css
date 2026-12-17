@@ -927,6 +927,7 @@ a {
   color: #ff6b5e;
 }
 
+.reading-nav,
 .writing-nav {
   margin-bottom: 1.5rem;
   padding-bottom: 0.75rem;
@@ -936,11 +937,13 @@ a {
   border-bottom: 1px solid var(--line);
 }
 
+.reading-nav a,
 .writing-nav a {
   color: var(--agt-orange);
   font-weight: 700;
 }
 
+.reading-nav a[aria-current='page'],
 .writing-nav a[aria-current='page'] {
   color: #fff;
   text-decoration: underline;
@@ -1413,4 +1416,126 @@ a {
   .image-item {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Discovery (#10): search, author pages, statistics and share links. */
+.search-page,
+.author-page,
+.stats-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.article-search {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.article-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+
+.article-search select {
+  max-width: 100%;
+}
+
+.result-count {
+  font-weight: 700;
+}
+
+.author-link {
+  color: var(--agt-orange);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.5rem;
+}
+
+.stats-section h2 {
+  margin-bottom: 0.5rem;
+}
+
+.stats-total {
+  font-weight: 700;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.stats-table thead th {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+}
+
+.stats-table td {
+  width: 45%;
+}
+
+.stats-count {
+  display: inline-block;
+  min-width: 2.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-bar {
+  display: inline-block;
+  width: calc(100% - 3rem);
+  height: 0.5rem;
+  vertical-align: middle;
+  background: var(--line);
+}
+
+.stats-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--agt-orange);
+}
+
+.share-links {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.share-links h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+}
+
+.share-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-links .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
