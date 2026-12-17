@@ -464,9 +464,9 @@ waits for each of them.
 - **Published articles:** Editors and Chief Editors edit them in place, and the article shows when it was updated. A
   Reporter's edit of their own published article is a **proposed edit**: the published text stays until an Editor
   accepts it, and the Review list shows the changes line by line. While a proposed edit is open, nobody edits the
-  article in place: an Editor first accepts, sends back or rejects the proposed edit. Editors unpublish an article
-  and publish it again (it is never announced twice); Chief Editors pin one featured article to the top of the front
-  page.
+  article in place until the proposed edit is accepted or rejected, or its Reporter withdraws it; sending it back
+  leaves it open. Editors unpublish an article and publish it again (it is never announced twice); Chief Editors pin
+  one featured article to the top of the front page.
 - **Deleting:** once an article has been approved, only Chief Editors and the Admin delete it; its author may request
   deletion, with a reason. A deleted article disappears for everyone at once and can be restored from **Deleted** for
   30 days, after which it is removed for good, with its history.
