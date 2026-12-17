@@ -26,7 +26,7 @@ describe('brand assets (UI-15, UI-16)', () => {
   it('imports the base stylesheet first and never redefines its tokens or fonts', () => {
     const styles = readFileSync('src/styles.css', 'utf8');
     assert.match(styles, /^@import '\.\/agt-base\.css';\n/);
-    for (const file of ['src/styles.css', 'src/admin/admin.css']) {
+    for (const file of ['src/styles.css', 'src/admin/admin.css', 'src/embed/embed.css']) {
       const css = readFileSync(file, 'utf8');
       assert.doesNotMatch(css, /@font-face/, `${file} declares a font`);
       assert.doesNotMatch(css, /^\s*--(agt-[\w-]+|bg|surface[\w-]*|text|muted|line[\w-]*|radius[\w-]*|shadow)\s*:/m, `${file} redefines a token`);

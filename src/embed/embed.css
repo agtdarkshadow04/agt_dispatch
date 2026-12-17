@@ -1,0 +1,109 @@
+@import '../agt-base.css';
+
+/*
+ * The embed (#12, plan §8): a headline list in another site's frame. It uses the base stylesheet's tokens and fonts
+ * (UI-16) and adds only its own classes; it works from 280 px (EMB-3), below the base's 300 px page minimum.
+ */
+
+html,
+body {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* theme=transparent: the framing page's background shows through; the text keeps the dark theme's colours. */
+html[data-embed-theme='transparent'],
+html[data-embed-theme='transparent'] body {
+  background: transparent;
+}
+
+html[data-embed-theme='transparent'] body::before {
+  display: none;
+}
+
+.embed {
+  padding: 0.75rem;
+  color: var(--text);
+}
+
+.embed-heading {
+  margin: 0 0 0.5rem;
+  color: #fff;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.embed-message {
+  margin: 0.5rem 0;
+  color: var(--muted);
+}
+
+.embed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.embed-item {
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The thumbnail sits beside the text, and above it once the text would get narrower than 11rem (2× text, 280 px). */
+.embed-item.has-thumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: flex-start;
+}
+
+.embed-item.has-thumb .embed-text {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.embed-thumb {
+  display: block;
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.embed-thumb-fallback {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.embed-title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.embed-title a,
+.embed-more a {
+  color: var(--agt-orange);
+}
+
+.embed-dates {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.embed-summary {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.embed-more {
+  margin: 0.5rem 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}

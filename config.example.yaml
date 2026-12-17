@@ -124,6 +124,16 @@
   # syncIntervalHours: 0
 
 # ---------------------------------------------------------------------------
+# The embeddable headline list at /embed (spec 10.11). Only these origins may
+# show it in an <iframe>. Each entry is https://host or https://host:port; the
+# host may start with *. for its subdomains (http:// only for a loopback host).
+# '*' alone allows any site; [] allows none. Set your own sites if you run
+# AGT Dispatch outside the AGT. Can only be set here.
+# ---------------------------------------------------------------------------
+# embed:
+  # allowedOrigins: ['https://nms-agt.com', 'https://*.nms-agt.com']
+
+# ---------------------------------------------------------------------------
 # The settings below can also be edited in the admin dashboard, unless they
 # are defined here.
 # ---------------------------------------------------------------------------

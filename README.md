@@ -33,6 +33,7 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [Logs](#logs)
 - [Images](#images)
 - [Discovery](#discovery)
+- [Embedding headlines](#embedding-headlines)
 - [Content safety](#content-safety)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -273,6 +274,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `civilizations.sourceUrl` | `https://civ.nms-agt.com/civilizations.csv` | The AGT civilization directory's CSV that **Sync now** fetches (`https://`, or `http://` to a loopback host); `''` turns syncing off. See [Civilizations](#civilizations). |
 | `civilizations.timeoutSeconds` | `10` | How long to wait for the directory (1–30). |
 | `civilizations.maxBytes` | `1048576` | The largest answer read from the directory (1 KB to 10 MB). |
+| `embed.allowedOrigins` | `['https://nms-agt.com', 'https://*.nms-agt.com']` | The sites that may show the embed in a frame. See [Embedding headlines](#embedding-headlines). |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -595,9 +597,46 @@ The **Reading** bar under the header leads to the front page, **Search** and **S
   reader may read at least one of their articles; a deleted member's bylines stay as text. The API is in
   `docs/API.md`.
 
+## Embedding headlines
+
+Other sites can show Dispatch's latest public headlines in a frame. Paste this where they should appear, with your own
+address:
+
+```html
+<iframe src="https://dispatch.example.org/embed?count=5&images=1" title="AGT Dispatch headlines" width="100%" height="480"></iframe>
+```
+
+The embed lists the newest level-0 articles, with their Earth and AGT dates, title and summary; each headline opens
+the article in a new tab. It has no header, footer, sign-in or settings, keeps nothing in the browser, sends no
+cookie and asks search engines not to index it. It works in frames from 280 pixels wide. Its options, in the address:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `count` | How many headlines, 1–20 | `5` |
+| `category` | A category's ID (from `GET /api/categories`), to show only its articles | every category |
+| `images` | `1` shows each article's cover image as a thumbnail | no thumbnails |
+| `theme` | `dark`, or `transparent` to let the framing page's background show through. The text keeps the dark theme's light colours, so use `transparent` only on a dark background | `dark` |
+| `lang` | A language code: `en`, `fr`, `de`, `es`, `pt`, `it`, `th`, `zh`, `hi` or `ja` | the visitor's browser language, else English |
+
+An invalid value falls back to its default.
+
+**Which sites may frame it:** only the origins in `embed.allowedOrigins` (`config.yaml` only), by default
+`https://nms-agt.com` and its subdomains. **If you run Dispatch outside the AGT, set your own sites**, or the embed
+shows nowhere:
+
+```yaml
+embed:
+  allowedOrigins: ['https://example.org', 'https://*.example.org']
+```
+
+Each entry is `https://host` or `https://host:port`, written in lower case without a path; `*.` before a host with a dot allows
+its subdomains (not the host itself), and `http://` is allowed only for a loopback host. `['*']` lets any site frame
+it, `[]` none. An invalid entry stops the server from starting with one line naming it. Only the `/embed` page itself
+may be framed; every other page and response still refuses framing.
+
 ## Content safety
 
-- **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
+- **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Only the embed page, `/embed`, may be framed, by the sites `embed.allowedOrigins` lists; see [Embedding headlines](#embedding-headlines). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
 - **Links** from the settings are shown only when they are absolute `http:` or `https:` URLs, and open in a new tab with `rel="noopener noreferrer"`.
 - **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs and the app's own image paths (`/uploads/<id>.<ext>`); links open in a new tab with `rel="noopener noreferrer"`. Images load lazily and without a referrer; a broken image shows its alt text.
 - **External images:** an article may show images, and a cover image, from other sites by their `https:` address. Visitors' browsers load those images directly from their hosts, which then see the visitor's address; the app itself never fetches them.

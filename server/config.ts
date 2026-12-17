@@ -102,6 +102,10 @@ export const ConfigFileSchema = Type.Object({
     maxBytes: Type.Optional(Type.Integer({ minimum: 1024, maximum: 10_485_760 })),
     syncIntervalHours: Type.Optional(SYNC_INTERVAL_HOURS),
   }, { additionalProperties: false })),
+  // The embed (#12, plan §8, spec §10.11 EMB-2): the origins that may frame /embed; config file only.
+  embed: Type.Optional(Type.Object({
+    allowedOrigins: Type.Optional(Type.Array(Type.String({ maxLength: 300 }), { maxItems: 100 })),
+  }, { additionalProperties: false })),
   logs: Type.Optional(Type.Object({
     serverRetentionDays: Type.Optional(LOG_LIMITS.serverRetentionDays),
     serverMaxEntries: Type.Optional(LOG_LIMITS.serverMaxEntries),
@@ -177,10 +181,50 @@ export interface ResolvedConfig {
   discord: { timeoutSeconds: number };
   /** The civilization list's fetch (FET-1): `sourceUrl` is null when fetching is off. */
   civilizations: { sourceUrl: string | null; timeoutSeconds: number; maxBytes: number };
+  /** The embed (EMB-2): the origins that may frame `/embed`, `['*']` for any, `[]` for none. */
+  embed: { allowedOrigins: string[] };
 }
 
 /** The AGT civilization directory's CSV, the default `civilizations.sourceUrl` (FET-1, plan §5.3). */
 export const DEFAULT_CIVILIZATIONS_URL = 'https://civ.nms-agt.com/civilizations.csv';
+
+/** AGT's own sites, the default `embed.allowedOrigins` (plan §8): the wildcard does not match the bare domain. */
+export const DEFAULT_EMBED_ORIGINS = ['https://nms-agt.com', 'https://*.nms-agt.com'];
+
+/**
+ * `embed.allowedOrigins` (EMB-2, CFG-3): each entry `https://host` or `https://host:port`, where the host may start
+ * with `*.` for its subdomains; `http://` only for a loopback host; or the single entry `*`. Written as the browser
+ * writes an origin (lower case, no path, no default port), since `frame-ancestors` compares them as written.
+ */
+export function checkEmbedOrigins(origins: string[]): string[] {
+  if (origins.includes('*')) {
+    if (origins.length !== 1) throw new ConfigError('Invalid config.yaml: embed.allowedOrigins may hold * only on its own.');
+    return ['*'];
+  }
+  for (const origin of origins) {
+    const invalid = () => new ConfigError(`Invalid config.yaml: embed.allowedOrigins entry ${JSON.stringify(origin)} is not an origin `
+      + 'like https://example.org, https://*.example.org or https://example.org:8443 (http:// only for a loopback host).');
+    // Only the characters a host and port may hold, so nothing else (a `;`, a quote, a space) reaches the CSP.
+    const match = /^(https?):\/\/(\*\.)?([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d{1,5})?$/.exec(origin);
+    if (!match) throw invalid();
+    const [, scheme, wildcard = '', host, port = ''] = match;
+    const hostAndPort = `${host}${port}`;
+    // Each label 1–63 letters, digits or inner hyphens: no empty label, no leading or trailing dot or hyphen. A browser
+    // never reports an origin like `https://example.org.`, so such an entry would match nothing without a word.
+    if (!host.startsWith('[') && !host.split('.').every((label) => /^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(label))) throw invalid();
+    // A wildcard needs a host with a dot: `https://*.com` would let every .com site frame the embed.
+    if (wildcard && !host.includes('.')) throw invalid();
+    let url: URL;
+    try {
+      url = new URL(`${scheme}://${wildcard ? 'x.' : ''}${hostAndPort}`);
+    } catch {
+      throw invalid();
+    }
+    if (url.username || url.password || url.origin !== `${scheme}://${wildcard ? 'x.' : ''}${hostAndPort}`) throw invalid();
+    if (scheme === 'http' && (wildcard || !isLoopbackHost(url.hostname))) throw invalid();
+  }
+  return [...origins];
+}
 
 /** True for `localhost`, `127.0.0.0/8` and `::1` (IAM-2). */
 function isLoopbackHost(hostname: string): boolean {
@@ -313,6 +357,7 @@ export function resolveConfig(
       timeoutSeconds: file.civilizations?.timeoutSeconds ?? 10,
       maxBytes: file.civilizations?.maxBytes ?? 1_048_576,
     },
+    embed: { allowedOrigins: checkEmbedOrigins(file.embed?.allowedOrigins ?? DEFAULT_EMBED_ORIGINS) },
   };
 }
 

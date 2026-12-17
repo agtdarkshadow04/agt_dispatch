@@ -15,6 +15,7 @@ import type { PublicSettings } from '../src/lib/api';
 import { registerAdminRoutes } from './adminRoutes';
 import { registerArticleRoutes } from './articleRoutes';
 import { registerCivilizationRoutes } from './civilizations';
+import { EMBED_PATH, embedContentSecurityPolicy, registerEmbedRoutes } from './embed';
 import { registerDiscordRoutes } from './discord';
 import { registerDiscoveryRoutes } from './discoveryRoutes';
 import { registerArticleWriteRoutes } from './articleWriteRoutes';
@@ -160,10 +161,19 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
     },
   });
 
+  // Only the embed page's own HTML document may be framed, by the allowed origins (EMB-2); every other response,
+  // the embed's scripts, styles and API read included, keeps SEC-1 and SEC-2.
+  const frameOrigins = context.config.embed.allowedOrigins;
+  const embedPolicy = embedContentSecurityPolicy(CONTENT_SECURITY_POLICY, frameOrigins);
+  const isFramableEmbed = (request: FastifyRequest, statusCode: number) => frameOrigins.length > 0 && statusCode === 200
+    && (request.method === 'GET' || request.method === 'HEAD') && request.routeOptions.url === EMBED_PATH;
+
   app.addHook('onSend', async (request, reply, payload) => {
-    reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    const framable = isFramableEmbed(request, reply.statusCode);
+    reply.header('Content-Security-Policy', framable ? embedPolicy : CONTENT_SECURITY_POLICY);
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('X-Frame-Options', 'DENY');
+    if (framable) reply.removeHeader('X-Frame-Options');
+    else reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     const url = request.url;
@@ -355,6 +365,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   registerImageRoutes(app, context);
   registerDiscordRoutes(app, context);
   registerCivilizationRoutes(app, context);
+  registerEmbedRoutes(app, context);
 
   // ------------------------------------------------------------- built SPA
 
@@ -375,6 +386,10 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
     app.get('/', (_request, reply) => reply.header('Cache-Control', NO_STORE).sendFile('index.html'));
     app.get('/admin', (_request, reply) => reply.header('Cache-Control', NO_STORE).sendFile('admin.html'));
     app.get('/admin/', (_request, reply) => reply.redirect('/admin'));
+    // The embed (EMB-1): only at /embed. Its built file is never served under its own name, nor at /embed/.
+    app.get(EMBED_PATH, (_request, reply) => reply.header('Cache-Control', NO_STORE).sendFile('embed.html'));
+    app.get('/embed.html', (_request, reply) => reply.callNotFound());
+    app.get('/embed/', (_request, reply) => reply.callNotFound());
   }
 
   app.setNotFoundHandler((request, reply) => {
