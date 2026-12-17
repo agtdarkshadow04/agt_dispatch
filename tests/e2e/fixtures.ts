@@ -15,6 +15,8 @@ export const E2E_IAM_API_KEY = 'e2e-iam-api-key-0123';
 export const E2E_DISCORD_PORT = 4183;
 export const E2E_DISCORD_STAFF_WEBHOOK_URL = `http://127.0.0.1:${E2E_DISCORD_PORT}/api/webhooks/1000/e2e-staff-token`;
 
+export const E2E_DIRECTORY_PORT = 4184;
+
 /**
  * Collects console errors, uncaught page errors and CSP violations for every test, and fails the test if there are
  * any (TEST-6: no console errors and no CSP violations).

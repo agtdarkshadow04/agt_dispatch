@@ -205,3 +205,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   - `POST /api/admin/civilizations/selection` selects or clears entries, and `POST /api/admin/civilizations/seen`
     clears the New marks.
   - Migration 0007 adds `list_fetches`, the sync's status.
+- **Civilizations: the Admin's tab** ([#11](https://github.com/agtdarkshadow04/agt_dispatch/issues/11), plan §5.3,
+  FET-6): a **Civilizations** tab after Images lists every entry with a checkbox that offers it in the article form or
+  stops offering it, a name search and a filter (selected, not selected, new, no longer listed), **Select all shown**
+  and **Clear all shown** with a confirmation, and **Mark all as seen**. It shows the directory's address, the sync's
+  schedule, the last sync and the last successful one with their counts, the last failure's translated reason, and
+  **Sync now**.

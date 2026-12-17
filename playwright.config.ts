@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import {
-  E2E_DISCORD_PORT, E2E_DISCORD_STAFF_WEBHOOK_URL, E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD,
+  E2E_DIRECTORY_PORT, E2E_DISCORD_PORT, E2E_DISCORD_STAFF_WEBHOOK_URL, E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD,
 } from './tests/e2e/fixtures';
 
 /**
@@ -32,6 +32,9 @@ writeFileSync(path.join(dir, 'config.yaml'), [
   '  appId: app-e2e',
   '  roleMap:',
   '    SUBADMIN1: Editor',
+  // The civilization list syncs from the fake directory (civilizations.spec.ts, FET-7), never the real one.
+  'civilizations:',
+  `  sourceUrl: http://127.0.0.1:${E2E_DIRECTORY_PORT}/civilizations.csv`,
   '',
 ].join('\n'));
 
@@ -74,6 +77,15 @@ export default defineConfig({
       url: `http://127.0.0.1:${E2E_DISCORD_PORT}/health`,
       reuseExistingServer: false,
       env: { FAKE_DISCORD_PORT: String(E2E_DISCORD_PORT), PATH: process.env.PATH ?? '' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    // The fake civilization directory the Civilizations tab syncs from (civilizations.spec.ts, FET-7).
+    {
+      command: 'node tests/e2e/fake-directory.ts',
+      url: `http://127.0.0.1:${E2E_DIRECTORY_PORT}/health`,
+      reuseExistingServer: false,
+      env: { FAKE_DIRECTORY_PORT: String(E2E_DIRECTORY_PORT), PATH: process.env.PATH ?? '' },
       stdout: 'ignore',
       stderr: 'pipe',
     },

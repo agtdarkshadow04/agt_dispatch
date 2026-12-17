@@ -454,9 +454,15 @@ anyone. The webhook URLs are never logged, stored, backed up or returned.
 An article's byline can name a civilization. The article form offers only the civilizations the Admin selected; a new
 installation starts with the 44 current AGT affiliates selected.
 
+The Admin chooses them in the **Civilizations** tab: a checkbox per entry offers it or stops offering it, the search
+and the **Show** filter (selected, not selected, new, no longer listed) narrow the list, and **Select all shown** or
+**Clear all shown** change everything it shows, after a confirmation. **Mark all as seen** clears the **New** marks.
+The tab also shows the directory's address, the sync's schedule, the last sync with its counts or its failure, and
+**Sync now**.
+
 The list comes from the AGT civilization directory, `https://civ.nms-agt.com/civilizations.csv` by default
 (`civilizations.sourceUrl`; the `Civilization Name` column, about 900 entries). Nothing is fetched until the Admin
-syncs it (`POST /api/admin/civilizations/sync`), or `civilizations.syncIntervalHours` is above 0. A sync never changes
+syncs it (**Sync now**, `POST /api/admin/civilizations/sync`), or `civilizations.syncIntervalHours` is above 0. A sync never changes
 what members are offered:
 
 - an entry the directory adds arrives **unselected** and marked **New**;
@@ -466,7 +472,7 @@ what members are offered:
 
 The request is one `GET` with no cookies or credentials, no redirects, a timeout and a size limit, made outside any
 data write. A sync that fails (an error status, another media type, text that is not UTF-8, a row that is not a valid
-name, an answer over `civilizations.maxBytes`) changes nothing; its reason is shown with the list and logged (source
+name, an answer over `civilizations.maxBytes`) changes nothing; its reason is shown on the tab and logged (source
 `fetch`). Set `civilizations.sourceUrl: ''` to turn syncing off.
 
 ## Backup & restore

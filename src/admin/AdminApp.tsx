@@ -7,6 +7,7 @@ import { AccountPanel } from './AccountPanel';
 import { ArticlesPanel } from './ArticlesPanel';
 import { AuditLogPanel } from './AuditLogPanel';
 import { BackupPanel } from './BackupPanel';
+import { CivilizationsPanel } from './CivilizationsPanel';
 import { DiscordPanel } from './DiscordPanel';
 import { ImagesPanel } from './ImagesPanel';
 import { MembersPanel } from './MembersPanel';
@@ -24,7 +25,7 @@ type Phase =
   | { kind: 'dashboard'; username: string; setupPasswordStillSet: boolean; version: string };
 
 /** The standard tabs in the order of UI-8; resource tabs come first as the app gains them. */
-const TABS = ['articles', 'images', 'members', 'discord', 'settings', 'serverLog', 'auditLog', 'backup', 'account'] as const;
+const TABS = ['articles', 'images', 'civilizations', 'members', 'discord', 'settings', 'serverLog', 'auditLog', 'backup', 'account'] as const;
 type Tab = (typeof TABS)[number];
 
 function SetupScreen({ configured, onDone }: { configured: boolean; onDone: () => void }) {
@@ -217,6 +218,7 @@ export function AdminApp() {
   const tabLabels: Record<Tab, string> = {
     articles: t.tabArticles,
     images: t.tabImages,
+    civilizations: t.tabCivilizations,
     members: t.tabMembers,
     discord: t.tabDiscord,
     settings: t.tabSettings,
@@ -286,6 +288,7 @@ export function AdminApp() {
               <div id="admin-tab-panel" role="tabpanel" aria-label={tabLabels[tab]}>
                 {tab === 'articles' && <ArticlesPanel />}
                 {tab === 'images' && <ImagesPanel />}
+                {tab === 'civilizations' && <CivilizationsPanel />}
                 {tab === 'members' && <MembersPanel />}
                 {tab === 'discord' && <DiscordPanel />}
                 {tab === 'settings' && <SettingsPanel />}

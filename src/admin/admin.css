@@ -453,3 +453,34 @@
 .discord-state {
   overflow-wrap: anywhere;
 }
+
+/* The Civilizations tab (#11): one row per entry, its checkbox and name, then its markers. */
+.civilization-source {
+  overflow-wrap: anywhere;
+}
+
+.civilization-list {
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  list-style: none;
+}
+
+.civilization-row {
+  padding: 0.45rem 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.civilization-name {
+  overflow-wrap: anywhere;
+}
+
+.civilization-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
