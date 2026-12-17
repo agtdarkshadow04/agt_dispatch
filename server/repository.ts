@@ -1323,3 +1323,104 @@ export function deleteUnusedUploads(db: Db, before: string | null): { id: string
     RETURNING id, extension, size_bytes`).all(before, before) as { id: string; extension: UploadExtension; size_bytes: number }[])
     .map((row) => ({ id: row.id, extension: row.extension, sizeBytes: row.size_bytes }));
 }
+
+// ---------------------------------------------------------------- Discord outbox (#11, plan §7, DSC-4)
+
+export type DiscordWebhook = 'announce' | 'staff';
+export type DiscordEvent = 'published' | 'submitted' | 'revision' | 'deletion_request';
+
+export interface OutboxRow {
+  id: string;
+  webhook: DiscordWebhook;
+  event: DiscordEvent;
+  articleId: string;
+  status: 'pending' | 'sent' | 'failed';
+  attempts: number;
+  nextAttemptAt: string;
+  lastError: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const OUTBOX_SELECT = `SELECT id, webhook, event, article_id AS articleId, status, attempts, next_attempt_at AS nextAttemptAt,
+  last_error AS lastError, created_at AS createdAt, updated_at AS updatedAt FROM discord_outbox`;
+
+/**
+ * Queues a message in the event's own transaction. An article is announced once: a second announcement of it is
+ * ignored (the partial unique index). Returns whether a row was added.
+ */
+export function insertOutbox(db: Db, message: { webhook: DiscordWebhook; event: DiscordEvent; articleId: string }): boolean {
+  assertDataWrite('insertOutbox()');
+  const at = now();
+  return db.prepare(`INSERT INTO discord_outbox (id, webhook, event, article_id, status, attempts, next_attempt_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?) ON CONFLICT DO NOTHING`)
+    .run(randomUUID(), message.webhook, message.event, message.articleId, at, at, at).changes > 0;
+}
+
+/** Whether an article was ever queued for announcement, sent or not. */
+export function wasAnnounced(db: Db, articleId: string): boolean {
+  return db.prepare("SELECT 1 FROM discord_outbox WHERE webhook = 'announce' AND article_id = ?").get(articleId) !== undefined;
+}
+
+/** The pending messages of a webhook due at `at`, oldest first. */
+export function dueOutbox(db: Db, webhook: DiscordWebhook, at: string, limit: number): OutboxRow[] {
+  return db.prepare(`${OUTBOX_SELECT} WHERE status = 'pending' AND webhook = ? AND next_attempt_at <= ?
+    ORDER BY next_attempt_at, created_at, id LIMIT ?`).all(webhook, at, limit) as OutboxRow[];
+}
+
+/** Drops a message that may no longer be sent (the check before sending, DSC-4). */
+export function deleteOutbox(db: Db, id: string): void {
+  assertDataWrite('deleteOutbox()');
+  db.prepare('DELETE FROM discord_outbox WHERE id = ?').run(id);
+}
+
+/**
+ * Claims a message before it is sent (DSC-4): counts the send and moves its next attempt to after the backoff, so a
+ * result that cannot be recorded never makes the next run post an accepted message again at once.
+ */
+export function claimOutbox(db: Db, id: string, nextAttemptAt: string): void {
+  assertDataWrite('claimOutbox()');
+  db.prepare(`UPDATE discord_outbox SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'`)
+    .run(nextAttemptAt, now(), id);
+}
+
+/** Records the result of a claimed send: `sent`, `pending` again (at the claim's next attempt unless given), or `failed`. */
+export function recordOutboxAttempt(db: Db, id: string, result: { status: OutboxRow['status']; error: string; nextAttemptAt?: string }): void {
+  assertDataWrite('recordOutboxAttempt()');
+  db.prepare(`UPDATE discord_outbox SET status = ?, last_error = ?, next_attempt_at = coalesce(?, next_attempt_at), updated_at = ?
+    WHERE id = ? AND status = 'pending'`).run(result.status, result.error, result.nextAttemptAt ?? null, now(), id);
+}
+
+/** Each webhook's messages by status (DSC-5). */
+export function outboxCounts(db: Db): Record<DiscordWebhook, Record<OutboxRow['status'], number>> {
+  const counts: Record<DiscordWebhook, Record<OutboxRow['status'], number>> = {
+    announce: { pending: 0, sent: 0, failed: 0 }, staff: { pending: 0, sent: 0, failed: 0 },
+  };
+  const rows = db.prepare('SELECT webhook, status, count(*) AS n FROM discord_outbox GROUP BY webhook, status')
+    .all() as { webhook: DiscordWebhook; status: OutboxRow['status']; n: number }[];
+  for (const row of rows) counts[row.webhook][row.status] = row.n;
+  return counts;
+}
+
+/** The latest failed messages, newest first, for the Discord tab: no text, only what and why (DSC-5). */
+export function failedOutbox(db: Db, limit: number): OutboxRow[] {
+  return db.prepare(`${OUTBOX_SELECT} WHERE status = 'failed' ORDER BY updated_at DESC, id LIMIT ?`).all(limit) as OutboxRow[];
+}
+
+/** Whether a webhook has messages waiting. */
+export function hasPendingOutbox(db: Db, webhook: DiscordWebhook): boolean {
+  return db.prepare("SELECT 1 FROM discord_outbox WHERE webhook = ? AND status = 'pending' LIMIT 1").get(webhook) !== undefined;
+}
+
+/** Gives up a webhook's waiting messages, e.g. once it is turned off (DSC-4). Returns how many. */
+export function failWebhookOutbox(db: Db, webhook: DiscordWebhook, reason: string): number {
+  assertDataWrite('failWebhookOutbox()');
+  return db.prepare("UPDATE discord_outbox SET status = 'failed', last_error = ?, updated_at = ? WHERE webhook = ? AND status = 'pending'")
+    .run(reason, now(), webhook).changes;
+}
+
+/** A restore stops every pending message of the restored data (DSC-4). Returns how many. */
+export function failPendingOutbox(db: Db, reason: string): number {
+  assertDataWrite('failPendingOutbox()');
+  return db.prepare("UPDATE discord_outbox SET status = 'failed', last_error = ?, updated_at = ? WHERE status = 'pending'").run(reason, now()).changes;
+}

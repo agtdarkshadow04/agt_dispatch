@@ -264,7 +264,7 @@ describe('server log', () => {
     const config = resolveConfig(parseConfigText(''), null, path.join(dir, 'config.yaml'), dir);
     const logs = LogStore.open(config.logDatabaseFile, (migration) => logMigrations.push(migration));
     const db = openDatabase(config.databaseFile, { onMigration: (migration) => migrations.push(migration) });
-    const context: AppContext = { config, db, logs, setupPassword: null, iamApiKey: null, version: '9.9.9', operation: new OperationLock() };
+    const context: AppContext = { config, db, logs, setupPassword: null, iamApiKey: null, discordWebhooks: { announce: null, staff: null }, version: '9.9.9', operation: new OperationLock() };
     let stdout = '';
     const sink = new Writable({ write(chunk, _encoding, done) { stdout += String(chunk); done(); } });
     try {

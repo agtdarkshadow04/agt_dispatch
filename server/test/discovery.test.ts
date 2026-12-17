@@ -266,8 +266,9 @@ describe('Atom feed (plan §6, RFC 4287)', () => {
 
   it(`carries at most ${ATOM_ENTRIES} entries, and the last edit as an entry's update`, async () => {
     const test = await server('site:\n  publicUrl: https://dispatch.example.org\n');
-    const ids = Array.from({ length: ATOM_ENTRIES + 1 }, (_, index) => seedArticle(test, { title: `Entry ${index}`, publishedAt: '2026-01-01T00:00:00.000Z' }));
-    const edited = ids.at(-1)!;
+    Array.from({ length: ATOM_ENTRIES }, (_, index) => seedArticle(test, { title: `Entry ${index}`, publishedAt: '2026-01-01T00:00:00.000Z' }));
+    // Published last, so it is always among the entries (ties are broken by the random ID).
+    const edited = seedArticle(test, { title: 'Edited entry', publishedAt: '2026-01-02T00:00:00.000Z' });
     const record = test.context.db.prepare('SELECT version FROM articles WHERE id = ?').get(edited) as { version: number };
     asOperationOwner(() => updateArticle(test.context.db, edited, record.version, { lastEditedAt: '2026-05-01T10:00:00.000Z' }));
     const xml = (await get(test, '/api/articles.atom')).body;

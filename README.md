@@ -27,6 +27,7 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [Admin dashboard](#admin-dashboard)
 - [Members](#members)
 - [AGT sign-in](#agt-sign-in)
+- [Discord](#discord)
 - [Backup & restore](#backup--restore)
 - [Logs](#logs)
 - [Images](#images)
@@ -267,6 +268,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `iam.timeoutSeconds` | `10` | How long to wait for AGT IAM's answer (1–60). |
 | `iam.defaultRole` | `Reader` | The role of an AGT IAM tier `iam.roleMap` does not list. |
 | `iam.roleMap` | `{}` | AGT IAM tier → role (`Reader`, `Reporter`, `Editor` or `Chief Editor`), as AGT IAM sends the tier, case included. See [AGT sign-in](#agt-sign-in). |
+| `discord.timeoutSeconds` | `10` | How long to wait for Discord's answer (1–30). See [Discord](#discord). |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -280,6 +282,8 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `session.rememberMe` | `false` | Offer **Keep me signed in on this device** on the sign-in page. See [Remember me](#remember-me). |
 | `session.rememberMeDays` | `30` | How long a remembered sign-in lasts (1–90 days). |
 | `iam.enabled` | `false` | [AGT sign-in](#agt-sign-in). Turning it off signs every AGT member out. |
+| `discord.announce.enabled` | `false` | [Discord](#discord) announcements of level-0 articles. |
+| `discord.staff.enabled` | `false` | [Discord](#discord) messages to Editors. |
 | `uploads.maxImageBytes` | `10485760` | Largest image a member may upload (1 KB to 10 MB). See [Images](#images). |
 | `uploads.membersManage` | `true` | Members list and delete their own images. See [Images](#images). |
 | `backup.maxZipBytes` | `209715200` | Maximum backup ZIP upload (200 MB). |
@@ -408,6 +412,33 @@ re-sign-in.
 Turning `iam.enabled` off signs every AGT member out at once. Their accounts stay, and they can sign in again when it is
 back on. While AGT sign-in is on but not working (for example without the API key), AGT members cannot use their
 sessions either.
+
+## Discord
+
+Dispatch can post to two Discord channels through webhooks, each **off by default**; while both are off, the server
+makes no request to Discord.
+
+| Webhook | Secret in `.env` | Switch | What it posts |
+| --- | --- | --- | --- |
+| Announcements | `AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL` | `discord.announce.enabled` | A level-0 article an Editor ticked **Announce on Discord** for, once, when it first goes live: its title, summary, cover image, Earth and AGT date, category and a link. Unpublishing and republishing never announce it again. |
+| Staff | `AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL` | `discord.staff.enabled` | "A level-0 article in Events is waiting for review", for a submitted article, a proposed edit and a deletion request, with a link to the queue. Never the title, text or author, which only Editors may read. |
+
+To set one up:
+
+1. In Discord, create a webhook for the channel (**Edit Channel → Integrations → Webhooks**) and copy its URL,
+   `https://discord.com/api/webhooks/<id>/<token>`.
+2. Put it in `.env` and restart. Any other value stops the server with one line naming the variable.
+3. Set `site.publicUrl` in `config.yaml`: messages link to it.
+4. Turn the webhook's switch on in **Settings** (or in `config.yaml`). The server log warns at startup about a switch
+   that is on while its URL or `site.publicUrl` is missing.
+
+Messages are sent within a minute, never during a restore. A message Discord does not take is tried again later, up
+to 5 times; one that fails for good is listed in the admin API (`GET /api/admin/discord`) and the server log. Before
+sending, the app checks the message is still due: an announcement of an article that was unpublished, deleted or
+raised above level 0 in the meantime is dropped, and so is a staff message about something no longer waiting (an
+article withdrawn or already decided, a proposed edit decided, a deletion request decided). Turning a webhook off gives
+up what it had waiting, and so does a restore, so neither ever posts old news later. Members' text is posted literally (no formatting, links or mentions), and messages never mention
+anyone. The webhook URLs are never logged, stored, backed up or returned.
 
 ## Backup & restore
 

@@ -3,6 +3,7 @@ import type { Locale } from '../translations';
 
 const en = {
   'error.file_required': 'Choose a file to upload.',
+  'error.discord_unavailable': 'Discord is not available: turn it on and set its webhook URL and site.publicUrl.',
   tabArticles: 'Articles',
   articlesIntro: 'Every article except drafts, at every security level. You approve, send back, reject, schedule, publish, unpublish, pin, delete and restore articles, and decide deletion requests. Only members edit an article’s text and decide proposed edits.',
   tabImages: 'Images',
@@ -181,6 +182,7 @@ export type AdminTranslations = { [Key in keyof typeof en]: string };
 
 const fr: AdminTranslations = {
   'error.file_required': 'Choisissez un fichier à envoyer.',
+  'error.discord_unavailable': 'Discord n’est pas disponible : activez-le et définissez son URL de webhook et site.publicUrl.',
   tabArticles: 'Articles',
   articlesIntro: 'Tous les articles sauf les brouillons, à tous les niveaux de sécurité. Vous approuvez, renvoyez, refusez, programmez, publiez, dépubliez, épinglez, supprimez et restaurez les articles, et vous traitez les demandes de suppression. Seuls les membres modifient le texte d’un article et traitent les modifications proposées.',
   tabImages: 'Images',
@@ -357,6 +359,7 @@ const fr: AdminTranslations = {
 
 const de: AdminTranslations = {
   'error.file_required': 'Wählen Sie eine Datei zum Hochladen.',
+  'error.discord_unavailable': 'Discord ist nicht verfügbar: Schalten Sie es ein und legen Sie die Webhook-URL und site.publicUrl fest.',
   tabArticles: 'Artikel',
   articlesIntro: 'Alle Artikel außer Entwürfen, auf jeder Sicherheitsstufe. Sie genehmigen, schicken zurück, lehnen ab, planen, veröffentlichen, ziehen zurück, heften an, löschen und stellen Artikel wieder her und entscheiden über Löschanträge. Nur Mitglieder bearbeiten den Text eines Artikels und entscheiden über vorgeschlagene Änderungen.',
   tabImages: 'Bilder',
@@ -533,6 +536,7 @@ const de: AdminTranslations = {
 
 const es: AdminTranslations = {
   'error.file_required': 'Elige un archivo para subir.',
+  'error.discord_unavailable': 'Discord no está disponible: actívalo y configura su URL de webhook y site.publicUrl.',
   tabArticles: 'Artículos',
   articlesIntro: 'Todos los artículos salvo los borradores, en todos los niveles de seguridad. Apruebas, devuelves, rechazas, programas, publicas, despublicas, fijas, eliminas y restauras artículos, y decides las solicitudes de eliminación. Solo los miembros editan el texto de un artículo y deciden las ediciones propuestas.',
   tabImages: 'Imágenes',
@@ -709,6 +713,7 @@ const es: AdminTranslations = {
 
 const pt: AdminTranslations = {
   'error.file_required': 'Escolha um arquivo para enviar.',
+  'error.discord_unavailable': 'O Discord não está disponível: ative-o e defina a URL do webhook e site.publicUrl.',
   tabArticles: 'Artigos',
   articlesIntro: 'Todos os artigos, exceto rascunhos, em todos os níveis de segurança. Você aprova, devolve, rejeita, agenda, publica, despublica, fixa, exclui e restaura artigos, e decide os pedidos de exclusão. Só os membros editam o texto de um artigo e decidem as edições propostas.',
   tabImages: 'Imagens',
@@ -885,6 +890,7 @@ const pt: AdminTranslations = {
 
 const it: AdminTranslations = {
   'error.file_required': 'Scegli un file da caricare.',
+  'error.discord_unavailable': 'Discord non è disponibile: attivalo e imposta il suo URL del webhook e site.publicUrl.',
   tabArticles: 'Articoli',
   articlesIntro: 'Tutti gli articoli tranne le bozze, a ogni livello di sicurezza. Approvi, rimandi indietro, rifiuti, programmi, pubblichi, ritiri, fissi, elimini e ripristini gli articoli, e decidi le richieste di eliminazione. Solo i membri modificano il testo di un articolo e decidono le modifiche proposte.',
   tabImages: 'Immagini',
@@ -1061,6 +1067,7 @@ const it: AdminTranslations = {
 
 const th: AdminTranslations = {
   'error.file_required': 'โปรดเลือกไฟล์ที่จะอัปโหลด',
+  'error.discord_unavailable': 'Discord ยังใช้งานไม่ได้: เปิดใช้งานและตั้งค่า URL ของ webhook และ site.publicUrl',
   tabArticles: 'บทความ',
   articlesIntro: 'บทความทั้งหมดยกเว้นฉบับร่าง ในทุกระดับความปลอดภัย คุณอนุมัติ ส่งกลับ ปฏิเสธ ตั้งเวลา เผยแพร่ ยกเลิกการเผยแพร่ ปักหมุด ลบ และกู้คืนบทความ และตัดสินคำขอลบ มีเพียงสมาชิกที่แก้ไขข้อความของบทความและตัดสินการแก้ไขที่เสนอ',
   tabImages: 'รูปภาพ',
@@ -1237,6 +1244,7 @@ const th: AdminTranslations = {
 
 const zh: AdminTranslations = {
   'error.file_required': '请选择要上传的文件。',
+  'error.discord_unavailable': 'Discord 不可用：请将其开启，并设置其 webhook URL 和 site.publicUrl。',
   tabArticles: '文章',
   articlesIntro: '除草稿外的所有文章，涵盖所有安全级别。你可以批准、退回、拒绝、定时、发布、撤销发布、置顶、删除和恢复文章，并处理删除请求。只有成员才能编辑文章正文和处理建议的修改。',
   tabImages: '图片',
@@ -1413,6 +1421,7 @@ const zh: AdminTranslations = {
 
 const hi: AdminTranslations = {
   'error.file_required': 'अपलोड करने के लिए एक फ़ाइल चुनें।',
+  'error.discord_unavailable': 'Discord उपलब्ध नहीं है: इसे चालू करें और इसका webhook URL तथा site.publicUrl सेट करें।',
   tabArticles: 'लेख',
   articlesIntro: 'ड्राफ़्ट को छोड़कर सभी लेख, हर सुरक्षा स्तर पर। आप लेखों को स्वीकृत करते हैं, वापस भेजते हैं, अस्वीकार करते हैं, शेड्यूल करते हैं, प्रकाशित करते हैं, अप्रकाशित करते हैं, पिन करते हैं, हटाते हैं और पुनर्स्थापित करते हैं, और हटाने के अनुरोधों पर निर्णय लेते हैं। केवल सदस्य ही लेख का पाठ संपादित करते हैं और प्रस्तावित संपादनों पर निर्णय लेते हैं।',
   tabImages: 'चित्र',
@@ -1589,6 +1598,7 @@ const hi: AdminTranslations = {
 
 const ja: AdminTranslations = {
   'error.file_required': 'アップロードするファイルを選択してください。',
+  'error.discord_unavailable': 'Discord は利用できません。有効にして、Webhook URL と site.publicUrl を設定してください。',
   tabArticles: '記事',
   articlesIntro: '下書きを除くすべての記事（すべてのセキュリティレベル）。記事の承認、差し戻し、却下、予約、公開、公開停止、ピン留め、削除、復元と、削除依頼の判断を行います。記事の本文の編集と提案された編集の判断はメンバーだけが行います。',
   tabImages: '画像',

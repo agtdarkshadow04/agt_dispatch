@@ -27,7 +27,7 @@ export interface TestServer {
 }
 
 export async function createTestServer(
-  options: { config?: string; setupPassword?: string | null; staticDir?: string; version?: string; iamApiKey?: string | null } = {},
+  options: { config?: string; setupPassword?: string | null; staticDir?: string; version?: string; iamApiKey?: string | null; discordWebhooks?: Partial<AppContext['discordWebhooks']> } = {},
 ): Promise<TestServer> {
   const dir = mkdtempSync(path.join(tmpdir(), 'dispatch-test-'));
   const configText = options.config ?? '';
@@ -39,6 +39,7 @@ export async function createTestServer(
     logs: LogStore.open(config.logDatabaseFile),
     setupPassword: options.setupPassword === undefined ? SETUP_PASSWORD : options.setupPassword,
     iamApiKey: options.iamApiKey ?? null,
+    discordWebhooks: { announce: null, staff: null, ...options.discordWebhooks },
     version: options.version ?? 'test',
     operation: new OperationLock(),
   };

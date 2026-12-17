@@ -89,6 +89,23 @@
     # SUBADMIN2: Editor
     # ADMIN: Chief Editor
 
+# Discord (README: Discord): announcements of level-0 articles and messages to
+# Editors, each through its own webhook. Off by default; while both are off the
+# server makes no request to Discord. The webhook URLs go in .env as
+# AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL and
+# AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL, never here.
+# discord:
+  # announce:
+    # Announcements of level-0 articles an Editor chose to announce; can also
+    # be switched in the dashboard unless set here.
+    # enabled: false
+  # staff:
+    # Messages to Editors when an article, a proposed edit or a deletion
+    # request waits; can also be switched in the dashboard unless set here.
+    # enabled: false
+  # Seconds to wait for Discord's answer (1-30).
+  # timeoutSeconds: 10
+
 # ---------------------------------------------------------------------------
 # The settings below can also be edited in the admin dashboard, unless they
 # are defined here.

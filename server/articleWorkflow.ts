@@ -21,6 +21,7 @@ import type { FieldError } from '../src/lib/errors';
 import { isUuidV4, validateArticleInput } from '../src/lib/validation';
 import type { ArticleInput } from '../src/lib/validation';
 import type { AppContext } from './context';
+import { queueAnnouncement, queueStaffMessage } from './discord';
 import { HttpError } from './http';
 import * as repo from './repository';
 import type { ArticleChanges, ArticleRecord, ArticleScope, ManagedArticlePosition } from './repository';
@@ -361,6 +362,7 @@ export class ArticleService {
     this.write(() => {
       this.change(record.id, version, { status: 'submitted', submittedAt: new Date().toISOString() });
       this.event(actor, record.id, record.submittedAt === null ? 'submitted' : 'resubmitted');
+      queueStaffMessage(this.context, this.db, record.id, 'submitted');
     });
     return this.get(actor, record.id);
   }
@@ -424,6 +426,10 @@ export class ArticleService {
       this.event(actor, record.id, 'approved', {
         details: { securityLevel: approval.securityLevel, releaseDate: input.releaseDate, status: scheduled ? 'scheduled' : 'published', announce: approval.announce },
       });
+      // Announced when it first goes live (plan §7); a scheduled one when its date comes.
+      if (!scheduled && record.publishedAt === null) {
+        queueAnnouncement(this.context, this.db, { id: record.id, announce: approval.announce, securityLevel: approval.securityLevel });
+      }
     });
     return this.get(actor, record.id);
   }
@@ -445,6 +451,7 @@ export class ArticleService {
     this.write(() => {
       this.change(record.id, version, { status: 'published', releaseDate: today, publishedAt: record.publishedAt ?? new Date().toISOString() });
       this.event(actor, record.id, 'published', { details: { releaseDate: { from: record.releaseDate, to: today } } });
+      if (record.publishedAt === null) queueAnnouncement(this.context, this.db, record);
     });
     return this.get(actor, record.id);
   }
@@ -528,6 +535,7 @@ export class ArticleService {
       this.change(record.id, version, {});
       repo.insertDeletionRequest(this.db, { articleId: record.id, requestedBy: actor.member.id, requestedByName: actor.member.displayName, reason: text });
       this.event(actor, record.id, 'deletion_requested', { note: text });
+      queueStaffMessage(this.context, this.db, record.id, 'deletion_request');
     });
     return this.get(actor, record.id);
   }
@@ -573,6 +581,8 @@ export class ArticleService {
         repo.insertRevision(this.db, { articleId: record.id, authorId: actor.member.id, authorName: actor.member.displayName, content, baseVersion: record.version });
       }
       this.event(actor, record.id, 'revision_submitted', { details: { changed } });
+      // A new proposed edit, or one sent back after changes were requested; not every save of one still waiting.
+      if (!open || open.status === 'changes_requested') queueStaffMessage(this.context, this.db, record.id, 'revision');
     });
     return { article: this.get(actor, record.id), changed };
   }
@@ -631,6 +641,7 @@ export class ArticleService {
         if (!record || record.status !== 'scheduled') return;
         if (!repo.updateArticle(this.db, due.id, due.version, { status: 'published', publishedAt: record.publishedAt ?? new Date().toISOString() })) return;
         this.event(null, due.id, 'published');
+        if (record.publishedAt === null) queueAnnouncement(this.context, this.db, record);
         published += 1;
       });
     }

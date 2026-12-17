@@ -88,6 +88,11 @@ export const ConfigFileSchema = Type.Object({
     defaultRole: Type.Optional(MemberRoleSchema),
     roleMap: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 200 }), MemberRoleSchema)),
   }, { additionalProperties: false })),
+  discord: Type.Optional(Type.Object({
+    announce: Type.Optional(Type.Object({ enabled: Type.Optional(Type.Boolean()) }, { additionalProperties: false })),
+    staff: Type.Optional(Type.Object({ enabled: Type.Optional(Type.Boolean()) }, { additionalProperties: false })),
+    timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
+  }, { additionalProperties: false })),
   logs: Type.Optional(Type.Object({
     serverRetentionDays: Type.Optional(LOG_LIMITS.serverRetentionDays),
     serverMaxEntries: Type.Optional(LOG_LIMITS.serverMaxEntries),
@@ -118,6 +123,8 @@ export const EDITABLE_SETTINGS = {
   'session.rememberMe': { schema: Type.Boolean(), default: false, description: 'Remember me: members may choose to stay signed in on a device (MEM-11).' },
   'session.rememberMeDays': { schema: REMEMBER_ME_DAYS, default: 30, description: 'Days a remembered member session lasts after its last use (1–90).' },
   'iam.enabled': { schema: Type.Boolean(), default: false, description: 'AGT sign-in: members sign in with their AGT account through AGT IAM. Needs iam.baseUrl, iam.appId and AGT_DISPATCH_IAM_API_KEY.' },
+  'discord.announce.enabled': { schema: Type.Boolean(), default: false, description: 'Discord announcements of level-0 articles an Editor chose to announce (DSC-1). Needs AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL and site.publicUrl.' },
+  'discord.staff.enabled': { schema: Type.Boolean(), default: false, description: 'Discord notifications to Editors: submissions, proposed edits and deletion requests (DSC-1). Needs AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL and site.publicUrl.' },
   'logs.serverRetentionDays': { schema: LOG_LIMITS.serverRetentionDays, default: 30, description: 'Days server log entries are kept (1–3650).' },
   'logs.serverMaxEntries': { schema: LOG_LIMITS.serverMaxEntries, default: 100_000, description: 'Maximum number of server log entries; the oldest are deleted first.' },
   'logs.auditRetentionDays': { schema: LOG_LIMITS.auditRetentionDays, default: 365, description: 'Days audit log entries are kept (at least 30).' },
@@ -156,6 +163,8 @@ export interface ResolvedConfig {
     defaultRole: MemberRole;
     roleMap: Record<string, MemberRole>;
   };
+  /** Discord (DSC-1); the switches are dashboard settings, the webhook URLs secrets in the environment. */
+  discord: { timeoutSeconds: number };
 }
 
 /** True for `localhost`, `127.0.0.0/8` and `::1` (IAM-2). */
@@ -262,6 +271,7 @@ export function resolveConfig(
       defaultRole: file.iam?.defaultRole ?? 'Reader',
       roleMap: file.iam?.roleMap ?? {},
     },
+    discord: { timeoutSeconds: file.discord?.timeoutSeconds ?? 10 },
   };
 }
 

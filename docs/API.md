@@ -70,6 +70,8 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `PUT /api/admin/members/{id}`, `DELETE /api/admin/members/{id}` | Change a member's display name, role, security level and activation, or delete them (MEM-7, IAM-8) |
 | `POST /api/admin/members/{id}/password`, `POST /api/admin/members/{id}/logout` | Set a local member's password; sign a member out on every device (MEM-7, MEM-11) |
 | `GET /api/admin/iam` | AGT sign-in's status: `{ enabled, available, missing }` (IAM-1) |
+| `GET /api/admin/discord` | Discord's status (DSC-5): per webhook (`announce`, `staff`) `{ name, enabled, available, missing, counts: { pending, sent, failed } }`, and the latest messages given up (`failed`: webhook, event, article ID, attempts, reason code; `restored` after a restore, `unavailable` once the webhook was turned off), never the webhook URLs or message text |
+| `POST /api/admin/discord/test` | Sends a test message to `{ "webhook": "announce" \| "staff" }` now: `{ sent, error }` (`error` is the reason code: `timeout`, `network`, `rate_limited`, `http_<status>`); `409 discord_unavailable` while the webhook is not available. Audited; rate-limited by `rateLimits.adminUploads` |
 | `GET /api/articles/front-page` | The front page (#7): `{ pinned, articles, since, olderCursor }`: the pinned article, then the articles released on or after `since` (the last `news.frontPageDays` days, today included), newest first, at most 500. `olderCursor` is where Older articles starts (after the last row when the window held more), or null when there is nothing older |
 | `GET /api/articles/older?cursor=&limit=` | The articles after `cursor` (the front page's `olderCursor`, then each page's `nextCursor`), newest first, `limit` (default `news.pageSize`) at a time: `{ items, nextCursor }` (API-8). A missing or wrong cursor is `400` |
 | `GET /api/articles/{id}` | One article with its Markdown `body` and its `cover` (`{ url, alt }` or null) |
@@ -155,6 +157,7 @@ code. `params` holds values the message needs (`retryAfterSeconds`, `maxBytes`, 
 | `unexpected_file` | 400 | An upload contained a file the route does not take |
 | `revision_open` | 409 | An Editor edits a published article while a Reporter's proposed edit of it is open: accept or reject the proposed edit first |
 | `file_required` | 400 | A restore was sent without its archive |
+| `discord_unavailable` | 409 | A Discord test message was asked for a webhook that is off, or without its URL or `site.publicUrl` |
 
 Field codes (`fields[].code`): `required`, `too_long`, `too_short`, `out_of_range`, `too_many`, `invalid_format`,
 `invalid_url`, `not_allowed`, `duplicate`, `mismatch`, `same_as_setup_password`, and `email_not_allowed` (an AGT sign-in
