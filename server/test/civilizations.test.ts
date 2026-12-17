@@ -259,6 +259,30 @@ describe('the sync route and the job (FET-5)', () => {
     assert.equal((await sync()).statusCode, 200, 'the next sync may run');
   });
 
+  it('a client that leaves during the fetch does not free the sync while it still runs', async () => {
+    const { test, admin, sync, list } = await world();
+    await test.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = test.app.server.address() as AddressInfo;
+    let release!: () => void;
+    hold = new Promise((resolve) => { release = resolve; });
+    const request = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/admin/civilizations/sync', headers: { ...CSRF, cookie: admin } });
+    request.on('error', () => {});
+    request.end();
+    while (seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    request.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal((await list()).fetch.running, true, 'still running after the client left');
+    const second = await sync();
+    assert.equal(second.statusCode, 409);
+    assert.equal(second.json().error, 'fetch_running');
+    assert.equal(seen.length, 1, 'no second fetch alongside the first');
+    release();
+    while ((await list()).fetch.running) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok((await list()).fetch.lastSuccessAt, 'the first sync was applied');
+    hold = null;
+    assert.equal((await sync()).statusCode, 200, 'the next sync may run');
+  });
+
   it('a failure before the fetch still lets the next sync run', async () => {
     const { test, sync } = await world();
     test.context.operation.state = 'restore';
@@ -312,6 +336,20 @@ describe('the sync route and the job (FET-5)', () => {
     assert.equal(syncDue(test.context), false, 'not again before the interval');
     assert.equal(syncDue(test.context, Date.now() + 6 * 3_600_000 + 1000), true);
     assert.ok((await list()).fetch.lastSuccessAt);
+
+    // A write refused during a long backup records nothing, but the job does not fetch again before the interval.
+    asOperationOwner(() => test.context.db.prepare("UPDATE list_fetches SET last_attempt_at = '2000-01-01T00:00:00.000Z'").run());
+    const state = { running: false };
+    test.context.operation.writeWaitMs = 50;
+    test.context.operation.state = 'backup';
+    await assert.rejects(runScheduledSync(test.context, state, test.app.log), (error: { code?: string }) => error.code === 'maintenance');
+    assert.equal(seen.length, 2);
+    assert.equal(state.running, false);
+    assert.equal(syncDue(test.context, Date.now(), state), false, 'the refused attempt counts for the interval');
+    assert.equal(await runScheduledSync(test.context, state, test.app.log), undefined);
+    assert.equal(seen.length, 2, 'not fetched again at the next check');
+    assert.equal(syncDue(test.context, Date.now() + 6 * 3_600_000 + 1000, state), true);
+    test.context.operation.state = 'idle';
 
     // A failed scheduled sync is recorded too.
     answer = serve('oops', { 'content-type': 'text/plain' }, 500);

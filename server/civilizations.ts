@@ -42,6 +42,11 @@ export interface SyncResult {
 /** One sync of the list at a time, for the route and the job (FET-5). Per app, never module state (SRV-3). */
 export interface SyncState {
   running: boolean;
+  /**
+   * Epoch milliseconds of the job's last fetch. `list_fetches` records an attempt only when its data write succeeds,
+   * so without this a write refused during a long backup would fetch the directory again at every check.
+   */
+  lastJobAttempt?: number;
 }
 
 /** How often the job checks whether a sync is due; the interval itself is `civilizations.syncIntervalHours`. */
@@ -72,12 +77,16 @@ export function applyDirectory(context: AppContext, outcome: DirectoryOutcome, l
   return { ok: true, error: null, entries: outcome.entries.length, added, marked };
 }
 
-/** Whether the job should sync now: on a schedule, fetching on, and the interval passed since the last attempt. */
-export function syncDue(context: AppContext, now = Date.now()): boolean {
+/**
+ * Whether the job should sync now: on a schedule, fetching on, and the interval passed since the last attempt, the
+ * recorded one or the job's own last fetch, whichever is later.
+ */
+export function syncDue(context: AppContext, now = Date.now(), state?: SyncState): boolean {
   const hours = setting(context, 'civilizations.syncIntervalHours');
   if (hours <= 0 || context.config.civilizations.sourceUrl === null) return false;
-  const last = repo.listFetchStatus(context.db, 'civilizations').lastAttemptAt;
-  return last === null || now - Date.parse(last) >= hours * 3_600_000;
+  const recorded = repo.listFetchStatus(context.db, 'civilizations').lastAttemptAt;
+  const last = Math.max(recorded === null ? -Infinity : Date.parse(recorded), state?.lastJobAttempt ?? -Infinity);
+  return now - last >= hours * 3_600_000;
 }
 
 /**
@@ -85,10 +94,11 @@ export function syncDue(context: AppContext, now = Date.now()): boolean {
  * write lock, then one data write. Off while `civilizations.syncIntervalHours` is 0, the default.
  */
 export async function runScheduledSync(context: AppContext, state: SyncState, log: FastifyBaseLogger, fetchImpl?: typeof fetch): Promise<SyncResult | undefined> {
-  if (state.running || !syncDue(context)) return undefined;
+  if (state.running || !syncDue(context, Date.now(), state)) return undefined;
   state.running = true;
   try {
     return await context.operation.runJob({ name: 'civilizationSync', writesData: false }, async () => {
+      state.lastJobAttempt = Date.now();
       const outcome = await fetchDirectory(context, fetchImpl);
       return context.operation.withDataWrite(() => applyDirectory(context, outcome, log));
     });
@@ -137,7 +147,7 @@ export function registerCivilizationRoutes(fastify: FastifyInstance, context: Ap
   }));
 
   const limit = context.config.rateLimits.adminUploads;
-  const release = async (request: { holdsCivilizationSync?: boolean }) => {
+  const release = (request: { holdsCivilizationSync?: boolean }) => {
     if (request.holdsCivilizationSync) {
       request.holdsCivilizationSync = false;
       state.running = false;
@@ -158,9 +168,9 @@ export function registerCivilizationRoutes(fastify: FastifyInstance, context: Ap
         request.holdsCivilizationSync = true;
         request.civilizationDirectory = await fetchDirectory(context, options.fetchImpl);
       },
+      // Only once the fetch and the apply have ended: a client that leaves early does not free the sync (FET-5).
+      settle: release,
     },
-    onResponse: release,
-    onRequestAbort: release,
     schema: {
       operationId: 'syncCivilizations', tags: ['civilizations'], security: SECURITY.adminWrite,
       summary: 'Fetches the civilization directory now and applies it: new entries unselected, departed ones marked (FET-4, FET-5).',
