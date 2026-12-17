@@ -30,7 +30,7 @@ export function AuthorPage({ id, readerKey, onHome, ...list }: AuthorPageProps) 
 
   const back = <NavLink href="/" onNavigate={onHome} className="back-link">{t.backToFrontPage}</NavLink>;
 
-  if (state.kind === 'loading') return <p className="loading-note" role="status">{t.loadingArticles}</p>;
+  if (state.kind === 'loading' || state.kind === 'idle') return <p className="loading-note" role="status">{t.loadingArticles}</p>;
   if (state.kind === 'error') {
     const missing = state.error instanceof ApiError && state.error.status === 404;
     return (

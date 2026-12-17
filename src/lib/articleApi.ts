@@ -63,4 +63,9 @@ export function getAuthorPage(id: string, cursor: string | null, signal?: AbortS
   return apiRequest<AuthorPage>(`/api/authors/${encodeURIComponent(id)}${query}`, { signal });
 }
 
+/** The search form's categories and civilizations: every one with an article the reader may read. */
+export interface SearchChoices { categories: { id: string; name: string }[]; civilizations: { id: string; name: string }[] }
+
+export const getSearchChoices = (signal?: AbortSignal) => apiRequest<SearchChoices>('/api/articles/search-choices', { signal });
+
 export const getArticleStats = (signal?: AbortSignal) => apiRequest<ArticleStats>('/api/articles/stats', { signal });

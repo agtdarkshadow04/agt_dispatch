@@ -107,6 +107,16 @@ test.describe('discovery', () => {
     await page.goto('/?page=search&from=nope');
     await expect(page.getByText('Fix the search filters above to search.')).toBeVisible();
     await expect(page.getByText('From has an invalid format.')).toBeVisible();
+
+    // Fixed and searched, then Back to the unusable filters: nothing of the search that ran stays on screen.
+    await page.getByLabel('From').fill('3001-01-01');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Results' })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/from=nope$/);
+    await expect(page.getByText('Fix the search filters above to search.')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Results' })).toHaveCount(0);
+    await expect(page.getByText(/Articles found/)).toHaveCount(0);
   });
 
   test('a civilization from the search choices, and a member reading at level 3', async ({ page }) => {

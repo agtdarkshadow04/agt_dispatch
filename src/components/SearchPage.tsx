@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { SEARCH_LIMITS, emptySearch, hasSearchFilters, searchFilterErrors } from '../lib/articleSearch';
 import type { SearchFilters } from '../lib/articleSearch';
-import { getArticleStats, searchArticles } from '../lib/articleApi';
-import type { StatRow } from '../lib/articleApi';
+import { getSearchChoices, searchArticles } from '../lib/articleApi';
+import type { SearchChoices } from '../lib/articleApi';
 import { isAbortError } from '../lib/client';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { formatTranslation } from '../translations';
@@ -24,12 +24,12 @@ interface SearchPageProps extends ArticleListProps {
 
 /**
  * `?page=search` (#10, plan §6): words, a range of release dates, a category and a civilization, newest first, paged
- * (API-8). The category and civilization choices are those of the articles the reader may read (the statistics).
+ * (API-8). The category and civilization choices are all those of the articles the reader may read.
  */
 export function SearchPage({ filters, readerKey, onSearch, ...list }: SearchPageProps) {
   const { translations: t } = list;
   const [draft, setDraft] = useState<SearchFilters>(filters);
-  const [options, setOptions] = useState<{ categories: StatRow[]; civilizations: StatRow[] } | null>(null);
+  const [options, setOptions] = useState<SearchChoices | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const labels: Record<keyof SearchFilters, string> = {
     q: t.searchWords, from: t.searchFrom, to: t.searchTo, category: t.columnCategory, civilization: t.searchCivilization,
@@ -45,10 +45,7 @@ export function SearchPage({ filters, readerKey, onSearch, ...list }: SearchPage
   useEffect(() => {
     const controller = new AbortController();
     setOptions(null);
-    getArticleStats(controller.signal).then((stats) => setOptions({
-      categories: stats.categories.filter((row) => row.id !== null),
-      civilizations: stats.civilizations.rows.filter((row) => row.id !== null).sort((a, b) => a.name.localeCompare(b.name)),
-    })).catch((error: unknown) => {
+    getSearchChoices(controller.signal).then(setOptions).catch((error: unknown) => {
       // The form works without the choices: words and dates still search.
       if (!isAbortError(error)) console.error('Unable to load the search choices', error);
     });
@@ -73,7 +70,7 @@ export function SearchPage({ filters, readerKey, onSearch, ...list }: SearchPage
   }
 
   /** A choice for a filter, with the current value kept when the reader's articles no longer have it. */
-  const choice = (field: 'category' | 'civilization', rows: StatRow[] | undefined) => {
+  const choice = (field: 'category' | 'civilization', rows: SearchChoices['categories'] | undefined) => {
     const value = draft[field];
     const known = rows?.some((row) => row.id === value) ?? false;
     return (
@@ -82,7 +79,7 @@ export function SearchPage({ filters, readerKey, onSearch, ...list }: SearchPage
           <select {...control} value={value} onChange={(change) => set(field, change.target.value)}>
             <option value="">{t.searchAny}</option>
             {value && !known && <option value={value}>{t.searchCurrentChoice}</option>}
-            {rows?.map((row) => <option key={row.id} value={row.id!}>{row.name}</option>)}
+            {rows?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         )}
       </FormField>

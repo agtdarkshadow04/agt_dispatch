@@ -145,7 +145,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   result and count covers only the articles the reader may read:
   - **Search:** `GET /api/articles/search` with words over the title, summary, body and location (each word matched
     as the start of a word, all required, FTS5 syntax never passed through), release dates `from` and `to`, a
-    category and a civilization; newest first, paged with cursors (API-8), with the `total`.
+    category and a civilization; newest first, paged with cursors (API-8), with the `total`. `GET
+    /api/articles/search-choices` lists every category and civilization with an article the reader may read, for the
+    search form.
   - **Author pages:** `GET /api/authors/{id}`, a member's current name and their articles, newest first; `404` for a
     deleted member and for one whose articles the reader may read none of.
   - **Statistics:** `GET /api/articles/stats`, articles per release month, category, civilization and author (the 50
@@ -155,7 +157,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **Discovery: the pages** ([#10](https://github.com/agtdarkshadow04/agt_dispatch/issues/10), plan §6), linked
   from a **Reading** bar under the header (Front page, Search, Statistics):
   - **Search** (`?page=search&q=…&from=…&to=…&category=…&civilization=…`): words, release dates, and a category or
-    civilization chosen from those of the articles the reader may read; checked in the browser with the server's rules
+    civilization chosen from all those of the articles the reader may read; checked in the browser with the server's rules
     first (FE-6), kept in the address bar (FE-4), with the number found and **Show more articles**.
   - **Author pages** (`?author=<member id>`): every byline links to its author's page, except a deleted member's.
   - **Statistics** (`?page=stats`): tables per month, category, civilization and author, each row linking to the

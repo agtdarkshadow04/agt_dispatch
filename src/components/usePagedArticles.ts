@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ArticleListItem, ArticlePage } from '../lib/articles';
 
 export type PagedState<P> =
+  | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'error'; error: unknown }
   | { kind: 'ready'; first: P; items: ArticleListItem[]; cursor: string | null };
@@ -9,7 +10,8 @@ export type PagedState<P> =
 /**
  * A paged list of articles (API-8) for search and author pages (#10): the first page whenever `key` changes (new
  * filters, another reader), then **Show more** from each page's `nextCursor`. A change of `key` aborts every request
- * of the previous list, so a late page never joins the new one.
+ * of the previous list, so a late page never joins the new one. Without `load` (filters the page cannot use) the list
+ * is idle: nothing of the previous list stays.
  */
 export function usePagedArticles<P extends ArticlePage>(key: string, load: ((cursor: string | null, signal: AbortSignal) => Promise<P>) | null) {
   const [state, setState] = useState<PagedState<P>>({ kind: 'loading' });
@@ -20,7 +22,7 @@ export function usePagedArticles<P extends ArticlePage>(key: string, load: ((cur
   useEffect(() => {
     setLoadingMore(false);
     setMoreError(null);
-    if (!load) { current.current = null; return; }
+    if (!load) { current.current = null; setState({ kind: 'idle' }); return; }
     const controller = new AbortController();
     current.current = { controller, load };
     setState({ kind: 'loading' });
