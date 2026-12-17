@@ -454,8 +454,9 @@ describe('the sender (DSC-2, DSC-4)', () => {
     await sendDueMessages(test.context, log, {}, later(24 * 60));
     assert.equal(calls.length, DISCORD_MAX_ATTEMPTS, 'nothing more is tried');
     const status = (await test.app.inject({ method: 'GET', url: '/api/admin/discord', headers: { cookie: await setupCookie(test) } })).json();
-    assert.deepEqual(status.failed.map((entry: { webhook: string; event: string; error: string; attempts: number }) => [entry.webhook, entry.event, entry.error, entry.attempts]),
-      [['staff', 'submitted', 'http_500', DISCORD_MAX_ATTEMPTS]]);
+    assert.deepEqual(status.failed.map((entry: { webhook: string; event: string; articleTitle: string; error: string; attempts: number }) =>
+      [entry.webhook, entry.event, entry.articleTitle, entry.error, entry.attempts]),
+      [['staff', 'submitted', 'Crash landing on Eissentam', 'http_500', DISCORD_MAX_ATTEMPTS]]);
     assert.deepEqual(status.webhooks[1].counts, { pending: 0, sent: 0, failed: 1 });
   });
 

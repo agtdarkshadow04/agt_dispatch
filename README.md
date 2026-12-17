@@ -299,6 +299,9 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 Open `/admin` and sign in. The dashboard has these tabs:
 
 - **Members**: create, edit, deactivate, sign out and delete member accounts. See [Members](#members).
+- **Discord**: each webhook's state (on, off, or on without something it needs, named), how many messages wait, were
+  sent and were given up, **Send a test message**, and the latest messages given up with their reason. See
+  [Discord](#discord).
 - **Settings**: the dashboard-editable keys above. Keys defined in `config.yaml` are read-only. Under `iam.enabled`, it
   shows whether AGT sign-in works and, if not, what is missing.
 - **Server log**: warnings, errors and other entries the server recorded by itself. A badge on the tab (red when there are errors) and a link in the header show new warnings and errors; opening the tab marks them as seen. See [Logs](#logs).
@@ -431,9 +434,10 @@ To set one up:
 3. Set `site.publicUrl` in `config.yaml`: messages link to it.
 4. Turn the webhook's switch on in **Settings** (or in `config.yaml`). The server log warns at startup about a switch
    that is on while its URL or `site.publicUrl` is missing.
+5. On the dashboard's **Discord** tab, **Send a test message** checks the webhook at once.
 
 Messages are sent within a minute, never during a restore. A message Discord does not take is tried again later, up
-to 5 times; one that fails for good is listed in the admin API (`GET /api/admin/discord`) and the server log. Before
+to 5 times; one that fails for good is listed, with its reason, on the dashboard's **Discord** tab and in the server log. Before
 sending, the app checks the message is still due: an announcement of an article that was unpublished, deleted or
 raised above level 0 in the meantime is dropped, and so is a staff message about something no longer waiting (an
 article withdrawn or already decided, a proposed edit decided, a deletion request decided). Turning a webhook off gives

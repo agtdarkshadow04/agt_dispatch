@@ -452,7 +452,8 @@ export function registerDiscordRoutes(fastify: FastifyInstance, context: AppCont
     return {
       webhooks: DISCORD_WEBHOOKS.map((webhook) => ({ ...discordStatus(context, webhook), counts: counts[webhook] })),
       failed: repo.failedOutbox(context.db, FAILED_SHOWN).map((row) => ({
-        id: row.id, webhook: row.webhook, event: row.event, articleId: row.articleId, attempts: row.attempts,
+        id: row.id, webhook: row.webhook, event: row.event, articleId: row.articleId, articleTitle: row.articleTitle,
+        attempts: row.attempts,
         error: row.lastError, updatedAt: row.updatedAt,
       })),
     };

@@ -2,7 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD } from './tests/e2e/fixtures';
+import {
+  E2E_DISCORD_PORT, E2E_DISCORD_STAFF_WEBHOOK_URL, E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD,
+} from './tests/e2e/fixtures';
 
 /**
  * Browser tests (AGT web app spec TEST-6). Playwright starts the built server with a fresh data directory, a test
@@ -15,6 +17,9 @@ const dir = process.env.DISPATCH_E2E_DIR;
 writeFileSync(path.join(dir, 'config.yaml'), [
   'server:',
   `  port: ${E2E_PORT}`,
+  // The app's own address: Discord messages (discord.spec.ts) need it, and the Atom feed exists with it.
+  'site:',
+  `  publicUrl: http://127.0.0.1:${E2E_PORT}`,
   'storage:',
   `  dataDir: ${path.join(dir, 'data')}`,
   // Generous limits: the suite signs in more often than a person would.
@@ -63,6 +68,15 @@ export default defineConfig({
       stdout: 'ignore',
       stderr: 'pipe',
     },
+    // The fake Discord webhook the staff messages and test messages go to (discord.spec.ts, DSC-7).
+    {
+      command: 'node tests/e2e/fake-discord.ts',
+      url: `http://127.0.0.1:${E2E_DISCORD_PORT}/health`,
+      reuseExistingServer: false,
+      env: { FAKE_DISCORD_PORT: String(E2E_DISCORD_PORT), PATH: process.env.PATH ?? '' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
     {
       command: 'node dist-server/index.mjs',
       url: `http://127.0.0.1:${E2E_PORT}/api/health`,
@@ -72,6 +86,7 @@ export default defineConfig({
         AGT_DISPATCH_CONFIG_FILE: path.join(dir, 'config.yaml'),
         AGT_DISPATCH_SETUP_PASSWORD: E2E_SETUP_PASSWORD,
         AGT_DISPATCH_IAM_API_KEY: E2E_IAM_API_KEY,
+        AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL: E2E_DISCORD_STAFF_WEBHOOK_URL,
         NODE_ENV: 'production',
       },
     },
