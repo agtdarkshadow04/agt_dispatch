@@ -21,7 +21,7 @@ export const ERROR_CODES = [
 ] as const;
 
 /** App-specific error codes that only the admin dashboard can get; their strings live in `src/admin/i18n.ts`. */
-export const ADMIN_ERROR_CODES = ['file_required', 'discord_unavailable'] as const;
+export const ADMIN_ERROR_CODES = ['file_required', 'discord_unavailable', 'fetch_unavailable', 'fetch_running'] as const;
 
 /** Every field `code`: the standard set of API-6 the app uses. */
 export const FIELD_CODES = [

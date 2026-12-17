@@ -427,12 +427,46 @@ export const CivilizationListSchema = Type.Object({
   items: Type.Array(Type.Object({ id: Uuid, name: Type.String() })),
 });
 /** Every civilization, selected or not, in name order (plan §5.3): the Admin's approval dialog and, later, Civilizations tab. */
+const ListFetchStatusSchema = Type.Object({
+  available: Type.Boolean({ description: 'False while `civilizations.sourceUrl` is empty: nothing is fetched (FET-1).' }),
+  sourceUrl: Type.Union([Type.String(), Type.Null()], { description: 'The directory\'s address, `civilizations.sourceUrl`.' }),
+  syncIntervalHours: Type.Integer({ minimum: 0, maximum: 168, description: 'Hours between automatic syncs; 0 = only when the Admin asks.' }),
+  running: Type.Boolean({ description: 'A sync is running now.' }),
+  lastAttemptAt: Nullable(Timestamp),
+  lastSuccessAt: Nullable(Timestamp),
+  added: Type.Integer({ minimum: 0, description: 'Entries the last successful sync added.' }),
+  marked: Type.Integer({ minimum: 0, description: 'Entries the last successful sync marked as no longer listed.' }),
+  lastError: Type.String({ description: 'The last attempt\'s reason code (FET-6), or empty after a success: `timeout`, `network`, `http_<status>`, `too_large`, `media_type`, `invalid_text`, `invalid_entries`.' }),
+}, { description: 'The directory fetch\'s status (FET-6).' });
+
 export const AdminCivilizationListSchema = Type.Object({
   items: Type.Array(Type.Object({
     id: Uuid,
     name: Type.String(),
     selected: Type.Boolean({ description: 'Offered by the article form.' }),
+    source: Type.Union([Type.Literal('seed'), Type.Literal('sync'), Type.Literal('manual')], { description: '`seed`: the 44 affiliates a new installation starts with; `sync`: added by a sync; `manual`: added by hand.' }),
+    listed: Type.Boolean({ description: 'Still in the directory at the last sync (never changes what is offered). Always true for an entry added by hand.' }),
+    isNew: Type.Boolean({ description: 'Added by a sync and not yet selected, cleared or marked seen.' }),
+    lastSeenAt: Nullable(Timestamp),
   })),
+  fetch: ListFetchStatusSchema,
+});
+
+export const CivilizationSyncResultSchema = Type.Object({
+  ok: Type.Boolean(),
+  error: Type.Union([Type.String(), Type.Null()], { description: 'The reason code when the sync failed (FET-6); nothing was changed.' }),
+  entries: Type.Integer({ minimum: 0, description: 'Entries the directory has.' }),
+  added: Type.Integer({ minimum: 0 }),
+  marked: Type.Integer({ minimum: 0 }),
+}, { description: 'What a sync did (FET-5).' });
+
+export const CivilizationSelectionBodySchema = Type.Object({
+  ids: Type.Array(Uuid, { minItems: 1, maxItems: 10_000, uniqueItems: true }),
+  selected: Type.Boolean({ description: 'True offers them in the article form; false stops offering them.' }),
+}, { additionalProperties: false });
+
+export const CivilizationChangeResultSchema = Type.Object({
+  changed: Type.Integer({ minimum: 0, description: 'How many civilizations were changed.' }),
 });
 export const CategoryResultSchema = Type.Object({ category: ManagedCategorySchema, notices: Type.Array(FieldErrorSchema) });
 

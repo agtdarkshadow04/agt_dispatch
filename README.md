@@ -28,6 +28,7 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [Members](#members)
 - [AGT sign-in](#agt-sign-in)
 - [Discord](#discord)
+- [Civilizations](#civilizations)
 - [Backup & restore](#backup--restore)
 - [Logs](#logs)
 - [Images](#images)
@@ -269,6 +270,9 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `iam.defaultRole` | `Reader` | The role of an AGT IAM tier `iam.roleMap` does not list. |
 | `iam.roleMap` | `{}` | AGT IAM tier → role (`Reader`, `Reporter`, `Editor` or `Chief Editor`), as AGT IAM sends the tier, case included. See [AGT sign-in](#agt-sign-in). |
 | `discord.timeoutSeconds` | `10` | How long to wait for Discord's answer (1–30). See [Discord](#discord). |
+| `civilizations.sourceUrl` | `https://civ.nms-agt.com/civilizations.csv` | The AGT civilization directory's CSV that **Sync now** fetches (`https://`, or `http://` to a loopback host); `''` turns syncing off. See [Civilizations](#civilizations). |
+| `civilizations.timeoutSeconds` | `10` | How long to wait for the directory (1–30). |
+| `civilizations.maxBytes` | `1048576` | The largest answer read from the directory (1 KB to 10 MB). |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -284,6 +288,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `iam.enabled` | `false` | [AGT sign-in](#agt-sign-in). Turning it off signs every AGT member out. |
 | `discord.announce.enabled` | `false` | [Discord](#discord) announcements of level-0 articles. |
 | `discord.staff.enabled` | `false` | [Discord](#discord) messages to Editors. |
+| `civilizations.syncIntervalHours` | `0` | Hours between automatic [civilization list](#civilizations) syncs (0–168); `0` syncs only when the Admin asks. |
 | `uploads.maxImageBytes` | `10485760` | Largest image a member may upload (1 KB to 10 MB). See [Images](#images). |
 | `uploads.membersManage` | `true` | Members list and delete their own images. See [Images](#images). |
 | `backup.maxZipBytes` | `209715200` | Maximum backup ZIP upload (200 MB). |
@@ -443,6 +448,26 @@ raised above level 0 in the meantime is dropped, and so is a staff message about
 article withdrawn or already decided, a proposed edit decided, a deletion request decided). Turning a webhook off gives
 up what it had waiting, and so does a restore, so neither ever posts old news later. Members' text is posted literally (no formatting, links or mentions), and messages never mention
 anyone. The webhook URLs are never logged, stored, backed up or returned.
+
+## Civilizations
+
+An article's byline can name a civilization. The article form offers only the civilizations the Admin selected; a new
+installation starts with the 44 current AGT affiliates selected.
+
+The list comes from the AGT civilization directory, `https://civ.nms-agt.com/civilizations.csv` by default
+(`civilizations.sourceUrl`; the `Civilization Name` column, about 900 entries). Nothing is fetched until the Admin
+syncs it (`POST /api/admin/civilizations/sync`), or `civilizations.syncIntervalHours` is above 0. A sync never changes
+what members are offered:
+
+- an entry the directory adds arrives **unselected** and marked **New**;
+- an entry that left the directory is only marked **No longer listed**: it stays offered while it is selected, and
+  articles keep their civilization either way;
+- nothing is deleted, and entries Chief Editors added by hand are never touched.
+
+The request is one `GET` with no cookies or credentials, no redirects, a timeout and a size limit, made outside any
+data write. A sync that fails (an error status, another media type, text that is not UTF-8, a row that is not a valid
+name, an answer over `civilizations.maxBytes`) changes nothing; its reason is shown with the list and logged (source
+`fetch`). Set `civilizations.sourceUrl: ''` to turn syncing off.
 
 ## Backup & restore
 

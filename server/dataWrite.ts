@@ -21,6 +21,11 @@ declare module 'fastify' {
      * so it never holds a backup or a restore. Its result goes on the request for the handler.
      */
     prepare?: (request: FastifyRequest) => Promise<void>;
+    /**
+     * Runs once the route's work has ended, whether `prepare` threw, the data write was refused or the handler
+     * returned. Unlike `onRequestAbort`, it never runs while that work still goes on after the client has left.
+     */
+    settle?: (request: FastifyRequest) => void;
   }
 }
 
@@ -77,9 +82,14 @@ export function registerOperationLock(
     if (writesData) {
       const handler = route.handler;
       const prepare = route.config?.prepare;
+      const settle = route.config?.settle;
       route.handler = async function writesDataHandler(this: FastifyInstance, request, reply) {
-        if (prepare) await prepare(request);
-        return lock.withDataWrite(() => handler.call(this, request, reply));
+        try {
+          if (prepare) await prepare(request);
+          return await lock.withDataWrite(() => handler.call(this, request, reply));
+        } finally {
+          settle?.(request);
+        }
       };
     }
   });

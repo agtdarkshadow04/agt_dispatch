@@ -102,7 +102,10 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | `PUT /api/member/articles/{id}/revision` | A Reporter proposes an edit of their published article (`title`, `summary`, `body`, `location`), or replaces their open one with its `revisionVersion` |
 | `POST /api/member/articles/{id}/revision/accept`, `…/request-changes`, `…/reject`, `…/withdraw` | Editors decide a proposed edit; its author takes it back |
 | `GET /api/admin/articles?filter=`, `GET /api/admin/articles/{id}` | The Admin's Articles tab: every article but drafts at every level, or one status, `queue`, `deletions` or `deleted`, with `counts` |
-| `GET /api/admin/civilizations` | Every civilization in name order: `{ items: [{ id, name, selected }] }`; the article form offers the selected ones |
+| `GET /api/admin/civilizations` | Every civilization in name order: `{ items: [{ id, name, selected, source, listed, isNew, lastSeenAt }], fetch }`; the article form offers the selected ones. `source` is `seed`, `sync` or `manual`; `listed` is false once a sync no longer finds the entry in the directory; `isNew` marks an entry a sync added. `fetch` is the sync's status (FET-6): `{ available, sourceUrl, syncIntervalHours, running, lastAttemptAt, lastSuccessAt, added, marked, lastError }` |
+| `POST /api/admin/civilizations/sync` | Fetches the AGT civilization directory (`civilizations.sourceUrl`) now and applies it (FET-4, FET-5): `{ ok, error, entries, added, marked }`. New entries arrive unselected and marked new; entries that left the directory are marked, never deleted or cleared; entries added by hand are never touched. A failed fetch answers `200` with `ok: false` and its reason code (`timeout`, `network`, `http_<status>`, `too_large`, `media_type`, `invalid_text`, `invalid_entries`) and changes no entry. `409 fetch_unavailable` while `sourceUrl` is empty, `409 fetch_running` while another sync runs. Audited with the counts; rate-limited by `rateLimits.adminUploads` |
+| `POST /api/admin/civilizations/selection` | `{ "ids": [...], "selected": true \| false }`: offers or stops offering those civilizations in the article form, and clears their New mark: `{ changed }`. Unknown IDs are ignored. Articles keep their civilization either way |
+| `POST /api/admin/civilizations/seen` | Clears every New mark: `{ changed }` |
 | `POST /api/admin/articles/{id}/approve`, `…/request-changes`, `…/reject`, `…/publish-now`, `…/unschedule`, `…/unpublish`, `…/republish`, `…/pin`, `…/unpin`, `…/delete`, `…/restore`, `…/accept-deletion`, `…/decline-deletion` | The Admin's moderation, as the members' routes; approving, the Admin sets any level |
 | `GET /api/admin/images?unused=&uploader=&cursor=&limit=`, `GET /api/admin/images/summary`, `GET /api/admin/images/{id}/file` | The Images tab (UPL-4): every upload, newest first, with its uploader and at most 20 uses; `{ count, totalBytes, unusedCount, unusedBytes }`; the file for previews |
 | `DELETE /api/admin/images/{id}`, `POST /api/admin/images/cleanup` | Delete an upload whatever uses it (a cover that names it is emptied, the text keeps its link): `204`; delete every unused upload now: `{ deleted, bytes }` |
@@ -158,6 +161,8 @@ code. `params` holds values the message needs (`retryAfterSeconds`, `maxBytes`, 
 | `revision_open` | 409 | An Editor edits a published article while a Reporter's proposed edit of it is open: accept or reject the proposed edit first |
 | `file_required` | 400 | A restore was sent without its archive |
 | `discord_unavailable` | 409 | A Discord test message was asked for a webhook that is off, or without its URL or `site.publicUrl` |
+| `fetch_unavailable` | 409 | A civilization list sync was asked for while `civilizations.sourceUrl` is empty (FET-1) |
+| `fetch_running` | 409 | A civilization list sync was asked for while another one runs (FET-5) |
 
 Field codes (`fields[].code`): `required`, `too_long`, `too_short`, `out_of_range`, `too_many`, `invalid_format`,
 `invalid_url`, `not_allowed`, `duplicate`, `mismatch`, `same_as_setup_password`, and `email_not_allowed` (an AGT sign-in

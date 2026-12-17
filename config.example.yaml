@@ -107,6 +107,23 @@
   # timeoutSeconds: 10
 
 # ---------------------------------------------------------------------------
+# The civilization list (spec 10.10). The Admin's Civilizations tab syncs it
+# from the AGT civilization directory. Nothing is fetched until the Admin
+# clicks Sync now or an interval is set.
+# ---------------------------------------------------------------------------
+# civilizations:
+  # The directory's CSV (https://, or http:// to a loopback host). An empty
+  # value ('') turns syncing off.
+  # sourceUrl: https://civ.nms-agt.com/civilizations.csv
+  # Seconds to wait for the directory's answer (1-30).
+  # timeoutSeconds: 10
+  # The largest answer read, in bytes (1024-10485760).
+  # maxBytes: 1048576
+  # Hours between automatic syncs (0-168); 0 syncs only when the Admin asks.
+  # Can also be set in the dashboard unless set here.
+  # syncIntervalHours: 0
+
+# ---------------------------------------------------------------------------
 # The settings below can also be edited in the admin dashboard, unless they
 # are defined here.
 # ---------------------------------------------------------------------------

@@ -26,6 +26,8 @@ const MemberRoleSchema = Type.Union([Type.Literal('Reader'), Type.Literal('Repor
 const MAX_IMAGE_BYTES_SCHEMA = Type.Integer({ minimum: 1024, maximum: MAX_IMAGE_BYTES });
 /** Remember me (MEM-11): 1–90 days. */
 const REMEMBER_ME_DAYS = Type.Integer({ minimum: 1, maximum: 90 });
+/** `civilizations.syncIntervalHours` (FET-1): 0 means only when the Admin asks. */
+const SYNC_INTERVAL_HOURS = Type.Integer({ minimum: 0, maximum: 168 });
 const RateLimit = Type.Object({
   max: Type.Optional(PositiveInt(10_000)),
   windowMinutes: Type.Optional(PositiveInt(1440)),
@@ -93,6 +95,13 @@ export const ConfigFileSchema = Type.Object({
     staff: Type.Optional(Type.Object({ enabled: Type.Optional(Type.Boolean()) }, { additionalProperties: false })),
     timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
   }, { additionalProperties: false })),
+  // The civilization list's fetch (#11, plan §5.3, spec §10.10 FET-1).
+  civilizations: Type.Optional(Type.Object({
+    sourceUrl: Type.Optional(Type.String({ maxLength: 2000 })),
+    timeoutSeconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
+    maxBytes: Type.Optional(Type.Integer({ minimum: 1024, maximum: 10_485_760 })),
+    syncIntervalHours: Type.Optional(SYNC_INTERVAL_HOURS),
+  }, { additionalProperties: false })),
   logs: Type.Optional(Type.Object({
     serverRetentionDays: Type.Optional(LOG_LIMITS.serverRetentionDays),
     serverMaxEntries: Type.Optional(LOG_LIMITS.serverMaxEntries),
@@ -125,6 +134,7 @@ export const EDITABLE_SETTINGS = {
   'iam.enabled': { schema: Type.Boolean(), default: false, description: 'AGT sign-in: members sign in with their AGT account through AGT IAM. Needs iam.baseUrl, iam.appId and AGT_DISPATCH_IAM_API_KEY.' },
   'discord.announce.enabled': { schema: Type.Boolean(), default: false, description: 'Discord announcements of level-0 articles an Editor chose to announce (DSC-1). Needs AGT_DISPATCH_DISCORD_ANNOUNCE_WEBHOOK_URL and site.publicUrl.' },
   'discord.staff.enabled': { schema: Type.Boolean(), default: false, description: 'Discord notifications to Editors: submissions, proposed edits and deletion requests (DSC-1). Needs AGT_DISPATCH_DISCORD_STAFF_WEBHOOK_URL and site.publicUrl.' },
+  'civilizations.syncIntervalHours': { schema: SYNC_INTERVAL_HOURS, default: 0, description: 'Hours between automatic syncs of the civilization list from civilizations.sourceUrl (0 = only when the Admin asks, else 1–168).' },
   'logs.serverRetentionDays': { schema: LOG_LIMITS.serverRetentionDays, default: 30, description: 'Days server log entries are kept (1–3650).' },
   'logs.serverMaxEntries': { schema: LOG_LIMITS.serverMaxEntries, default: 100_000, description: 'Maximum number of server log entries; the oldest are deleted first.' },
   'logs.auditRetentionDays': { schema: LOG_LIMITS.auditRetentionDays, default: 365, description: 'Days audit log entries are kept (at least 30).' },
@@ -165,12 +175,38 @@ export interface ResolvedConfig {
   };
   /** Discord (DSC-1); the switches are dashboard settings, the webhook URLs secrets in the environment. */
   discord: { timeoutSeconds: number };
+  /** The civilization list's fetch (FET-1): `sourceUrl` is null when fetching is off. */
+  civilizations: { sourceUrl: string | null; timeoutSeconds: number; maxBytes: number };
 }
+
+/** The AGT civilization directory's CSV, the default `civilizations.sourceUrl` (FET-1, plan §5.3). */
+export const DEFAULT_CIVILIZATIONS_URL = 'https://civ.nms-agt.com/civilizations.csv';
 
 /** True for `localhost`, `127.0.0.0/8` and `::1` (IAM-2). */
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   return host === 'localhost' || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/**
+ * `civilizations.sourceUrl` (FET-1, CFG-3): `https://`, or `http://` to a loopback host; no credentials or fragment, a
+ * query allowed. An empty value turns fetching off (null).
+ */
+export function checkListSourceUrl(key: string, value: string): string | null {
+  if (value === '') return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ConfigError(`Invalid config.yaml: ${key} is not a URL.`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) {
+    throw new ConfigError(`Invalid config.yaml: ${key} must use https:// (http:// only for a loopback host).`);
+  }
+  if (url.username || url.password || url.hash || value.includes('#')) {
+    throw new ConfigError(`Invalid config.yaml: ${key} must not contain credentials or a fragment.`);
+  }
+  return value;
 }
 
 /** `iam.baseUrl` (IAM-2, CFG-3): `https://`, or `http://` to a loopback host; no credentials, query or fragment. */
@@ -272,6 +308,11 @@ export function resolveConfig(
       roleMap: file.iam?.roleMap ?? {},
     },
     discord: { timeoutSeconds: file.discord?.timeoutSeconds ?? 10 },
+    civilizations: {
+      sourceUrl: checkListSourceUrl('civilizations.sourceUrl', file.civilizations?.sourceUrl ?? DEFAULT_CIVILIZATIONS_URL),
+      timeoutSeconds: file.civilizations?.timeoutSeconds ?? 10,
+      maxBytes: file.civilizations?.maxBytes ?? 1_048_576,
+    },
   };
 }
 

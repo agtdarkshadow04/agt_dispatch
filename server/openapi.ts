@@ -75,6 +75,7 @@ export async function registerOpenApi(app: FastifyInstance, version: string): Pr
         { name: 'images', description: 'Uploaded images: the Admin\'s Images tab and members\' own images (spec §7.4).' },
         { name: 'auth', description: 'First-run setup, admin sign-in, and members\' sign-in, session and password.' },
         { name: 'discord', description: 'Discord announcements and staff messages: the Admin\'s Discord tab (spec §10.9).' },
+        { name: 'civilizations', description: 'The civilization list: the Admin\'s Civilizations tab and the directory sync (spec §10.10).' },
         { name: 'members', description: 'The Admin\'s Members tab: member accounts and AGT sign-in\'s status.' },
         { name: 'admin', description: 'Admin account and dashboard settings.' },
         { name: 'backup', description: 'Backup and restore.' },

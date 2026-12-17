@@ -16,7 +16,7 @@ import { HttpError } from './http';
 import { getAdmin, listCivilizations } from './repository';
 import {
   AdminArticleListQuery, AdminArticlePageSchema, ArticleApproveSchema, ArticleCountsSchema, ArticleCreateSchema, ArticleNoteSchema,
-  ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, AdminCivilizationListSchema, CivilizationListSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
+  ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, CivilizationListSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
   ManagedArticlePageSchema, ManagedArticleResultSchema, ManagedArticleSchema, NoContent, RevisionActionSchema, RevisionProposeSchema,
 } from './schemas';
 
@@ -251,15 +251,6 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
     const { filter, ...query } = request.query;
     return service().listForAdmin(adminActor(), filter ?? null, query);
   });
-
-  app.get('/api/admin/civilizations', {
-    config: { writesData: false },
-    schema: {
-      operationId: 'listAdminCivilizations', tags: ['writing'], security: SECURITY.adminRead,
-      summary: 'Lists every civilization in name order, with whether the article form offers it.',
-      response: { 200: AdminCivilizationListSchema, ...errorResponses },
-    },
-  }, async () => ({ items: listCivilizations(context.db) }));
 
   app.get('/api/admin/articles/:id', {
     config: { writesData: false },

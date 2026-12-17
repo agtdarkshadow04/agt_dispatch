@@ -4,6 +4,8 @@ import type { Locale } from '../translations';
 const en = {
   'error.file_required': 'Choose a file to upload.',
   'error.discord_unavailable': 'Discord is not available: turn it on and set its webhook URL and site.publicUrl.',
+  'error.fetch_unavailable': 'Syncing the civilization list is off: civilizations.sourceUrl is empty in config.yaml.',
+  'error.fetch_running': 'A sync of the civilization list is already running. Try again when it ends.',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch posts to two Discord webhooks. Turn each on in the Settings tab; its webhook URL is set in the server’s environment and is never shown here.',
   discordRefresh: 'Refresh',
@@ -217,6 +219,8 @@ export type AdminTranslations = { [Key in keyof typeof en]: string };
 const fr: AdminTranslations = {
   'error.file_required': 'Choisissez un fichier à envoyer.',
   'error.discord_unavailable': 'Discord n’est pas disponible : activez-le et définissez son URL de webhook et site.publicUrl.',
+  'error.fetch_unavailable': 'La synchronisation de la liste des civilisations est désactivée : civilizations.sourceUrl est vide dans config.yaml.',
+  'error.fetch_running': 'Une synchronisation de la liste des civilisations est déjà en cours. Réessayez quand elle sera terminée.',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch publie sur deux webhooks Discord. Activez chacun dans l’onglet Paramètres ; son URL de webhook est définie dans l’environnement du serveur et n’est jamais affichée ici.',
   discordRefresh: 'Actualiser',
@@ -428,6 +432,8 @@ const fr: AdminTranslations = {
 const de: AdminTranslations = {
   'error.file_required': 'Wählen Sie eine Datei zum Hochladen.',
   'error.discord_unavailable': 'Discord ist nicht verfügbar: Schalten Sie es ein und legen Sie die Webhook-URL und site.publicUrl fest.',
+  'error.fetch_unavailable': 'Das Synchronisieren der Zivilisationsliste ist aus: civilizations.sourceUrl ist in config.yaml leer.',
+  'error.fetch_running': 'Eine Synchronisierung der Zivilisationsliste läuft bereits. Versuchen Sie es erneut, wenn sie beendet ist.',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch sendet an zwei Discord-Webhooks. Schalten Sie jeden im Tab Einstellungen ein; seine Webhook-URL wird in der Umgebung des Servers gesetzt und hier nie angezeigt.',
   discordRefresh: 'Aktualisieren',
@@ -639,6 +645,8 @@ const de: AdminTranslations = {
 const es: AdminTranslations = {
   'error.file_required': 'Elige un archivo para subir.',
   'error.discord_unavailable': 'Discord no está disponible: actívalo y configura su URL de webhook y site.publicUrl.',
+  'error.fetch_unavailable': 'La sincronización de la lista de civilizaciones está desactivada: civilizations.sourceUrl está vacío en config.yaml.',
+  'error.fetch_running': 'Ya hay una sincronización de la lista de civilizaciones en curso. Inténtalo de nuevo cuando termine.',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch publica en dos webhooks de Discord. Activa cada uno en la pestaña Ajustes; su URL de webhook se define en el entorno del servidor y nunca se muestra aquí.',
   discordRefresh: 'Actualizar',
@@ -850,6 +858,8 @@ const es: AdminTranslations = {
 const pt: AdminTranslations = {
   'error.file_required': 'Escolha um arquivo para enviar.',
   'error.discord_unavailable': 'O Discord não está disponível: ative-o e defina a URL do webhook e site.publicUrl.',
+  'error.fetch_unavailable': 'A sincronização da lista de civilizações está desativada: civilizations.sourceUrl está vazio no config.yaml.',
+  'error.fetch_running': 'Uma sincronização da lista de civilizações já está em andamento. Tente de novo quando ela terminar.',
   tabDiscord: 'Discord',
   discordIntro: 'O Dispatch publica em dois webhooks do Discord. Ative cada um na aba Configurações; a URL do webhook é definida no ambiente do servidor e nunca aparece aqui.',
   discordRefresh: 'Atualizar',
@@ -1061,6 +1071,8 @@ const pt: AdminTranslations = {
 const it: AdminTranslations = {
   'error.file_required': 'Scegli un file da caricare.',
   'error.discord_unavailable': 'Discord non è disponibile: attivalo e imposta il suo URL del webhook e site.publicUrl.',
+  'error.fetch_unavailable': 'La sincronizzazione dell’elenco delle civiltà è disattivata: civilizations.sourceUrl è vuoto in config.yaml.',
+  'error.fetch_running': 'È già in corso una sincronizzazione dell’elenco delle civiltà. Riprova quando sarà finita.',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch pubblica su due webhook di Discord. Attiva ciascuno nella scheda Impostazioni; il suo URL del webhook si imposta nell’ambiente del server e non viene mai mostrato qui.',
   discordRefresh: 'Aggiorna',
@@ -1272,6 +1284,8 @@ const it: AdminTranslations = {
 const th: AdminTranslations = {
   'error.file_required': 'โปรดเลือกไฟล์ที่จะอัปโหลด',
   'error.discord_unavailable': 'Discord ยังใช้งานไม่ได้: เปิดใช้งานและตั้งค่า URL ของ webhook และ site.publicUrl',
+  'error.fetch_unavailable': 'การซิงค์รายชื่ออารยธรรมปิดอยู่: civilizations.sourceUrl ว่างใน config.yaml',
+  'error.fetch_running': 'กำลังซิงค์รายชื่ออารยธรรมอยู่แล้ว ลองอีกครั้งเมื่อเสร็จ',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch ส่งข้อความไปยัง webhook ของ Discord สองตัว เปิดใช้งานแต่ละตัวในแท็บการตั้งค่า URL ของ webhook ตั้งไว้ในสภาพแวดล้อมของเซิร์ฟเวอร์และจะไม่แสดงที่นี่',
   discordRefresh: 'รีเฟรช',
@@ -1483,6 +1497,8 @@ const th: AdminTranslations = {
 const zh: AdminTranslations = {
   'error.file_required': '请选择要上传的文件。',
   'error.discord_unavailable': 'Discord 不可用：请将其开启，并设置其 webhook URL 和 site.publicUrl。',
+  'error.fetch_unavailable': '文明列表同步已关闭：config.yaml 中的 civilizations.sourceUrl 为空。',
+  'error.fetch_running': '文明列表正在同步。请在完成后重试。',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch 会向两个 Discord webhook 发送消息。请在“设置”选项卡中分别开启；webhook URL 在服务器环境中设置，绝不会在此显示。',
   discordRefresh: '刷新',
@@ -1694,6 +1710,8 @@ const zh: AdminTranslations = {
 const hi: AdminTranslations = {
   'error.file_required': 'अपलोड करने के लिए एक फ़ाइल चुनें।',
   'error.discord_unavailable': 'Discord उपलब्ध नहीं है: इसे चालू करें और इसका webhook URL तथा site.publicUrl सेट करें।',
+  'error.fetch_unavailable': 'सभ्यता सूची का सिंक बंद है: config.yaml में civilizations.sourceUrl खाली है।',
+  'error.fetch_running': 'सभ्यता सूची का एक सिंक पहले से चल रहा है। उसके पूरा होने पर फिर से कोशिश करें।',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch दो Discord webhooks पर संदेश भेजता है। हर एक को सेटिंग्स टैब में चालू करें; उसका webhook URL सर्वर के परिवेश में सेट होता है और यहाँ कभी नहीं दिखाया जाता।',
   discordRefresh: 'रीफ़्रेश करें',
@@ -1905,6 +1923,8 @@ const hi: AdminTranslations = {
 const ja: AdminTranslations = {
   'error.file_required': 'アップロードするファイルを選択してください。',
   'error.discord_unavailable': 'Discord は利用できません。有効にして、Webhook URL と site.publicUrl を設定してください。',
+  'error.fetch_unavailable': '文明リストの同期はオフです：config.yaml の civilizations.sourceUrl が空です。',
+  'error.fetch_running': '文明リストの同期はすでに実行中です。終わってからもう一度お試しください。',
   tabDiscord: 'Discord',
   discordIntro: 'Dispatch は 2 つの Discord Webhook に投稿します。それぞれを「設定」タブで有効にしてください。Webhook URL はサーバーの環境で設定し、ここには表示されません。',
   discordRefresh: '更新',
