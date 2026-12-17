@@ -4,7 +4,7 @@ import { fetchReason, filterCivilizations, idsToChange } from './civilizationApi
 import type { AdminCivilization } from './civilizationApi';
 
 const civ = (name: string, over: Partial<AdminCivilization> = {}): AdminCivilization =>
-  ({ id: name, name, source: 'sync', selected: false, listed: true, isNew: false, lastSeenAt: null, ...over });
+  ({ id: name, name, source: 'sync', selected: false, listed: true, isNew: false, lastSeenAt: null, inUse: false, ...over });
 
 const items = [
   civ('Alliance of Galactic Travellers', { source: 'seed', selected: true }),

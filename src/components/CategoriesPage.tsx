@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ManagedCategory } from '../lib/articles';
-import { createCategory, createCivilization, getManagedCategories, reorderCategories, updateCategory } from '../lib/articleApi';
+import {
+  createCategory, createCivilization, deleteCivilization, getManagedCategories, getManualCivilizations, reorderCategories, updateCategory,
+} from '../lib/articleApi';
+import type { ManualCivilization } from '../lib/articleApi';
 import { ApiError } from '../lib/client';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { categoryNameError, civilizationNameError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
+import { ConfirmDialog } from './ConfirmDialog';
 import { NavLink } from './NavLink';
 import { TextField } from './TextField';
 
@@ -17,8 +21,8 @@ interface CategoriesPageProps {
 
 /**
  * Category management for Chief Editors (`?page=categories`, plan §5.3): add, rename, reorder, retire and restore;
- * and adding a civilization the directory lacks, offered at once. The server decides who may (`403 forbidden`); every
- * category change carries the category's version (`409 conflict`).
+ * adding a civilization the directory lacks, offered at once, and deleting one added by hand that no article names. The
+ * server decides who may (`403 forbidden`); every category change carries the category's version (`409 conflict`).
  */
 export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [categories, setCategories] = useState<ManagedCategory[] | null>(null);
@@ -29,6 +33,9 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [newNameError, setNewNameError] = useState('');
   const [civilizationName, setCivilizationName] = useState('');
   const [civilizationError, setCivilizationError] = useState('');
+  const [manual, setManual] = useState<ManualCivilization[] | null>(null);
+  const [deleting, setDeleting] = useState<ManualCivilization | null>(null);
+  const manualHeadingRef = useRef<HTMLHeadingElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editError, setEditError] = useState('');
@@ -40,6 +47,9 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
     headingRef.current?.focus();
     const controller = new AbortController();
     getManagedCategories(controller.signal).then(setCategories).catch((caught: unknown) => {
+      if (!controller.signal.aborted) setLoadError(errorText(caught, translations));
+    });
+    getManualCivilizations(controller.signal).then(setManual).catch((caught: unknown) => {
       if (!controller.signal.aborted) setLoadError(errorText(caught, translations));
     });
     return () => controller.abort();
@@ -103,6 +113,7 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
         const created = await createCivilization(civilizationName);
         setCivilizationName('');
         setStatus(formatTranslation(translations.civilizationAdded, { name: created.name }));
+        setManual(await getManualCivilizations().catch(() => manual));
       } catch (caught) {
         if (caught instanceof ApiError && caught.fields?.length) {
           setCivilizationError(fieldErrorText(caught.fields[0], translations.civilizationNameLabel, translations));
@@ -110,6 +121,23 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
           setError(errorText(caught, translations));
         }
       }
+    });
+  }
+
+  /** Deletes a civilization added by hand; a refusal (an article named it meanwhile) reloads the list. */
+  function removeCivilization(civilization: ManualCivilization) {
+    setDeleting(null);
+    void run(async () => {
+      try {
+        await deleteCivilization(civilization.id);
+        setManual((current) => (current ?? []).filter((item) => item.id !== civilization.id));
+        setStatus(formatTranslation(translations.civilizationDeleted, { name: civilization.name }));
+      } catch (caught) {
+        setError(errorText(caught, translations));
+        setManual(await getManualCivilizations().catch(() => manual));
+      }
+      // The button is gone: focus goes to the list's heading.
+      manualHeadingRef.current?.focus();
     });
   }
 
@@ -259,7 +287,44 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
               <button className="button button-primary" type="submit" disabled={busy}>{translations.addCivilization}</button>
             </div>
           </form>
+
+          {manual && (
+            <section className="category-add" aria-labelledby="manual-civilizations-heading">
+              <h2 id="manual-civilizations-heading" ref={manualHeadingRef} tabIndex={-1}>{translations.manualCivilizationsHeading}</h2>
+              <p>{translations.manualCivilizationsIntro}</p>
+              {manual.length === 0 ? <p className="empty-note">{translations.manualCivilizationsEmpty}</p> : (
+                <ul className="category-list">
+                  {manual.map((civilization) => (
+                    <li key={civilization.id} className="category-row">
+                      <div className="category-info">
+                        <span className="category-name">{civilization.name}</span>
+                        {!civilization.selected && <span className="category-badge">{translations.civilizationNotOfferedBadge}</span>}
+                        {civilization.inUse && <span className="category-badge">{translations.civilizationInUseBadge}</span>}
+                      </div>
+                      {!civilization.inUse && (
+                        <div className="category-actions">
+                          <button className="button danger" type="button" disabled={busy} onClick={() => setDeleting(civilization)}>
+                            {translations.deleteCivilization}<span className="sr-only"> {civilization.name}</span>
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={formatTranslation(translations.deleteCivilizationTitle, { name: deleting.name })}
+          text={translations.deleteCivilizationText}
+          confirmLabel={translations.deleteCivilization}
+          cancelLabel={translations.cancel}
+          onConfirm={() => removeCivilization(deleting)}
+          onCancel={() => setDeleting(null)}
+        />
       )}
     </section>
   );

@@ -17,6 +17,8 @@ export interface AdminCivilization {
   listed: boolean;
   isNew: boolean;
   lastSeenAt: string | null;
+  /** An article names it, whatever its status: an entry added by hand can be deleted only while this is false. */
+  inUse: boolean;
 }
 
 export interface CivilizationFetchStatus {
@@ -51,6 +53,9 @@ export const syncCivilizations = () => apiRequest<CivilizationSyncResult>('/api/
 
 export const selectCivilizations = (ids: string[], selected: boolean) =>
   apiRequest<{ changed: number }>('/api/admin/civilizations/selection', { method: 'POST', json: { ids, selected } });
+
+export const deleteAdminCivilization = (id: string) =>
+  apiRequest<null>(`/api/admin/civilizations/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const markCivilizationsSeen = () => apiRequest<{ changed: number }>('/api/admin/civilizations/seen', { method: 'POST' });
 

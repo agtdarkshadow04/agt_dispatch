@@ -18,6 +18,8 @@ export const ERROR_CODES = [
   'image_rejected', 'image_in_use', 'member_images_closed',
   // App-specific.
   'unexpected_file', 'revision_open',
+  // Civilizations added by hand (#11).
+  'civilization_in_use', 'civilization_from_directory',
 ] as const;
 
 /** App-specific error codes that only the admin dashboard can get; their strings live in `src/admin/i18n.ts`. */

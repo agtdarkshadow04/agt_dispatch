@@ -134,7 +134,7 @@ describe('drafts (plan §4)', () => {
     const items = (response.json() as { items: { id: string; name: string; selected: boolean }[] }).items;
     assert.equal(items.length, all.length);
     assert.deepEqual(items.find((item) => item.id === civilization.id), {
-      id: civilization.id, name: civilization.name, selected: false, source: 'seed', listed: true, isNew: false, lastSeenAt: null,
+      id: civilization.id, name: civilization.name, selected: false, source: 'seed', listed: true, isNew: false, lastSeenAt: null, inUse: false,
     });
     assert.equal((await call(f, 'chief', 'GET', '/api/admin/civilizations')).statusCode, 401, 'a member cookie is never the Admin\'s');
   });

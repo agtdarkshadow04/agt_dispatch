@@ -448,6 +448,7 @@ export const AdminCivilizationListSchema = Type.Object({
     listed: Type.Boolean({ description: 'Still in the directory at the last sync (never changes what is offered). Always true for an entry added by hand.' }),
     isNew: Type.Boolean({ description: 'Added by a sync and not yet selected, cleared or marked seen.' }),
     lastSeenAt: Nullable(Timestamp),
+    inUse: Type.Boolean({ description: 'An article names it, whatever its status: an entry added by hand can be deleted only while this is false.' }),
   })),
   fetch: ListFetchStatusSchema,
 });
@@ -473,6 +474,15 @@ export const CategoryResultSchema = Type.Object({ category: ManagedCategorySchem
 export const CivilizationCreateSchema = Type.Object({
   name: Type.String({ maxLength: 400, description: '1–100 characters, one line, unique ignoring case among every civilization, selected or not.' }),
 }, { additionalProperties: false });
+
+export const ManualCivilizationListSchema = Type.Object({
+  items: Type.Array(Type.Object({
+    id: Uuid,
+    name: Type.String(),
+    selected: Type.Boolean({ description: 'Offered by the article form; the Admin may have cleared it.' }),
+    inUse: Type.Boolean({ description: 'An article names it, whatever its status: it can be deleted only while this is false.' }),
+  })),
+}, { description: 'The civilizations added by hand, in name order.' });
 
 export const CivilizationResultSchema = Type.Object({
   civilization: Type.Object({ id: Uuid, name: Type.String() }),

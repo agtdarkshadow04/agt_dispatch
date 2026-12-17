@@ -913,6 +913,9 @@ a {
   border-radius: var(--radius);
   background: rgba(17, 17, 17, 0.91);
 }
+.category-add + .category-add {
+  margin-top: 1.5rem;
+}
 .category-add h2 {
   margin: 0 0 0.75rem;
   color: #fff;

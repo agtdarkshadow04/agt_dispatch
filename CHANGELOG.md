@@ -215,4 +215,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   Chief Editors add a civilization the directory lacks under **New civilization** on the Manage categories page
   (`POST /api/member/civilizations`). It is offered in the article form at once and a sync never touches it; a name
   the list already has, ignoring case, is refused: as `duplicate` when it is offered, and as `not_offered`, asking for
-  the Admin's selection, when it is not.
+  the Admin's selection, when it is not. A mistyped one that no article names is deleted under **Civilizations added
+  by hand** on the same page or with **Delete** on the Admin's Civilizations tab (`GET /api/member/civilizations/manual`,
+  `DELETE /api/member/civilizations/{id}`, `DELETE /api/admin/civilizations/{id}`; `409 civilization_in_use`,
+  `409 civilization_from_directory`); the Admin's list says whether an article names each entry (`inUse`).

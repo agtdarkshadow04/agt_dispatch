@@ -22,8 +22,10 @@ import { SECURITY, errorResponses } from './openapi';
 import * as repo from './repository';
 import {
   ArticlePageSchema, ArticleSchema, CategoryCreateSchema, CategoryListSchema, CategoryOrderSchema, CategoryReplaceSchema,
-  CategoryResultSchema, CivilizationCreateSchema, CivilizationResultSchema, FrontPageSchema, ManagedCategoryListSchema, OlderArticlesQuery,
+  CategoryResultSchema, CivilizationCreateSchema, CivilizationResultSchema, FrontPageSchema, ManagedCategoryListSchema,
+  ManualCivilizationListSchema, NoContent, OlderArticlesQuery,
 } from './schemas';
+import { deleteCivilization } from './civilizations';
 
 const IdParams = Type.Object({ id: Type.String({ maxLength: 64 }) }, { additionalProperties: false });
 
@@ -57,7 +59,7 @@ export function decodeArticleCursor(cursor: string): repo.ArticlePosition | null
 function requireChiefEditor(request: FastifyRequest): AdminMember {
   const member = request.member;
   if (!member || !roleAtLeast(member.role, 'Chief Editor')) {
-    throw new HttpError(403, 'forbidden', 'Only Chief Editors manage categories and add civilizations.');
+    throw new HttpError(403, 'forbidden', 'Only Chief Editors manage categories and civilizations added by hand.');
   }
   return member;
 }
@@ -191,6 +193,34 @@ export function registerArticleRoutes(fastify: FastifyInstance, context: AppCont
     setAudit(request, { targetType: 'civilization', targetId: id, details: { name } });
     reply.code(201);
     return { civilization: { id, name }, notices: [] };
+  });
+
+  app.get('/api/member/civilizations/manual', {
+    config: { writesData: false },
+    schema: {
+      operationId: 'listManualCivilizations', tags: ['articles'], security: SECURITY.memberRead,
+      summary: 'Lists the civilizations added by hand, with whether they are offered and whether an article names them (Chief Editors).',
+      response: { 200: ManualCivilizationListSchema, ...errorResponses },
+    },
+  }, async (request) => {
+    requireChiefEditor(request);
+    return { items: repo.manualCivilizations(context.db) };
+  });
+
+  app.delete('/api/member/civilizations/:id', {
+    config: { writesData: true },
+    schema: {
+      operationId: 'deleteCivilization', tags: ['articles'], security: SECURITY.memberWrite,
+      summary: 'Deletes a civilization added by hand that no article names, such as a mistyped one (Chief Editors).',
+      description: '`409 civilization_from_directory` for an entry of the directory (the Admin clears it instead), '
+        + '`409 civilization_in_use` while an article of any status names it.',
+      params: IdParams,
+      response: { 204: NoContent, ...errorResponses },
+    },
+  }, async (request, reply) => {
+    requireChiefEditor(request);
+    deleteCivilization(context, request, request.params.id);
+    return reply.status(204).send(null);
   });
 
   // Registered before `/:id` so the static path wins (Fastify prefers static segments anyway).
