@@ -177,7 +177,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     the queue; never the title, text or author.
   - Messages are queued in the change's own transaction (`discord_outbox`, migration 0006) and sent every 30 seconds
     outside any data write, after checking the article may still be announced (DSC-4): up to 5 sends with backoff and
-    Discord's `retry_after`; text kept literal and cut to Discord's limits; no mentions (DSC-3). A restore gives up
+    Discord's `retry_after`; text kept literal and cut to Discord's limits; no mentions (DSC-3). A staff message
+    about something no longer waiting is dropped. Each send is claimed before it goes out, so an accepted message is
+    never posted twice; a run ends once a backup or restore begins. Turning a webhook off, and a restore, give up
     every pending message.
   - `GET /api/admin/discord` (each webhook's status and counts, the latest messages given up) and
     `POST /api/admin/discord/test` (a test message now; `409 discord_unavailable` while not available) (DSC-5);

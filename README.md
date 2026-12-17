@@ -435,8 +435,9 @@ To set one up:
 Messages are sent within a minute, never during a restore. A message Discord does not take is tried again later, up
 to 5 times; one that fails for good is listed in the admin API (`GET /api/admin/discord`) and the server log. Before
 sending, the app checks the message is still due: an announcement of an article that was unpublished, deleted or
-raised above level 0 in the meantime is dropped. A restore gives up every message not yet sent, so a backup never
-posts old news. Members' text is posted literally (no formatting, links or mentions), and messages never mention
+raised above level 0 in the meantime is dropped, and so is a staff message about something no longer waiting (an
+article withdrawn or already decided, a proposed edit decided, a deletion request decided). Turning a webhook off gives
+up what it had waiting, and so does a restore, so neither ever posts old news later. Members' text is posted literally (no formatting, links or mentions), and messages never mention
 anyone. The webhook URLs are never logged, stored, backed up or returned.
 
 ## Backup & restore

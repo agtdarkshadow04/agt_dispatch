@@ -298,8 +298,10 @@ describe('the messages (DSC-3)', () => {
 describe('the sender (DSC-2, DSC-4)', () => {
   it('sends each due message to its webhook once, staff without the title', async () => {
     const { test, submitted, approve } = await world();
-    const article = await approve(await submitted());
-    assert.equal(await sendDueMessages(test.context, silent), 2);
+    const waiting = await submitted();
+    assert.equal(await sendDueMessages(test.context, silent), 1, 'the submission, while it waits');
+    const article = await approve(waiting);
+    assert.equal(await sendDueMessages(test.context, silent), 1, 'the announcement');
     assert.deepEqual(calls.map((call) => call.url).sort(), [ANNOUNCE_PATH, STAFF_PATH].sort());
     const staff = calls.find((call) => call.url === STAFF_PATH)!;
     assert.equal(JSON.stringify(staff.body).includes('Crash landing'), false);
@@ -347,13 +349,53 @@ describe('the sender (DSC-2, DSC-4)', () => {
     assert.equal(calls.length, 1, 'posted once');
   });
 
-  it('leaves pending messages waiting while a webhook is turned off', async () => {
+  it('gives up a webhook\'s waiting messages once it is turned off, so turning it on again posts no old news', async () => {
     const { test, call, submitted } = await world({ config: PUBLIC_URL });
     assert.equal((await call('admin', 'PUT', '/api/admin/settings', { values: { 'discord.staff.enabled': true } })).statusCode, 200);
     await submitted();
     assert.equal((await call('admin', 'PUT', '/api/admin/settings', { values: { 'discord.staff.enabled': false } })).statusCode, 200);
     assert.equal(await sendDueMessages(test.context, silent), 0);
-    assert.deepEqual(outbox(test).map((row) => row.status), ['pending']);
+    assert.deepEqual(outbox(test).map((row) => [row.status, row.last_error]), [['failed', 'unavailable']]);
+    assert.equal((await call('admin', 'PUT', '/api/admin/settings', { values: { 'discord.staff.enabled': true } })).statusCode, 200);
+    assert.equal(await sendDueMessages(test.context, silent), 0);
+    assert.equal(calls.length, 0);
+  });
+
+  it('drops a staff message whose item no longer waits: withdrawn, decided or declined', async () => {
+    const { test, call, ok, submitted, approve } = await world();
+    canned = (response) => response.writeHead(500).end();
+    const withdrawn = await submitted('Withdrawn');
+    const live = await approve(await submitted('Live'), { announce: false });
+    const proposed = await ok(await call('reporter', 'PUT', `/api/member/articles/${live.id}/revision`, { version: live.version, title: 'Better title', body: 'New body' }));
+    await sendDueMessages(test.context, silent);
+    // The approved article's submission was dropped unsent: it no longer waited.
+    assert.equal(calls.length, 2, 'a submission and a proposed edit, both refused');
+    calls = [];
+    canned = null;
+    // Meanwhile: the Reporter withdraws one submission, an Editor approves the other and accepts the proposed edit.
+    await ok(await call('reporter', 'POST', `/api/member/articles/${withdrawn.id}/withdraw`, { version: withdrawn.version }));
+    const accepted = await ok(await call('editor', 'POST', `/api/member/articles/${live.id}/revision/accept`, { revisionVersion: proposed.revision!.version }));
+    // A deletion request, declined before its message goes out.
+    const requested = await ok(await call('reporter', 'POST', `/api/member/articles/${live.id}/request-deletion`, { version: accepted.version, reason: 'Wrong system' }));
+    await ok(await call('admin', 'POST', `/api/member/articles/${live.id}/decline-deletion`, { version: requested.version }));
+    assert.equal(await sendDueMessages(test.context, silent, {}, later(24 * 60)), 0);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(outbox(test), [], 'every staff message is dropped, unsent');
+  });
+
+  it('ends a run once a backup or restore begins, and leaves the result to a restore that has begun', async () => {
+    const { test, submitted } = await world();
+    await submitted('First');
+    await submitted('Second');
+    const lock = test.context.operation;
+    canned = (response) => {
+      lock.state = 'restore';
+      response.writeHead(204).end();
+    };
+    assert.equal(await sendDueMessages(test.context, silent), 1, 'Discord took the first');
+    lock.state = 'idle';
+    assert.equal(calls.length, 1, 'the second message waits for a later run');
+    assert.deepEqual(outbox(test).map((row) => [row.status, row.attempts]), [['pending', 1], ['pending', 0]]);
   });
 
   it('retries with backoff, then gives up after the 5th send with a warning that never holds the URL or answer', async () => {

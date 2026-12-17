@@ -301,14 +301,26 @@ export interface SenderLog {
 /**
  * The message of an outbox row as it may be sent now, or null when it may no longer be (the check before sending,
  * DSC-4): an announcement's article must still be published, not deleted, at level 0 and marked to announce; a staff
- * message's article must still exist and not be deleted.
+ * message's item must still be waiting: the article still submitted, the proposed edit still submitted, the deletion
+ * request still open.
  */
 export function messageFor(db: Db, row: repo.OutboxRow, publicUrl: string, siteTitle: string): Record<string, unknown> | null {
   const record = repo.getArticleRecord(db, row.articleId);
   if (!record || record.deletedAt !== null) return null;
-  if (row.event === 'published') {
-    const article = record.announce ? repo.readableArticle(db, row.articleId, 0) : null;
-    return article ? announcementPayload(article, publicUrl, siteTitle) : null;
+  switch (row.event) {
+    case 'published': {
+      const article = record.announce ? repo.readableArticle(db, row.articleId, 0) : null;
+      return article ? announcementPayload(article, publicUrl, siteTitle) : null;
+    }
+    case 'submitted':
+      if (record.status !== 'submitted') return null;
+      break;
+    case 'revision':
+      if (repo.getOpenRevision(db, row.articleId)?.status !== 'submitted') return null;
+      break;
+    case 'deletion_request':
+      if (repo.latestDeletionRequest(db, row.articleId)?.status !== 'open') return null;
+      break;
   }
   return staffPayload(record, row.event, publicUrl, siteTitle);
 }
@@ -320,7 +332,7 @@ const secondsFromNow = (seconds: number) => new Date(Date.now() + seconds * 1000
 /**
  * Records a send's result once Discord has answered. A backup longer than the write wait makes `withDataWrite()`
  * give up; the result is then recorded once the backup is over rather than dropped, so an accepted message is
- * never sent again. A restore cannot start meanwhile: the sender counts as activity, which a restore drains.
+ * never sent again.
  */
 async function recordResult(lock: AppContext['operation'], write: () => void): Promise<void> {
   for (;;) {
@@ -328,6 +340,8 @@ async function recordResult(lock: AppContext['operation'], write: () => void): P
       await lock.withDataWrite(write);
       return;
     } catch (error) {
+      // A restore that has begun gives up every pending message itself.
+      if (lock.maintenance) return;
       if (lock.state !== 'backup') throw error;
     }
   }
@@ -344,9 +358,18 @@ export async function sendDueMessages(context: AppContext, log: SenderLog, clien
   let sent = 0;
   for (const webhook of DISCORD_WEBHOOKS) {
     const url = context.discordWebhooks[webhook];
-    if (!discordStatus(context, webhook).available || !url) continue;
+    if (!discordStatus(context, webhook).available || !url) {
+      // Turned off (or unconfigured): what was waiting is given up, so turning it on again weeks later never posts
+      // old news.
+      if (repo.hasPendingOutbox(context.db, webhook)) {
+        await lock.withDataWrite(() => repo.failWebhookOutbox(context.db, webhook, 'unavailable'));
+      }
+      continue;
+    }
     const client = clients[webhook] ?? new DiscordClient(url, context.config.discord.timeoutSeconds);
     for (const row of repo.dueOutbox(context.db, webhook, at.toISOString(), BATCH)) {
+      // A backup or restore has begun: the run ends here, so a restore waits for at most the one send in flight.
+      if (lock.state !== 'idle') return sent;
       const payload = messageFor(context.db, row, publicUrl, setting(context, 'site.title'));
       if (!payload) {
         await lock.withDataWrite(() => repo.deleteOutbox(context.db, row.id));

@@ -1407,6 +1407,18 @@ export function failedOutbox(db: Db, limit: number): OutboxRow[] {
   return db.prepare(`${OUTBOX_SELECT} WHERE status = 'failed' ORDER BY updated_at DESC, id LIMIT ?`).all(limit) as OutboxRow[];
 }
 
+/** Whether a webhook has messages waiting. */
+export function hasPendingOutbox(db: Db, webhook: DiscordWebhook): boolean {
+  return db.prepare("SELECT 1 FROM discord_outbox WHERE webhook = ? AND status = 'pending' LIMIT 1").get(webhook) !== undefined;
+}
+
+/** Gives up a webhook's waiting messages, e.g. once it is turned off (DSC-4). Returns how many. */
+export function failWebhookOutbox(db: Db, webhook: DiscordWebhook, reason: string): number {
+  assertDataWrite('failWebhookOutbox()');
+  return db.prepare("UPDATE discord_outbox SET status = 'failed', last_error = ?, updated_at = ? WHERE webhook = ? AND status = 'pending'")
+    .run(reason, now(), webhook).changes;
+}
+
 /** A restore stops every pending message of the restored data (DSC-4). Returns how many. */
 export function failPendingOutbox(db: Db, reason: string): number {
   assertDataWrite('failPendingOutbox()');

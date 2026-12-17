@@ -389,7 +389,7 @@ export const DiscordStatusSchema = Type.Object({
     event: Type.Union([Type.Literal('published'), Type.Literal('submitted'), Type.Literal('revision'), Type.Literal('deletion_request')]),
     articleId: Type.String(),
     attempts: Type.Integer({ minimum: 0 }),
-    error: Type.String({ description: 'The reason code: `timeout`, `network`, `rate_limited`, `http_<status>` or `restored`.' }),
+    error: Type.String({ description: 'The reason code: `timeout`, `network`, `rate_limited`, `http_<status>`, `restored` (by a restore) or `unavailable` (the webhook was turned off).' }),
     updatedAt: Type.String({ format: 'date-time' }),
   }), { description: 'The latest messages given up, newest first, without their text.' }),
 }, { description: 'Discord\'s status (DSC-5). Never the webhook URLs.' });
