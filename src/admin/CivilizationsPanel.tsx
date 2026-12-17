@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CIVILIZATION_SHOWS, civilizationOverview, fetchReason, filterCivilizations, idsToChange, markCivilizationsSeen,
   selectCivilizations, syncCivilizations,
@@ -48,9 +48,19 @@ export function CivilizationsPanel() {
   const [bulk, setBulk] = useState<{ selected: boolean; ids: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // A checkbox shows its new state before its request commits. A list read while one is in flight may predate it, so
+  // it is dropped, and the list is read again once every change has settled.
+  const changes = useRef({ pending: 0, epoch: 0, reload: false });
+
   const load = useCallback(async () => {
+    const epoch = changes.current.epoch;
     try {
-      setOverview(await civilizationOverview());
+      const next = await civilizationOverview();
+      if (changes.current.pending > 0 || changes.current.epoch !== epoch) {
+        changes.current.reload = true;
+        return;
+      }
+      setOverview(next);
       setLoadError('');
     } catch (caught) {
       setLoadError(errorMessage(caught, admin));
@@ -90,6 +100,9 @@ export function CivilizationsPanel() {
   }
 
   async function toggle(item: AdminCivilization, selected: boolean) {
+    const state = changes.current;
+    state.pending += 1;
+    state.epoch += 1;
     patch([item.id], selected);
     try {
       await selectCivilizations([item.id], selected);
@@ -97,7 +110,14 @@ export function CivilizationsPanel() {
     } catch (caught) {
       patch([item.id], item.selected);
       setNotice({ error: true, text: errorMessage(caught, admin) });
-      void load();
+      state.reload = true;
+    } finally {
+      state.pending -= 1;
+      state.epoch += 1;
+      if (state.pending === 0 && state.reload) {
+        state.reload = false;
+        void load();
+      }
     }
   }
 

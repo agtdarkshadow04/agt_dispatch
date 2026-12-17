@@ -61,9 +61,19 @@ test('the Civilizations tab: sync, search, select and clear, mark seen, and a fa
     const zenBox = list.getByRole('checkbox', { name: 'Zen', exact: true });
     await expect(zenBox).not.toBeChecked();
 
-    // One entry at a time: offered, then no longer; either clears its New mark.
+    // One entry at a time: offered, then no longer; either clears its New mark. A list read while the change is still
+    // on its way (here Refresh, answered before the held request reaches the server) does not undo the tick.
+    let releaseSelection!: () => void;
+    const held = new Promise<void>((resolve) => { releaseSelection = resolve; });
+    await page.route('**/api/admin/civilizations/selection', async (route) => { await held; await route.continue(); });
     await zenBox.check();
+    const refreshed = page.waitForResponse((response) => response.url().endsWith('/api/admin/civilizations') && response.request().method() === 'GET');
+    await sync.getByRole('button', { name: 'Refresh' }).click();
+    await refreshed;
+    await expect(zenBox).toBeChecked();
+    releaseSelection();
     await expect(list.getByRole('status')).toHaveText('Zen is now offered in the article form.');
+    await page.unroute('**/api/admin/civilizations/selection');
     await expect(zen.getByText('New', { exact: true })).toHaveCount(0);
     await expect(list.getByText('63 entries · 45 selected · 18 new · 41 no longer listed')).toBeVisible();
     await zenBox.uncheck();
