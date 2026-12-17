@@ -6,6 +6,8 @@ import { errorText, fieldErrorText } from '../lib/errors';
 import { changeMemberPassword, memberSignOut } from '../lib/memberApi';
 import { newPasswordError } from '../lib/validation';
 import type { Translations } from '../translations';
+import { pageHref } from '../lib/pages';
+import { NavLink } from './NavLink';
 import { TextField } from './TextField';
 import { UserIcon, XIcon } from './Icons';
 import { useDialog } from './useDialog';
@@ -20,13 +22,15 @@ interface AccountDialogProps {
   onSignOutEverywhere: () => void;
   /** AGT IAM's address, for an AGT member's password link (IAM-10). */
   iamUrl?: string;
+  /** Opens My images (UPL-5); absent while `uploads.membersManage` is off or the member does not write. */
+  onMyImages?: () => void;
 }
 
 /**
  * The member's account (MEM-8, IAM-10): who is signed in, the password change for local members, Sign out and Sign
  * out on all devices (MEM-11).
  */
-export function AccountDialog({ member, translations: t, onClose, onChanged, onSignedOut, onSignOutEverywhere, iamUrl }: AccountDialogProps) {
+export function AccountDialog({ member, translations: t, onClose, onChanged, onSignedOut, onSignOutEverywhere, iamUrl, onMyImages }: AccountDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -106,6 +110,11 @@ export function AccountDialog({ member, translations: t, onClose, onChanged, onS
             <div><dt>{t.accountSecurityLevel}</dt><dd>{t[`securityLevel.${member.securityLevel}`]}</dd></div>
             <div><dt>{t.accountType}</dt><dd>{member.authSource === 'agt_iam' ? t.agtAccount : t.localAccount}</dd></div>
           </dl>
+          {onMyImages && (
+            <p className="account-links">
+              <NavLink href={pageHref('images')} onNavigate={onMyImages}>{t.myImages}</NavLink>
+            </p>
+          )}
           {member.authSource === 'local' ? (
             <>
               <h3 className="account-heading">{t.changePassword}</h3>

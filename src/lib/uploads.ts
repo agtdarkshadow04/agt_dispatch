@@ -58,3 +58,43 @@ export const FILE_EXTENSIONS: Record<UploadExtension, readonly string[]> = {
   webp: ['webp'],
   gif: ['gif'],
 };
+
+/**
+ * The browser's check of a chosen file before it is sent (FE-6): its declared type among the accepted ones and its size
+ * within `uploads.maxImageBytes`. The server still reads the bytes (SEC-9) and stays the authority.
+ */
+export function imageFileProblem(file: { type: string; size: number }, maxBytes: number): 'type' | 'size' | null {
+  if (!(Object.values(UPLOAD_TYPES) as string[]).includes(file.type)) return 'type';
+  if (file.size === 0) return 'type';
+  return file.size > maxBytes ? 'size' : null;
+}
+
+/** An image in Markdown, `![alt](url)`, with the alt text's brackets and backslashes escaped and on one line. */
+export function imageMarkdown(alt: string, url: string): string {
+  const text = alt.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, (character) => `\\${character}`);
+  return `![${text}](${url})`;
+}
+
+/**
+ * Puts a block (an image) into a text in place of its selection, as a paragraph of its own: blank lines around it
+ * unless the text already has them. Returns the new text and where the caret goes, right after the block.
+ */
+export function insertBlock(text: string, start: number, end: number, block: string): { text: string; caret: number } {
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const trail = after === '' || after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+  const inserted = `${lead}${block}${trail}`;
+  return { text: `${before}${inserted}${after}`, caret: before.length + lead.length + block.length };
+}
+
+/** A file size in the reader's language: bytes, kB or MB (I18N-5). */
+export function formatBytes(bytes: number, locale: string): string {
+  const [value, unit] = bytes >= 1_000_000 ? [bytes / 1_000_000, 'megabyte'] : bytes >= 1_000 ? [bytes / 1_000, 'kilobyte'] : [bytes, 'byte'];
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: unit === 'byte' ? 0 : 1 }).format(value);
+}
+
+/** An image type's short name (a format name, the same in every language): PNG, JPEG, WebP or GIF. */
+export function imageTypeName(mimeType: string): string {
+  return ({ 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP', 'image/gif': 'GIF' } as Record<string, string>)[mimeType] ?? mimeType;
+}

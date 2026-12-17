@@ -18,6 +18,7 @@ import { CategoriesPage } from './components/CategoriesPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { BugIcon, SettingsIcon, UserIcon } from './components/Icons';
 import { FrontPage } from './components/FrontPage';
+import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
@@ -174,7 +175,7 @@ function App() {
   const onLoginPage = view.kind === 'page' && view.page === 'login';
   const writer = canWrite(member);
   const offsetMinutes = resolveTimeZone(settings.timeZone).offsetMinutes;
-  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted'].includes(view.page));
+  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted', 'images'].includes(view.page));
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
   } : null;
@@ -330,6 +331,7 @@ function App() {
             })(writeKey)}
             onChanged={refreshCounts}
             onDone={(message) => { navigate({ kind: 'page', page: 'my-articles' }); setHandoff(message); }}
+            maxImageBytes={publicSettings.uploads.maxImageBytes}
           />
         ) : view.kind === 'page' && view.page === 'my-articles' && listProps ? (
           <MyArticlesPage key="mine" {...listProps} />
@@ -339,6 +341,8 @@ function App() {
           <DeletionRequestsPage key="deletions" {...listProps} />
         ) : view.kind === 'page' && view.page === 'deleted' && listProps ? (
           <DeletedArticlesPage key="deleted" {...listProps} />
+        ) : view.kind === 'page' && view.page === 'images' && listProps ? (
+          <MyImagesPage translations={translations} locale={settings.locale} offsetMinutes={offsetMinutes} />
         ) : view.kind === 'page' && view.page === 'categories' ? (
           <CategoriesPage translations={translations} onHome={showHome} />
         ) : view.kind === 'article' ? (
@@ -408,6 +412,7 @@ function App() {
             setConfirmSignOutEverywhere(true);
           }}
           iamUrl={linkOrNull(publicSettings.iam.url ?? '') ?? undefined}
+          onMyImages={writer && publicSettings.uploads.membersManage ? () => { setShowAccount(false); openPage('images'); } : undefined}
         />
       )}
 

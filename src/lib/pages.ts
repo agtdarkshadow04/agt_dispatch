@@ -2,9 +2,9 @@
  * The views of the public page (FE-4, no router): the front page at `/`, an article at `?article=<id>` (#7), the
  * pages `?page=login` (the member sign-in, MEM-8) and `?page=categories` (Chief Editors, #7), and the writing pages
  * (#8): `?page=write` (a new article) or `?page=write&id=<id>` (an existing one), `?page=my-articles`,
- * `?page=review`, `?page=deletions` and `?page=deleted`.
+ * `?page=review`, `?page=deletions` and `?page=deleted`; and My images, `?page=images` (#9, UPL-5).
  */
-export const PAGE_NAMES = ['login', 'categories', 'write', 'my-articles', 'review', 'deletions', 'deleted'] as const;
+export const PAGE_NAMES = ['login', 'categories', 'write', 'my-articles', 'review', 'deletions', 'deleted', 'images'] as const;
 export type PageName = (typeof PAGE_NAMES)[number];
 
 export type View =
