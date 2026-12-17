@@ -171,8 +171,8 @@ export function registerArticleRoutes(fastify: FastifyInstance, context: AppCont
     schema: {
       operationId: 'createCivilization', tags: ['articles'], security: SECURITY.memberWrite,
       summary: 'Adds a civilization by hand, offered in the article form at once (Chief Editors).',
-      description: 'A name any civilization already has, ignoring case, is refused with the field code `duplicate`, '
-        + 'whether it is offered or not: the Admin selects directory entries in the Civilizations tab.',
+      description: 'A name an offered civilization already has, ignoring case, is refused with the field code `duplicate`; '
+        + 'one the list has but does not offer, with `not_offered`: the Admin selects it in the Civilizations tab.',
       body: CivilizationCreateSchema,
       response: { 201: CivilizationResultSchema, ...errorResponses },
     },
@@ -181,7 +181,12 @@ export function registerArticleRoutes(fastify: FastifyInstance, context: AppCont
     const problem = civilizationNameError(request.body.name);
     if (problem) validation([problem]);
     const name = request.body.name.trim();
-    if (repo.civilizationNameTaken(context.db, name)) validation([fieldError('name', 'duplicate', 'The name')]);
+    const existing = repo.civilizationWithName(context.db, name);
+    if (existing) {
+      validation([existing.selected
+        ? fieldError('name', 'duplicate', 'The name')
+        : fieldError('name', 'not_offered', 'The civilization is on the list but not offered: the Admin selects it')]);
+    }
     const id = repo.insertManualCivilization(context.db, name);
     setAudit(request, { targetType: 'civilization', targetId: id, details: { name } });
     reply.code(201);

@@ -454,8 +454,10 @@ anyone. The webhook URLs are never logged, stored, backed up or returned.
 An article's byline can name a civilization. The article form offers only the civilizations the Admin selected; a new
 installation starts with the 44 current AGT affiliates selected.
 Chief Editors add a civilization the directory lacks on the **Manage categories** page (`?page=categories`): it is
-offered at once and marked **Added by hand** on the Admin's tab, and a name the list already has, ignoring case, is
-refused.
+offered at once and marked **Added by hand** on the Admin's tab. A name the list already has, ignoring case, is
+refused; when the list has it but does not offer it, the message asks the Chief Editor to have the Admin select it.
+Nobody can rename or delete an entry: the Admin clears a mistyped one in the Civilizations tab, and it is no longer
+offered.
 
 The Admin chooses them in the **Civilizations** tab: a checkbox per entry offers it or stops offering it, the search
 and the **Show** filter (selected, not selected, new, no longer listed) narrow the list, and **Select all shown** or

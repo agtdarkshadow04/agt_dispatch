@@ -667,9 +667,13 @@ export function listCivilizations(db: Db, selectedOnly = false): { id: string; n
   return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1 }));
 }
 
-/** Whether a civilization has this name already, ignoring case (`name_key`), whatever its source. */
-export function civilizationNameTaken(db: Db, name: string): boolean {
-  return db.prepare('SELECT 1 FROM civilizations WHERE name_key = ?').get(nameKey(name)) !== undefined;
+/**
+ * The civilization that has this name already, ignoring case (`name_key`), whatever its source: whether the article
+ * form offers it, or `undefined` when the name is free.
+ */
+export function civilizationWithName(db: Db, name: string): { selected: boolean } | undefined {
+  const row = db.prepare('SELECT selected FROM civilizations WHERE name_key = ?').get(nameKey(name)) as { selected: number } | undefined;
+  return row && { selected: row.selected === 1 };
 }
 
 /**

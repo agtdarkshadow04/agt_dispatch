@@ -27,6 +27,8 @@ export const ADMIN_ERROR_CODES = ['file_required', 'discord_unavailable', 'fetch
 export const FIELD_CODES = [
   'required', 'too_long', 'too_short', 'out_of_range', 'too_many', 'invalid_format', 'invalid_url', 'not_allowed',
   'duplicate', 'mismatch', 'same_as_setup_password',
+  // A civilization added by hand that the list has but does not offer (#11).
+  'not_offered',
   // AGT sign-in (IAM-5).
   'email_not_allowed',
 ] as const;

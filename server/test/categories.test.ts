@@ -177,11 +177,12 @@ describe('civilizations added by hand', () => {
     const row = test.context.db.prepare('SELECT source, selected, listed, is_new FROM civilizations WHERE id = ?').get(civilization.id) as object;
     assert.deepEqual({ ...row }, { source: 'manual', selected: 1, listed: 1, is_new: 0 });
 
-    // A name any civilization has, offered or not, ignoring case and Unicode form, is taken.
+    // A name any civilization has, ignoring case and Unicode form, is taken: `duplicate` when it is offered, and
+    // `not_offered` when the list has it but the Admin has not selected it.
     asOperationOwner(() => test.context.db.exec(`UPDATE civilizations SET selected = 0 WHERE name = 'Portal Insurance'`));
     for (const [name, code] of [
       ['', 'required'], ['   ', 'required'], ['x'.repeat(101), 'too_long'], ['A\u0007B', 'invalid_format'],
-      ['lone wanderers', 'duplicate'], ['ALLIANCE OF GALACTIC TRAVELLERS', 'duplicate'], ['portal insurance', 'duplicate'],
+      ['lone wanderers', 'duplicate'], ['ALLIANCE OF GALACTIC TRAVELLERS', 'duplicate'], ['portal insurance', 'not_offered'],
     ]) {
       const response = await add(test, headers, name);
       assert.equal(response.statusCode, 400, name);
@@ -191,6 +192,10 @@ describe('civilizations added by hand', () => {
     assert.equal((await add(test, headers, 'Cafe\u0301 Crew')).statusCode, 201);
     assert.equal((await add(test, headers, 'caf\u00e9 crew')).json().fields[0].code, 'duplicate', 'NFC');
     assert.equal((await add(test, headers, 'x'.repeat(100))).statusCode, 201, '100 characters fit');
+
+    // An entry added by hand that the Admin cleared is not added again: the Chief Editor is told to ask for it.
+    asOperationOwner(() => test.context.db.prepare('UPDATE civilizations SET selected = 0 WHERE id = ?').run(civilization.id));
+    assert.equal((await add(test, headers, 'LONE WANDERERS')).json().fields[0].code, 'not_offered');
 
     // Undeclared properties are refused.
     const extra = await test.app.inject({ method: 'POST', url: '/api/member/civilizations', headers, payload: { name: 'Other', selected: false } });
