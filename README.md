@@ -629,7 +629,7 @@ embed:
   allowedOrigins: ['https://example.org', 'https://*.example.org']
 ```
 
-Each entry is `https://host` or `https://host:port`, written in lower case without a path; `*.` before the host allows
+Each entry is `https://host` or `https://host:port`, written in lower case without a path; `*.` before a host with a dot allows
 its subdomains (not the host itself), and `http://` is allowed only for a loopback host. `['*']` lets any site frame
 it, `[]` none. An invalid entry stops the server from starting with one line naming it. Only the `/embed` page itself
 may be framed; every other page and response still refuses framing.

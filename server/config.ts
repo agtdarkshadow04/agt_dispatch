@@ -209,6 +209,11 @@ export function checkEmbedOrigins(origins: string[]): string[] {
     if (!match) throw invalid();
     const [, scheme, wildcard = '', host, port = ''] = match;
     const hostAndPort = `${host}${port}`;
+    // Each label 1–63 letters, digits or inner hyphens: no empty label, no leading or trailing dot or hyphen. A browser
+    // never reports an origin like `https://example.org.`, so such an entry would match nothing without a word.
+    if (!host.startsWith('[') && !host.split('.').every((label) => /^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(label))) throw invalid();
+    // A wildcard needs a host with a dot: `https://*.com` would let every .com site frame the embed.
+    if (wildcard && !host.includes('.')) throw invalid();
     let url: URL;
     try {
       url = new URL(`${scheme}://${wildcard ? 'x.' : ''}${hostAndPort}`);

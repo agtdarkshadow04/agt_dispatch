@@ -113,6 +113,8 @@ describe('embed.allowedOrigins (EMB-2)', () => {
       ['http://*.localhost'], ['https://A.org'], ['https://a.org:443'], ['https://*.'], ['https://a.*.org'],
       ['https://user:pass@a.org'], [''], ['https://a.org?x=1'], ['https://*'], ['a.org'], ['https://a.org:99999'],
       ["'self'"], ['https://a.org https://b.org'], ['https://a.org;'],
+      ['https://example.org.'], ['https://.example.org'], ['https://a..b'], ['https://-a.org'], ['https://a-.org'],
+      ['https://*.com'], ['https://*.example.org.'], [`https://${'a'.repeat(64)}.org`],
     ];
     for (const origins of invalid) {
       assert.throws(() => checkEmbedOrigins(origins), ConfigError, JSON.stringify(origins));
