@@ -1374,12 +1374,21 @@ export function deleteOutbox(db: Db, id: string): void {
   db.prepare('DELETE FROM discord_outbox WHERE id = ?').run(id);
 }
 
-/** Records one send: `sent`, `pending` again with its next attempt, or `failed`. */
+/**
+ * Claims a message before it is sent (DSC-4): counts the send and moves its next attempt to after the backoff, so a
+ * result that cannot be recorded never makes the next run post an accepted message again at once.
+ */
+export function claimOutbox(db: Db, id: string, nextAttemptAt: string): void {
+  assertDataWrite('claimOutbox()');
+  db.prepare(`UPDATE discord_outbox SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'`)
+    .run(nextAttemptAt, now(), id);
+}
+
+/** Records the result of a claimed send: `sent`, `pending` again (at the claim's next attempt unless given), or `failed`. */
 export function recordOutboxAttempt(db: Db, id: string, result: { status: OutboxRow['status']; error: string; nextAttemptAt?: string }): void {
   assertDataWrite('recordOutboxAttempt()');
-  const at = now();
-  db.prepare(`UPDATE discord_outbox SET status = ?, attempts = attempts + 1, last_error = ?, next_attempt_at = coalesce(?, next_attempt_at),
-    updated_at = ? WHERE id = ?`).run(result.status, result.error, result.nextAttemptAt ?? null, at, id);
+  db.prepare(`UPDATE discord_outbox SET status = ?, last_error = ?, next_attempt_at = coalesce(?, next_attempt_at), updated_at = ?
+    WHERE id = ? AND status = 'pending'`).run(result.status, result.error, result.nextAttemptAt ?? null, now(), id);
 }
 
 /** Each webhook's messages by status (DSC-5). */

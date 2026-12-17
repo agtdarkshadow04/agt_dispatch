@@ -315,6 +315,24 @@ export function messageFor(db: Db, row: repo.OutboxRow, publicUrl: string, siteT
 
 export type DiscordClients = Partial<Record<DiscordWebhook, DiscordClient>>;
 
+const secondsFromNow = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+
+/**
+ * Records a send's result once Discord has answered. A backup longer than the write wait makes `withDataWrite()`
+ * give up; the result is then recorded once the backup is over rather than dropped, so an accepted message is
+ * never sent again. A restore cannot start meanwhile: the sender counts as activity, which a restore drains.
+ */
+async function recordResult(lock: AppContext['operation'], write: () => void): Promise<void> {
+  for (;;) {
+    try {
+      await lock.withDataWrite(write);
+      return;
+    } catch (error) {
+      if (lock.state !== 'backup') throw error;
+    }
+  }
+}
+
 /**
  * Sends the due messages of every available webhook, a few at a time. Discord is called outside any data write; each
  * result is recorded in its own short one (BAK-8). Returns how many were sent.
@@ -334,9 +352,12 @@ export async function sendDueMessages(context: AppContext, log: SenderLog, clien
         await lock.withDataWrite(() => repo.deleteOutbox(context.db, row.id));
         continue;
       }
-      const result = await client.send(payload);
       const attempts = row.attempts + 1;
-      await lock.withDataWrite(() => {
+      // Claimed first, in its own short write: if the result below were lost, the message waits out its backoff
+      // instead of being posted again by the next run (DSC-4).
+      await lock.withDataWrite(() => repo.claimOutbox(context.db, row.id, secondsFromNow(backoffSeconds(attempts))));
+      const result = await client.send(payload);
+      await recordResult(lock, () => {
         if (result.ok) {
           repo.recordOutboxAttempt(context.db, row.id, { status: 'sent', error: '' });
           return;
@@ -347,9 +368,9 @@ export async function sendDueMessages(context: AppContext, log: SenderLog, clien
             `A Discord message (${webhook}, ${row.event}) failed ${attempts} times (${result.reason}) and was given up.`);
           return;
         }
-        const wait = result.retryAfterSeconds ?? backoffSeconds(attempts);
         repo.recordOutboxAttempt(context.db, row.id, {
-          status: 'pending', error: result.reason, nextAttemptAt: new Date(Date.now() + wait * 1000).toISOString(),
+          status: 'pending', error: result.reason,
+          ...(result.retryAfterSeconds === undefined ? {} : { nextAttemptAt: secondsFromNow(result.retryAfterSeconds) }),
         });
       });
       if (result.ok) sent += 1;

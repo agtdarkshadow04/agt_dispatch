@@ -323,6 +323,30 @@ describe('the sender (DSC-2, DSC-4)', () => {
     assert.deepEqual(outbox(test), [], 'an unpublished announcement and a deleted article\'s staff message are dropped');
   });
 
+  it('claims a message before sending and records an accepted send after a backup longer than the write wait, never sending it twice', async () => {
+    const { test, submitted } = await world();
+    await submitted();
+    const lock = test.context.operation;
+    lock.writeWaitMs = 50;
+    let claimed: OutboxEntry | undefined;
+    canned = (response) => {
+      // While Discord answers: the row is already claimed, and a backup starts that outlasts the write wait.
+      [claimed] = outbox(test);
+      lock.state = 'backup';
+      response.writeHead(204).end();
+      setTimeout(() => { lock.state = 'idle'; }, 300);
+    };
+    const start = Date.now();
+    assert.equal(await sendDueMessages(test.context, silent), 1);
+    assert.equal(claimed!.attempts, 1);
+    assert.ok(Date.parse(claimed!.next_attempt_at) - start >= 59_000, 'claimed until after the backoff');
+    assert.ok(Date.now() - start >= 300, 'the result waited for the backup');
+    assert.deepEqual(outbox(test).map((row) => [row.status, row.attempts]), [['sent', 1]]);
+    canned = null;
+    assert.equal(await sendDueMessages(test.context, silent, {}, later(24 * 60)), 0);
+    assert.equal(calls.length, 1, 'posted once');
+  });
+
   it('leaves pending messages waiting while a webhook is turned off', async () => {
     const { test, call, submitted } = await world({ config: PUBLIC_URL });
     assert.equal((await call('admin', 'PUT', '/api/admin/settings', { values: { 'discord.staff.enabled': true } })).statusCode, 200);
