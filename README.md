@@ -7,16 +7,15 @@ articles, Editors approve them, and readers see the news newest first, each arti
 security level.
 
 It runs completely locally, with **Docker Compose** or as a **systemd service** on Ubuntu/Debian: a Fastify server
-with a SQLite database serves the public pages and an admin dashboard.
+with a SQLite database serves the public pages, the writing and review pages, an embeddable headline list and an
+admin dashboard.
 
-> **Status: 0.1.0, in development.** This version has first-run setup, the admin dashboard (members, settings, logs,
-> backup & restore), member accounts with optional AGT sign-in, the public page and deployment. Articles, the review
-> workflow, images, search, Discord, the civilization list and the embed arrive step by step; see the
-> [development plan](docs/PLAN.md) and the tracking issue
-> [#2](https://github.com/agtdarkshadow04/agt_dispatch/issues/2).
-
-- No cloud services, no third-party CDNs, and no outbound requests from the server, except to AGT IAM while
-  [AGT sign-in](#agt-sign-in) is on (it is off by default).
+- No cloud services, no third-party CDNs, and no outbound requests from the server, except these optional features,
+  each only while it is on:
+  - [AGT sign-in](#agt-sign-in), to AGT IAM (off by default);
+  - [Discord](#discord), to the two webhooks (each off by default);
+  - the [civilization list](#civilizations)'s sync, to the AGT civilization directory, only when the Admin clicks
+    **Sync now** or sets a sync interval.
 - All data lives in one data directory: a Docker volume, or `/var/lib/agt-dispatch` for a local installation.
 
 ## Contents
@@ -27,13 +26,15 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [Admin dashboard](#admin-dashboard)
 - [Members](#members)
 - [AGT sign-in](#agt-sign-in)
-- [Discord](#discord)
-- [Civilizations](#civilizations)
-- [Backup & restore](#backup--restore)
-- [Logs](#logs)
+- [Reading](#reading)
+- [Writing and review](#writing-and-review)
 - [Images](#images)
 - [Discovery](#discovery)
-- [Embedding headlines](#embedding-headlines)
+- [Discord](#discord)
+- [Civilizations](#civilizations)
+- [Embed](#embed)
+- [Backup & restore](#backup--restore)
+- [Logs](#logs)
 - [Content safety](#content-safety)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -274,7 +275,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `civilizations.sourceUrl` | `https://civ.nms-agt.com/civilizations.csv` | The AGT civilization directory's CSV that **Sync now** fetches (`https://`, or `http://` to a loopback host); `''` turns syncing off. See [Civilizations](#civilizations). |
 | `civilizations.timeoutSeconds` | `10` | How long to wait for the directory (1–30). |
 | `civilizations.maxBytes` | `1048576` | The largest answer read from the directory (1 KB to 10 MB). |
-| `embed.allowedOrigins` | `['https://nms-agt.com', 'https://*.nms-agt.com']` | The sites that may show the embed in a frame. See [Embedding headlines](#embedding-headlines). |
+| `embed.allowedOrigins` | `['https://nms-agt.com', 'https://*.nms-agt.com']` | The sites that may show the embed in a frame. See [Embed](#embed). |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -305,6 +306,13 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 
 Open `/admin` and sign in. The dashboard has these tabs:
 
+- **Articles** (the tab it opens on): every article but drafts, at every level, with a **Show** filter and its
+  counts; approve, send back, reject, schedule, publish, unpublish, pin, delete and restore, and decide deletion
+  requests. See [Writing and review](#writing-and-review).
+- **Images**: every uploaded image with its size, uploader and uses, **Unused only**, delete, and **Remove unused
+  images**. See [Images](#images).
+- **Civilizations**: the civilization list, which entries the article form offers, **Sync now** and the last sync's
+  status. See [Civilizations](#civilizations).
 - **Members**: create, edit, deactivate, sign out and delete member accounts. See [Members](#members).
 - **Discord**: each webhook's state (on, off, or on without something it needs, named), how many messages wait, were
   sent and were given up, **Send a test message**, and the latest messages given up with their reason. See
@@ -328,13 +336,8 @@ everything the one before it can do:
 | **Editor** | Review articles: approve, request changes or reject, and set their final level; edit published articles directly |
 | **Chief Editor** | Manage categories, add civilizations the directory lacks and delete mistyped ones, pin a featured article, delete and restore articles and handle deletion requests |
 
-Reading and category management are described under [Reading](#reading). Writing and review are on the public site:
-Reporters and above get **Write an article** and **My articles** under the header, Editors also **Review**, and Chief
-Editors **Deletion requests** and **Deleted** ([the plan's](docs/PLAN.md) §3, §4). The admin dashboard opens on the
-**Articles** tab: every article but drafts, at every level, with a **Show** filter (all, the review queue, deletion
-requests, each status, deleted) and its counts. There you approve articles at any level, send them back, reject,
-schedule, publish, unpublish, pin, delete and restore them, and decide deletion requests; only members edit an
-article's text and decide proposed edits (the Review list shows them, marked as an Editor's to decide).
+Reading and category management are described under [Reading](#reading), writing and review under
+[Writing and review](#writing-and-review).
 
 Every member also has a **security level** from 0 (Public) to 5: they read the articles at or below it. Visitors who
 are not signed in read level 0 only.
@@ -423,6 +426,92 @@ Turning `iam.enabled` off signs every AGT member out at once. Their accounts sta
 back on. While AGT sign-in is on but not working (for example without the API key), AGT members cannot use their
 sessions either.
 
+## Reading
+
+The **front page** (`/`) shows the pinned article, then a table of the articles released in the last
+`news.frontPageDays` days (default 60, today included), newest first: the Earth date and the AGT date (the Earth year
++ 1716, then the day and the month: 12 July 2026 is `3742.12.07`), the title with its summary (or the start of the
+body when it has none), the category, the location and the byline with the author's civilization. Signed-in members
+also see each article's security level. **Show older articles** loads the rest, `news.pageSize` (default 25) at a
+time.
+
+Each article has its own page, `/?article=<id>`, with both dates, the location, the category and the body. An article
+above the reader's security level is invisible: it is left out of every list, and its page says that it does not exist
+or is not available, exactly as for an article that does not exist. Drafts and articles in review are never shown
+here.
+
+**Categories:** a new installation has Announcements, Events, Community News and Game News. Chief Editors manage them
+with **Manage categories** on the front page (`/?page=categories`): add, rename, reorder, and retire or restore. A
+retired category is no longer offered for new articles but stays on the articles that have it.
+
+## Writing and review
+
+Writing and review happen on the public site. Reporters and above get **Write an article** and **My articles** under
+the header, Editors also **Review**, and Chief Editors **Deletion requests** and **Deleted**; the header counts what
+waits for each of them.
+
+- **Writing** (`?page=write`): the title, summary, text (plain Markdown, or the **Visual** editor), release date,
+  location, category, civilization and a suggested security level, with a live preview. Drafts are saved on the
+  server as you type, and only their author sees them. Nobody sets a level above their own.
+- **Submitting** puts the article in the review queue, oldest first. While it waits, its author may withdraw it to a
+  draft.
+- **Review:** an Editor approves, requests changes or rejects, with a note the author sees. Approving sets the final
+  level, release date, category and civilization, and **Announce on Discord** for a level-0 article. A release date
+  today or earlier publishes at once; a later one schedules the article, which a job publishes at the start of that
+  day (UTC). Editors may also approve their own drafts.
+- **Changes requested or rejected:** the author edits and submits again, withdraws it to a draft, revises a rejected
+  one into a draft, or deletes it, permanently, after a confirmation.
+- **Published articles:** Editors and Chief Editors edit them in place, and the article shows when it was updated. A
+  Reporter's edit of their own published article is a **proposed edit**: the published text stays until an Editor
+  accepts it, and the Review list shows the changes line by line. Editors unpublish an article and publish it again
+  (it is never announced twice); Chief Editors pin one featured article to the top of the front page.
+- **Deleting:** once an article has been approved, only Chief Editors and the Admin delete it; its author may request
+  deletion, with a reason. A deleted article disappears for everyone at once and can be restored from **Deleted** for
+  30 days, after which it is removed for good, with its history.
+- **Levels:** everything an Editor reviews, edits or deletes is limited to their own security level (for an
+  unapproved article, its suggested level). An article above an Editor's level waits for an Editor with a high
+  enough level, or for the Admin.
+- **History:** every step is recorded in the article's history, with who did it and when, and every change checks
+  that nobody else changed the article in the meantime.
+- **The Admin** moderates every article but drafts on the dashboard's **Articles** tab, at every level, but never
+  edits an article's text and never decides proposed edits.
+
+## Images
+
+Reporters and above add images to articles: an image in the text, or a **cover image**, which is either an uploaded image or an `https:` address, always with a text alternative for readers who cannot see it.
+
+- **Adding images:** on the write page, **Insert image** uploads an image with its description and puts it into the text at the caret, as a paragraph of its own (the visual editor cannot show images, so the text switches to plain Markdown). Under **Cover image**, **Upload a cover image** uploads one, or the **Cover image address** field takes the `https:` address of an image on another site; the cover shows above the article's text. A proposed edit of a published article keeps the article's cover.
+
+- **Uploads** are PNG, JPEG, WebP or GIF, checked by their content (never SVG), at most `uploads.maxImageBytes` (10 MB). The app stores each under a name of its own in `uploads/` in the data directory.
+- **Who sees an image:** everyone once a published level-0 article shows it; readers of a published article within their security level that shows it; the member who uploaded it; and whoever may see an article or proposed edit that uses it in the writing pages (its author, Editors within their level, and Chief Editors for deleted articles). Anyone else gets "not found". A writer may add only images they uploaded themselves.
+- **Unused images expire:** an image no article, proposed edit or deleted article still in its 30 days uses is deleted 24 hours after it became unused, by a job that runs every hour.
+- **The Admin's Images tab** lists every image, newest first, with its size, uploader and uses (or when it will be deleted), a summary of the total and unused sizes, and **Unused only**. It previews each image, deletes one, and removes every unused image at once with **Remove unused images**, which also removes images uploaded in the last 24 hours for articles not saved yet; both ask first. Deleting an image an article still shows leaves the article's text as it is: the image shows its fallback text instead. A cover image that was the deleted image is removed from its article, and the article's history says so.
+- **My images:** while `uploads.membersManage` is on, the account dialog of Reporters and above links to **My images** (`?page=images`), where members list their own images and delete those that are unused or used only in their own articles and proposed edits. An image someone else's article uses can only be deleted by the Admin.
+- **Backups and taking an image down:** deleting an image never changes backups that already exist, and restoring a backup made before the delete brings the image back. To remove an image for good (for example illegal content), delete it in the Images tab, then delete every backup that contains it: the backups you downloaded and the automatic pre-restore backups in `backups/` in the data directory. A restore keeps each image's unused time as the backup has it, so images that were unused for more than 24 hours by then are deleted at the job's next run.
+
+## Discovery
+
+The **Reading** bar under the header leads to the front page, **Search** and **Statistics**.
+
+- **Search** (`?page=search`) finds articles by words (each word matches the start of a word in the title, summary,
+  text or location; all must match), a range of release dates, a category and a civilization. The search stays in the
+  address bar, so a search can be bookmarked or shared.
+- **Author pages** (`?author=<member id>`): every byline links to its author's page, with every article of theirs the
+  reader may read. **Statistics** (`?page=stats`) counts articles per month, category, civilization and author; each
+  row opens the articles it counts.
+- **Share links:** under each public (level-0) article, links to share it on X, Reddit, Facebook or Bluesky, and
+  **Copy link**. They are plain links that open those sites' share forms in a new tab; Dispatch contacts none of
+  them and loads none of their scripts. The address is built on `site.publicUrl`, or on the address the page was
+  opened at when it is not set. Restricted articles offer **Copy link** only: the link opens only for members who
+  may read the article.
+- **Atom feed:** `/api/articles.atom`, linked in the footer, carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
+  newest first, with links on `site.publicUrl`. It exists only while `site.publicUrl` is set in `config.yaml`, since
+  a feed needs absolute links; restricted articles are never in it, whoever asks.
+- **Search, author pages and statistics** cover only what the reader may read: a visitor searches and counts level-0
+  articles, a member everything up to their security level. An author page exists only while the member does and the
+  reader may read at least one of their articles; a deleted member's bylines stay as text. The API is in
+  `docs/API.md`.
+
 ## Discord
 
 Dispatch can post to two Discord channels through webhooks, each **off by default**; while both are off, the server
@@ -483,6 +572,43 @@ data write. A sync that fails (an error status, another media type, text that is
 name, an answer over `civilizations.maxBytes`) changes nothing; its reason is shown on the tab and logged (source
 `fetch`). Set `civilizations.sourceUrl: ''` to turn syncing off.
 
+## Embed
+
+Other sites can show Dispatch's latest public headlines in a frame. Paste this where they should appear, with your own
+address:
+
+```html
+<iframe src="https://dispatch.example.org/embed?count=5&images=1" title="AGT Dispatch headlines" width="100%" height="480"></iframe>
+```
+
+The embed lists the newest level-0 articles, with their Earth and AGT dates, title and summary; each headline opens
+the article in a new tab. It has no header, footer, sign-in or settings, keeps nothing in the browser, sends no
+cookie and asks search engines not to index it. It works in frames from 280 pixels wide. Its options, in the address:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `count` | How many headlines, 1–20 | `5` |
+| `category` | A category's ID (from `GET /api/categories`), to show only its articles | every category |
+| `images` | `1` shows each article's cover image as a thumbnail | no thumbnails |
+| `theme` | `dark`, or `transparent` to let the framing page's background show through. The text keeps the dark theme's light colours, so use `transparent` only on a dark background | `dark` |
+| `lang` | A language code: `en`, `fr`, `de`, `es`, `pt`, `it`, `th`, `zh`, `hi` or `ja` | the visitor's browser language, else English |
+
+An invalid value falls back to its default.
+
+**Which sites may frame it:** only the origins in `embed.allowedOrigins` (`config.yaml` only), by default
+`https://nms-agt.com` and its subdomains. **If you run Dispatch outside the AGT, set your own sites**, or the embed
+shows nowhere:
+
+```yaml
+embed:
+  allowedOrigins: ['https://example.org', 'https://*.example.org']
+```
+
+Each entry is `https://host` or `https://host:port`, written in lower case without a path; `*.` before a host with a dot allows
+its subdomains (not the host itself), and `http://` is allowed only for a loopback host. `['*']` lets any site frame
+it, `[]` none. An invalid entry stops the server from starting with one line naming it. Only the `/embed` page itself
+may be framed; every other page and response still refuses framing.
+
 ## Backup & restore
 
 ### Backup
@@ -504,7 +630,7 @@ Upload a backup under **Backup & restore → Restore** and review the preview. B
 
 While the restore runs, every API request gets `503` "Maintenance in progress" and the pages show a notice that retries automatically; `GET /api/health` answers `{ "status": "maintenance" }`, so Docker does not restart the container. The restore first waits up to 30 seconds for requests already in progress; if one is still running then, it is cancelled with "The server is busy. Try again." and nothing changes.
 
-Restoring replaces the database, uploads and dashboard settings, **including the admin account and the members**, and signs everyone out, members included. An automatic backup of the current state is saved first to `backups/pre-restore-backup-<timestamp>.zip` in the data directory (`/app/data` with Docker, `/var/lib/agt-dispatch` for a local installation) and kept. The new database and uploads are then put in place, the current ones are set aside as `<name>.restore-old-<timestamp>`, and the restored data is migrated and checked (integrity, references, schema version, and tables) before it is committed. If any of that fails, the set-aside files are put back and the restore reports "The restore failed and was rolled back. Nothing was changed."; your session stays valid. After a successful restore the set-aside files are deleted; any that cannot be deleted are listed in the result and the server log, for you to delete by hand (see [Troubleshooting](#leftover-restore-old-files)).
+Restoring replaces the database, uploads and dashboard settings, **including the admin account and the members**, and signs everyone out, members included. An automatic backup of the current state is saved first to `backups/pre-restore-backup-<timestamp>.zip` in the data directory (`/app/data` with Docker, `/var/lib/agt-dispatch` for a local installation) and kept. The new database and uploads are then put in place, the current ones are set aside as `<name>.restore-old-<timestamp>`, and the restored data is migrated and checked (integrity, references, schema version, and tables) before it is committed. If any of that fails, the set-aside files are put back and the restore reports "The restore failed and was rolled back. Nothing was changed."; your session stays valid. After a successful restore the set-aside files are deleted; any that cannot be deleted are listed in the result and the server log, for you to delete by hand (see [Troubleshooting](#leftover-restore-old--files)).
 
 If even the rollback fails, the app stays in maintenance instead of serving data it cannot trust: see [A restore failed and the app stays in maintenance](#a-restore-failed-and-the-app-stays-in-maintenance). Dashboard settings in the backup for keys that `config.yaml` now defines are ignored and listed in the report. The server log and audit log are not changed by a restore, and the restore is recorded in the audit log.
 
@@ -543,104 +669,15 @@ Each audit entry records the actor (`admin` with the username, or `anonymous`), 
 
 Logs are **not** part of backups, and a restore leaves both logs untouched; the restore itself is recorded in the audit log.
 
-## Reading
-
-The **front page** (`/`) shows the pinned article, then a table of the articles released in the last
-`news.frontPageDays` days (default 60, today included), newest first: the Earth date and the AGT date (the Earth year
-+ 1716, then the day and the month: 12 July 2026 is `3742.12.07`), the title with its summary (or the start of the
-body when it has none), the category, the location and the byline with the author's civilization. Signed-in members
-also see each article's security level. **Show older articles** loads the rest, `news.pageSize` (default 25) at a
-time.
-
-Each article has its own page, `/?article=<id>`, with both dates, the location, the category and the body. An article
-above the reader's security level is invisible: it is left out of every list, and its page says that it does not exist
-or is not available, exactly as for an article that does not exist. Drafts and articles in review are never shown
-here.
-
-**Categories:** a new installation has Announcements, Events, Community News and Game News. Chief Editors manage them
-with **Manage categories** on the front page (`/?page=categories`): add, rename, reorder, and retire or restore. A
-retired category is no longer offered for new articles but stays on the articles that have it.
-
-## Images
-
-Reporters and above add images to articles: an image in the text, or a **cover image**, which is either an uploaded image or an `https:` address, always with a text alternative for readers who cannot see it.
-
-- **Adding images:** on the write page, **Insert image** uploads an image with its description and puts it into the text at the caret, as a paragraph of its own (the visual editor cannot show images, so the text switches to plain Markdown). Under **Cover image**, **Upload a cover image** uploads one, or the **Cover image address** field takes the `https:` address of an image on another site; the cover shows above the article's text. A proposed edit of a published article keeps the article's cover.
-
-- **Uploads** are PNG, JPEG, WebP or GIF, checked by their content (never SVG), at most `uploads.maxImageBytes` (10 MB). The app stores each under a name of its own in `uploads/` in the data directory.
-- **Who sees an image:** everyone once a published level-0 article shows it; readers of a published article within their security level that shows it; the member who uploaded it; and whoever may see an article or proposed edit that uses it in the writing pages (its author, Editors within their level, and Chief Editors for deleted articles). Anyone else gets "not found". A writer may add only images they uploaded themselves.
-- **Unused images expire:** an image no article, proposed edit or deleted article still in its 30 days uses is deleted 24 hours after it became unused, by a job that runs every hour.
-- **The Admin's Images tab** lists every image, newest first, with its size, uploader and uses (or when it will be deleted), a summary of the total and unused sizes, and **Unused only**. It previews each image, deletes one, and removes every unused image at once with **Remove unused images**, which also removes images uploaded in the last 24 hours for articles not saved yet; both ask first. Deleting an image an article still shows leaves the article's text as it is: the image shows its fallback text instead. A cover image that was the deleted image is removed from its article, and the article's history says so.
-- **My images:** while `uploads.membersManage` is on, the account dialog of Reporters and above links to **My images** (`?page=images`), where members list their own images and delete those that are unused or used only in their own articles and proposed edits. An image someone else's article uses can only be deleted by the Admin.
-- **Backups and taking an image down:** deleting an image never changes backups that already exist, and restoring a backup made before the delete brings the image back. To remove an image for good (for example illegal content), delete it in the Images tab, then delete every backup that contains it: the backups you downloaded and the automatic pre-restore backups in `backups/` in the data directory. A restore keeps each image's unused time as the backup has it, so images that were unused for more than 24 hours by then are deleted at the job's next run.
-
-## Discovery
-
-The **Reading** bar under the header leads to the front page, **Search** and **Statistics**.
-
-- **Search** (`?page=search`) finds articles by words (each word matches the start of a word in the title, summary,
-  text or location; all must match), a range of release dates, a category and a civilization. The search stays in the
-  address bar, so a search can be bookmarked or shared.
-- **Author pages** (`?author=<member id>`): every byline links to its author's page, with every article of theirs the
-  reader may read. **Statistics** (`?page=stats`) counts articles per month, category, civilization and author; each
-  row opens the articles it counts.
-- **Share links:** under each public (level-0) article, links to share it on X, Reddit, Facebook or Bluesky, and
-  **Copy link**. They are plain links that open those sites' share forms in a new tab; Dispatch contacts none of
-  them and loads none of their scripts. The address is built on `site.publicUrl`, or on the address the page was
-  opened at when it is not set. Restricted articles offer **Copy link** only: the link opens only for members who
-  may read the article.
-- **Atom feed:** `/api/articles.atom`, linked in the footer, carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
-  newest first, with links on `site.publicUrl`. It exists only while `site.publicUrl` is set in `config.yaml`, since
-  a feed needs absolute links; restricted articles are never in it, whoever asks.
-- **Search, author pages and statistics** cover only what the reader may read: a visitor searches and counts level-0
-  articles, a member everything up to their security level. An author page exists only while the member does and the
-  reader may read at least one of their articles; a deleted member's bylines stay as text. The API is in
-  `docs/API.md`.
-
-## Embedding headlines
-
-Other sites can show Dispatch's latest public headlines in a frame. Paste this where they should appear, with your own
-address:
-
-```html
-<iframe src="https://dispatch.example.org/embed?count=5&images=1" title="AGT Dispatch headlines" width="100%" height="480"></iframe>
-```
-
-The embed lists the newest level-0 articles, with their Earth and AGT dates, title and summary; each headline opens
-the article in a new tab. It has no header, footer, sign-in or settings, keeps nothing in the browser, sends no
-cookie and asks search engines not to index it. It works in frames from 280 pixels wide. Its options, in the address:
-
-| Option | Values | Default |
-| --- | --- | --- |
-| `count` | How many headlines, 1–20 | `5` |
-| `category` | A category's ID (from `GET /api/categories`), to show only its articles | every category |
-| `images` | `1` shows each article's cover image as a thumbnail | no thumbnails |
-| `theme` | `dark`, or `transparent` to let the framing page's background show through. The text keeps the dark theme's light colours, so use `transparent` only on a dark background | `dark` |
-| `lang` | A language code: `en`, `fr`, `de`, `es`, `pt`, `it`, `th`, `zh`, `hi` or `ja` | the visitor's browser language, else English |
-
-An invalid value falls back to its default.
-
-**Which sites may frame it:** only the origins in `embed.allowedOrigins` (`config.yaml` only), by default
-`https://nms-agt.com` and its subdomains. **If you run Dispatch outside the AGT, set your own sites**, or the embed
-shows nowhere:
-
-```yaml
-embed:
-  allowedOrigins: ['https://example.org', 'https://*.example.org']
-```
-
-Each entry is `https://host` or `https://host:port`, written in lower case without a path; `*.` before a host with a dot allows
-its subdomains (not the host itself), and `http://` is allowed only for a loopback host. `['*']` lets any site frame
-it, `[]` none. An invalid entry stops the server from starting with one line naming it. Only the `/embed` page itself
-may be framed; every other page and response still refuses framing.
-
 ## Content safety
 
-- **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Only the embed page, `/embed`, may be framed, by the sites `embed.allowedOrigins` lists; see [Embedding headlines](#embedding-headlines). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
+- **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Only the embed page, `/embed`, may be framed, by the sites `embed.allowedOrigins` lists; see [Embed](#embed). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
 - **Links** from the settings are shown only when they are absolute `http:` or `https:` URLs, and open in a new tab with `rel="noopener noreferrer"`.
 - **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs and the app's own image paths (`/uploads/<id>.<ext>`); links open in a new tab with `rel="noopener noreferrer"`. Images load lazily and without a referrer; a broken image shows its alt text.
 - **External images:** an article may show images, and a cover image, from other sites by their `https:` address. Visitors' browsers load those images directly from their hosts, which then see the visitor's address; the app itself never fetches them.
 - **Uploaded images** are checked by their content, never trusted by name or declared type, never SVG, and served with their detected type, `Content-Disposition: inline` and `X-Content-Type-Options: nosniff`.
+- **Who may read an uploaded image:** everyone once a published level-0 article shows it; readers within their level of a published article that shows it; its uploader; and whoever may see, in the writing pages, an article or proposed edit that uses it. Anyone else gets "not found", so an image is never readable above its article's level.
+- **Unused uploads** are deleted 24 hours after nothing uses them any more. **Deleting an image** (Images tab, My images) leaves an article's text as it is, where the image then shows its text alternative, and removes it as an article's cover, which the article's history records. **Deleted images stay in older backups**: to remove one for good, also delete the backups that contain it. See [Images](#images).
 - **Bundled assets:** all fonts and scripts are served by the app; see [Credits](#credits) for the fonts and their licences.
 
 ## Development
@@ -731,7 +768,7 @@ docker run --rm -v <project>_dispatch-data:/data busybox sh -c 'cd /data && mkdi
 docker compose up -d
 ```
 
-Sign in, check the data, then delete the `broken` folder and any [leftover set-aside files](#leftover-restore-old-files).
+Sign in, check the data, then delete the `broken` folder and any [leftover set-aside files](#leftover-restore-old--files).
 
 ### Leftover `.restore-old-` files
 
