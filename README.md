@@ -324,7 +324,7 @@ everything the one before it can do:
 | **Reader** | Read the articles at or below their security level |
 | **Reporter** | Write articles, keep drafts and submit them for review |
 | **Editor** | Review articles: approve, request changes or reject, and set their final level; edit published articles directly |
-| **Chief Editor** | Manage categories, pin a featured article, delete and restore articles and handle deletion requests |
+| **Chief Editor** | Manage categories, add civilizations the directory lacks and delete mistyped ones, pin a featured article, delete and restore articles and handle deletion requests |
 
 Reading and category management are described under [Reading](#reading). Writing and review are on the public site:
 Reporters and above get **Write an article** and **My articles** under the header, Editors also **Review**, and Chief
@@ -453,6 +453,12 @@ anyone. The webhook URLs are never logged, stored, backed up or returned.
 
 An article's byline can name a civilization. The article form offers only the civilizations the Admin selected; a new
 installation starts with the 44 current AGT affiliates selected.
+Chief Editors add a civilization the directory lacks on the **Manage categories** page (`?page=categories`): it is
+offered at once and marked **Added by hand** on the Admin's tab. A name the list already has, ignoring case, is
+refused; when the list has it but does not offer it, the message asks the Chief Editor to have the Admin select it.
+A mistyped entry is deleted under **Civilizations added by hand** on the same page, or with **Delete** on the Admin's
+tab, after a confirmation, while no article (of any status) names it. One an article names stays: the Admin clears it
+so it is no longer offered. Entries from the directory are never deleted, only cleared.
 
 The Admin chooses them in the **Civilizations** tab: a checkbox per entry offers it or stops offering it, the search
 and the **Show** filter (selected, not selected, new, no longer listed) narrow the list, and **Select all shown** or

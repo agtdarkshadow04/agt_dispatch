@@ -4,9 +4,10 @@
  * status are data writes of their own (FET-4). A sync never changes what users see: new entries arrive unselected,
  * entries that left the directory are only marked, nothing is deleted and entries added by hand are never touched.
  */
-import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { readCivilizationDirectory } from '../src/lib/civilizations';
+import { isUuidV4 } from '../src/lib/validation';
 import type { DirectoryEntry } from '../src/lib/civilizations';
 import { setAudit } from './audit';
 import type { AppContext } from './context';
@@ -17,7 +18,8 @@ import type { FetchReason } from './listFetch';
 import { SECURITY, errorResponses } from './openapi';
 import * as repo from './repository';
 import {
-  AdminCivilizationListSchema, CivilizationChangeResultSchema, CivilizationSelectionBodySchema, CivilizationSyncResultSchema,
+  AdminCivilizationListSchema, CivilizationChangeResultSchema, CivilizationSelectionBodySchema, CivilizationSyncResultSchema, IdParams,
+  NoContent,
 } from './schemas';
 
 declare module 'fastify' {
@@ -26,6 +28,23 @@ declare module 'fastify' {
     civilizationDirectory?: DirectoryOutcome;
     /** This request holds the one sync that may run (FET-5). */
     holdsCivilizationSync?: boolean;
+  }
+}
+
+/**
+ * Deletes a civilization added by hand that no article names, for the Admin and Chief Editors alike (#11), and audits
+ * it with its name. `404` for an unknown ID; `409 civilization_from_directory` for a directory entry, which is cleared
+ * instead; `409 civilization_in_use` while an article, of any status, names it.
+ */
+export function deleteCivilization(context: AppContext, request: FastifyRequest, id: string): void {
+  const result = isUuidV4(id) ? repo.deleteManualCivilization(context.db, id) : { outcome: 'not_found' as const };
+  if (result.outcome === 'not_found') throw new HttpError(404, 'not_found', 'No such civilization.');
+  setAudit(request, { targetType: 'civilization', targetId: id, details: { name: result.name } });
+  if (result.outcome === 'from_directory') {
+    throw new HttpError(409, 'civilization_from_directory', 'Only civilizations added by hand can be deleted; clear a directory entry instead.');
+  }
+  if (result.outcome === 'in_use') {
+    throw new HttpError(409, 'civilization_in_use', 'An article names this civilization, so it cannot be deleted; clear it instead.');
   }
 }
 
@@ -198,6 +217,21 @@ export function registerCivilizationRoutes(fastify: FastifyInstance, context: Ap
     const changed = repo.setCivilizationsSelected(context.db, request.body.ids, request.body.selected);
     setAudit(request, { targetType: 'civilizations', targetId: 'selection', details: { selected: request.body.selected, count: changed } });
     return { changed };
+  });
+
+  app.delete('/api/admin/civilizations/:id', {
+    config: { writesData: true },
+    schema: {
+      operationId: 'deleteAdminCivilization', tags: ['civilizations'], security: SECURITY.adminWrite,
+      summary: 'Deletes a civilization added by hand that no article names, such as a mistyped one.',
+      description: '`409 civilization_from_directory` for an entry of the directory (clear it instead), '
+        + '`409 civilization_in_use` while an article of any status names it.',
+      params: IdParams,
+      response: { 204: NoContent, ...errorResponses },
+    },
+  }, async (request, reply) => {
+    deleteCivilization(context, request, request.params.id);
+    return reply.status(204).send(null);
   });
 
   app.post('/api/admin/civilizations/seen', {

@@ -667,6 +667,66 @@ export function listCivilizations(db: Db, selectedOnly = false): { id: string; n
   return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1 }));
 }
 
+/**
+ * The civilization that has this name already, ignoring case (`name_key`), whatever its source: whether the article
+ * form offers it, or `undefined` when the name is free.
+ */
+export function civilizationWithName(db: Db, name: string): { selected: boolean } | undefined {
+  const row = db.prepare('SELECT selected FROM civilizations WHERE name_key = ?').get(nameKey(name)) as { selected: number } | undefined;
+  return row && { selected: row.selected === 1 };
+}
+
+/**
+ * Adds a civilization by hand (a Chief Editor, plan §2): `manual`, offered at once, never touched by a sync (FET-4).
+ * The caller checks the name first.
+ */
+export function insertManualCivilization(db: Db, name: string, at = now()): string {
+  assertDataWrite('insertManualCivilization()');
+  const id = randomUUID();
+  db.prepare(`INSERT INTO civilizations (id, name, name_key, source, selected, listed, is_new, last_seen_at, created_at, updated_at)
+    VALUES (?, ?, ?, 'manual', 1, 1, 0, NULL, ?, ?)`).run(id, name, nameKey(name), at, at);
+  return id;
+}
+
+/** A civilization added by hand, as the Chief Editors' list shows it: whether the article form offers it and any article uses it. */
+export interface ManualCivilization {
+  id: string;
+  name: string;
+  selected: boolean;
+  inUse: boolean;
+}
+
+/** The ids of the civilizations an article names, whatever its status (drafts and deleted articles included). */
+const CIVILIZATIONS_IN_USE = 'SELECT civilization_id FROM articles WHERE civilization_id IS NOT NULL';
+
+/** Every civilization added by hand, in name order (plan §5.3). */
+export function manualCivilizations(db: Db): ManualCivilization[] {
+  const rows = db.prepare(`SELECT id, name, selected, id IN (${CIVILIZATIONS_IN_USE}) AS in_use FROM civilizations
+    WHERE source = 'manual' ORDER BY name_key, id`).all() as { id: string; name: string; selected: number; in_use: number }[];
+  return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1, inUse: row.in_use === 1 }));
+}
+
+export type CivilizationDeletion =
+  | { outcome: 'not_found' }
+  | { outcome: 'deleted' | 'from_directory' | 'in_use'; name: string };
+
+/**
+ * Deletes a civilization added by hand that no article names (a mistyped one, #11). Entries from the directory (`seed`,
+ * `sync`) are never deleted: a sync would bring them back, and clearing them stops offering them. The condition is in
+ * the `DELETE` itself, so an article saved in between keeps its civilization.
+ */
+export function deleteManualCivilization(db: Db, id: string): CivilizationDeletion {
+  assertDataWrite('deleteManualCivilization()');
+  return db.transaction((): CivilizationDeletion => {
+    const row = db.prepare('SELECT name, source FROM civilizations WHERE id = ?').get(id) as { name: string; source: string } | undefined;
+    if (!row) return { outcome: 'not_found' };
+    if (row.source !== 'manual') return { outcome: 'from_directory', name: row.name };
+    const deleted = db.prepare(`DELETE FROM civilizations WHERE id = ? AND source = 'manual'
+      AND id NOT IN (${CIVILIZATIONS_IN_USE})`).run(id).changes;
+    return { outcome: deleted === 1 ? 'deleted' : 'in_use', name: row.name };
+  })();
+}
+
 /** A civilization as the Admin's Civilizations tab lists it (#11, plan §5.3). */
 export interface AdminCivilization {
   id: string;
@@ -676,15 +736,17 @@ export interface AdminCivilization {
   listed: boolean;
   isNew: boolean;
   lastSeenAt: string | null;
+  inUse: boolean;
 }
 
-/** Every civilization in name order, with the sync's markers, for the Admin. */
+/** Every civilization in name order, with the sync's markers and whether any article names it, for the Admin. */
 export function adminCivilizations(db: Db): AdminCivilization[] {
-  const rows = db.prepare(`SELECT id, name, source, selected, listed, is_new, last_seen_at FROM civilizations ORDER BY name_key, id`)
-    .all() as { id: string; name: string; source: AdminCivilization['source']; selected: number; listed: number; is_new: number; last_seen_at: string | null }[];
+  const rows = db.prepare(`SELECT id, name, source, selected, listed, is_new, last_seen_at, id IN (${CIVILIZATIONS_IN_USE}) AS in_use
+    FROM civilizations ORDER BY name_key, id`)
+    .all() as { id: string; name: string; source: AdminCivilization['source']; selected: number; listed: number; is_new: number; last_seen_at: string | null; in_use: number }[];
   return rows.map((row) => ({
     id: row.id, name: row.name, source: row.source, selected: row.selected === 1, listed: row.listed === 1,
-    isNew: row.is_new === 1, lastSeenAt: row.last_seen_at,
+    isNew: row.is_new === 1, lastSeenAt: row.last_seen_at, inUse: row.in_use === 1,
   }));
 }
 

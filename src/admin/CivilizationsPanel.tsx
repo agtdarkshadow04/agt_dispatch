@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CIVILIZATION_SHOWS, civilizationOverview, fetchReason, filterCivilizations, idsToChange, markCivilizationsSeen,
-  selectCivilizations, syncCivilizations,
+  CIVILIZATION_SHOWS, civilizationOverview, deleteAdminCivilization, fetchReason, filterCivilizations, idsToChange,
+  markCivilizationsSeen, selectCivilizations, syncCivilizations,
 } from '../lib/civilizationApi';
 import type { AdminCivilization, CivilizationOverview, CivilizationShow } from '../lib/civilizationApi';
 import { formatTranslation } from '../translations';
@@ -46,6 +46,8 @@ export function CivilizationsPanel() {
   const [query, setQuery] = useState('');
   const [show, setShow] = useState<CivilizationShow>('all');
   const [bulk, setBulk] = useState<{ selected: boolean; ids: string[] } | null>(null);
+  const [deleting, setDeleting] = useState<AdminCivilization | null>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
 
   // A checkbox shows its new state before its request commits. A list read while one is in flight may predate it, so
@@ -137,6 +139,22 @@ export function CivilizationsPanel() {
     }
   }
 
+  /** Deletes an entry added by hand that no article names; its button is gone afterwards, so focus goes to the list's heading. */
+  async function remove(item: AdminCivilization) {
+    setDeleting(null);
+    setBusy(true);
+    try {
+      await deleteAdminCivilization(item.id);
+      setNotice({ error: false, text: formatTranslation(t.civDeleted, { name: item.name }) });
+    } catch (caught) {
+      setNotice({ error: true, text: errorMessage(caught, admin) });
+    } finally {
+      setBusy(false);
+      listHeadingRef.current?.focus();
+      void load();
+    }
+  }
+
   async function markSeen() {
     setBusy(true);
     try {
@@ -202,7 +220,7 @@ export function CivilizationsPanel() {
 
       {overview && (
         <section className="admin-panel" aria-labelledby="civilizations-list-title">
-          <h3 id="civilizations-list-title">{t.civListTitle}</h3>
+          <h3 id="civilizations-list-title" ref={listHeadingRef} tabIndex={-1}>{t.civListTitle}</h3>
           <p>{t.civListIntro}</p>
           <p>{formatTranslation(t.civCounts, counts)}</p>
           <div className="admin-toolbar" role="search">
@@ -249,11 +267,27 @@ export function CivilizationsPanel() {
                       {item.source === 'manual' && <span className="status-pill unpublished">{t.civManual}</span>}
                     </span>
                   )}
+                  {item.source === 'manual' && !item.inUse && (
+                    <button className="button danger civilization-delete" type="button" disabled={busy} onClick={() => setDeleting(item)}>
+                      {t.civDelete}<span className="sr-only"> {item.name}</span>
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </section>
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title={formatTranslation(t.civDeleteTitle, { name: deleting.name })}
+          text={t.civDeleteText}
+          confirmLabel={t.civDelete}
+          cancelLabel={t.cancel}
+          onConfirm={() => void remove(deleting)}
+          onCancel={() => setDeleting(null)}
+        />
       )}
 
       {bulk && (

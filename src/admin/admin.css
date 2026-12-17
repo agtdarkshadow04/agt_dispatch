@@ -484,3 +484,7 @@
   flex-wrap: wrap;
   gap: 0.35rem;
 }
+/* Delete sits at the row's end, after the markers. */
+.civilization-delete {
+  margin-left: auto;
+}

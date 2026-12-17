@@ -241,6 +241,65 @@ test.describe('categories', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Category E2E Legends restored.' })).toBeVisible();
   });
 
+  test('a Chief Editor adds a civilization the directory lacks, offered at once, and deletes a mistyped one', async ({ browser, page }) => {
+    await signIn(page.request, 'chief.editor');
+    await page.goto('/?page=categories');
+    const name = page.getByRole('textbox', { name: 'Civilization name' });
+    const add = page.getByRole('button', { name: 'Add civilization' });
+    await add.click();
+    await expect(page.getByText('Civilization name is required.')).toBeVisible();
+    await name.fill('alliance of galactic travellers');
+    await add.click();
+    await expect(page.getByText('Civilization name already exists.')).toBeVisible();
+    await expectNoAxeViolations(page, 'the categories page with a civilization error');
+    await name.fill('E2E Lone Wanderers');
+    await add.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Civilization E2E Lone Wanderers added: the article form offers it.' })).toBeVisible();
+    await expect(name).toHaveValue('');
+    const offered = (await (await page.request.get('/api/member/civilizations')).json()).items.map((item: { name: string }) => item.name);
+    expect(offered).toContain('E2E Lone Wanderers');
+
+    // A mistyped one is deleted after a confirmation; Escape cancels and puts focus back.
+    const manual = page.getByRole('region', { name: 'Civilizations added by hand' });
+    await name.fill('E2E Lone Wanderes');
+    await add.click();
+    await expect(manual.getByRole('listitem').filter({ hasText: 'E2E Lone Wanderes' })).toBeVisible();
+    await expect(manual.getByRole('listitem').filter({ hasText: 'E2E Lone Wanderers' })).toBeVisible();
+    const remove = manual.getByRole('button', { name: 'Delete E2E Lone Wanderes', exact: true });
+    await remove.click();
+    const confirm = page.getByRole('alertdialog', { name: 'Delete E2E Lone Wanderes?' });
+    await expect(confirm.getByText('The article form stops offering it, and the name can be added again.')).toBeVisible();
+    await expectNoAxeViolations(page, 'the delete civilization dialog');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await remove.click();
+    await confirm.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'E2E Lone Wanderes was deleted.' })).toBeVisible();
+    await expect(manual.getByRole('heading', { name: 'Civilizations added by hand' })).toBeFocused();
+    await expect(manual.getByRole('listitem').filter({ hasText: 'E2E Lone Wanderes' })).toHaveCount(0);
+    await expectNoAxeViolations(page, 'the categories page with civilizations added by hand');
+    await expectNoScroll(page, 'the categories page');
+
+    // The Admin deletes the other one in the Civilizations tab.
+    const adminContext = await browser.newContext({ storageState: ADMIN_STATE });
+    const adminPage = await adminContext.newPage();
+    await adminPage.goto('/admin');
+    await adminPage.getByRole('tab', { name: 'Civilizations' }).click();
+    const entries = adminPage.getByRole('region', { name: 'Entries' });
+    await entries.getByRole('searchbox', { name: 'Search names' }).fill('E2E Lone');
+    await entries.getByRole('button', { name: 'Delete E2E Lone Wanderers', exact: true }).click();
+    const adminConfirm = adminPage.getByRole('alertdialog', { name: 'Delete E2E Lone Wanderers?' });
+    await expectNoAxeViolations(adminPage, 'the Admin\'s delete civilization dialog');
+    await adminConfirm.getByRole('button', { name: 'Delete' }).click();
+    await expect(entries.getByRole('status')).toHaveText('E2E Lone Wanderers was deleted.');
+    await expect(entries.getByRole('heading', { name: 'Entries' })).toBeFocused();
+    await expect(entries.getByText('No entry matches.')).toBeVisible();
+    await adminContext.close();
+    const left = (await (await page.request.get('/api/member/civilizations/manual')).json()).items;
+    expect(left).toEqual([]);
+  });
+
   test('other members get no link, and the page refuses them', async ({ page }) => {
     await signIn(page.request, 'level3.reader');
     await page.goto('/');

@@ -18,6 +18,8 @@ export const ERROR_CODES = [
   'image_rejected', 'image_in_use', 'member_images_closed',
   // App-specific.
   'unexpected_file', 'revision_open',
+  // Civilizations added by hand (#11).
+  'civilization_in_use', 'civilization_from_directory',
 ] as const;
 
 /** App-specific error codes that only the admin dashboard can get; their strings live in `src/admin/i18n.ts`. */
@@ -27,6 +29,8 @@ export const ADMIN_ERROR_CODES = ['file_required', 'discord_unavailable', 'fetch
 export const FIELD_CODES = [
   'required', 'too_long', 'too_short', 'out_of_range', 'too_many', 'invalid_format', 'invalid_url', 'not_allowed',
   'duplicate', 'mismatch', 'same_as_setup_password',
+  // A civilization added by hand that the list has but does not offer (#11).
+  'not_offered',
   // AGT sign-in (IAM-5).
   'email_not_allowed',
 ] as const;

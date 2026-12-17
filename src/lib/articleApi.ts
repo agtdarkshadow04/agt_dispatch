@@ -22,6 +22,25 @@ export const getManagedCategories = (signal?: AbortSignal) =>
 export const createCategory = (name: string) =>
   apiRequest<{ category: ManagedCategory }>('/api/member/categories', { method: 'POST', json: { name } }).then((body) => body.category);
 
+/** Adds a civilization by hand, offered at once (Chief Editors, plan §5.3). */
+export const createCivilization = (name: string) =>
+  apiRequest<{ civilization: { id: string; name: string } }>('/api/member/civilizations', { method: 'POST', json: { name } })
+    .then((body) => body.civilization);
+
+/** A civilization added by hand: whether the article form offers it, and whether an article names it (then it stays). */
+export interface ManualCivilization {
+  id: string;
+  name: string;
+  selected: boolean;
+  inUse: boolean;
+}
+
+export const getManualCivilizations = (signal?: AbortSignal) =>
+  apiRequest<{ items: ManualCivilization[] }>('/api/member/civilizations/manual', { signal }).then((body) => body.items);
+
+export const deleteCivilization = (id: string) =>
+  apiRequest<null>(`/api/member/civilizations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 export const updateCategory = (category: ManagedCategory, change: { name: string; active: boolean }) =>
   apiRequest<{ category: ManagedCategory }>(`/api/member/categories/${category.id}`, {
     method: 'PUT', json: { ...change, version: category.version },
