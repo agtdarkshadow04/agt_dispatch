@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimestamp } from '../lib/articles';
 import { errorText } from '../lib/errors';
 import type { ImagePage, ImageUse } from '../lib/imageApi';
@@ -58,6 +58,8 @@ export function ImageBrowser<T>({ translations: t, locale, offsetMinutes, headin
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [confirming, setConfirming] = useState<ImageListItem | null>(null);
+  // The pending Show more request: a filter change or a reload aborts it, so an old page never joins the new list.
+  const moreRef = useRef<AbortController | null>(null);
   const time = (value: string) => formatTimestamp(value, locale, offsetMinutes);
 
   const fetchPage = useCallback(async (from: string | null, signal?: AbortSignal) => {
@@ -65,6 +67,7 @@ export function ImageBrowser<T>({ translations: t, locale, offsetMinutes, headin
     setError('');
     try {
       const page = await load(from, unused, signal);
+      if (signal?.aborted) return;
       setItems((current) => [...(from ? current : []), ...page.items.map(toItem)]);
       setCursor(page.nextCursor);
     } catch (caught) {
@@ -76,6 +79,8 @@ export function ImageBrowser<T>({ translations: t, locale, offsetMinutes, headin
 
   useEffect(() => {
     const controller = new AbortController();
+    moreRef.current?.abort();
+    moreRef.current = null;
     setItems([]);
     void fetchPage(null, controller.signal);
     return () => controller.abort();
@@ -162,7 +167,11 @@ export function ImageBrowser<T>({ translations: t, locale, offsetMinutes, headin
       {loading && <p className="loading-note" role="status">{t.loadingImages}</p>}
       {!loading && cursor && (
         <div className="form-actions">
-          <button className="button button-secondary" type="button" onClick={() => void fetchPage(cursor)}>{t.loadMore}</button>
+          <button className="button button-secondary" type="button" onClick={() => {
+            const controller = new AbortController();
+            moreRef.current = controller;
+            void fetchPage(cursor, controller.signal);
+          }}>{t.loadMore}</button>
         </div>
       )}
       {confirming && (

@@ -38,7 +38,10 @@ export function ImageDialog({ translations: t, locale, title, confirmLabel, maxB
   const [fields, setFields] = useState<{ file?: string; alt?: string }>({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
-  useDialog(dialogRef, fileRef, onCancel);
+  // While the image uploads, nothing closes the dialog (Escape included): the upload's answer would otherwise still
+  // insert the image after the member cancelled.
+  const close = () => { if (!busy) onCancel(); };
+  useDialog(dialogRef, fileRef, close);
   const max = formatBytes(maxBytes, locale);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +66,7 @@ export function ImageDialog({ translations: t, locale, title, confirmLabel, maxB
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onCancel(); }}>
+    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className="settings-modal image-modal" role="dialog" aria-modal="true" aria-labelledby="image-dialog-title" ref={dialogRef}>
         <header className="settings-modal-header">
           <h2 id="image-dialog-title">{title}</h2>

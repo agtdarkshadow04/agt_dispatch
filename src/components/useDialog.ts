@@ -1,11 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Modal behaviour shared by every dialog (A11Y-2): Escape closes, Tab is trapped, initial focus is set, focus returns
- * to the opener, page scroll is locked. `active` is for dialogs that stay mounted while closed.
+ * to the opener, page scroll is locked. `active` is for dialogs that stay mounted while closed. `onClose` is read from a
+ * ref, so a new callback on each render never re-runs the effect (which would move focus back to the opener and then
+ * to the initial focus again).
  */
 export function useDialog(
   dialogRef: RefObject<HTMLElement | null>,
@@ -13,6 +15,10 @@ export function useDialog(
   onClose: () => void,
   active = true,
 ) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
   useEffect(() => {
     if (!active) return undefined;
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -22,7 +28,7 @@ export function useDialog(
     const handleKeyDown = (keyEvent: KeyboardEvent) => {
       if (keyEvent.key === 'Escape') {
         keyEvent.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (keyEvent.key !== 'Tab' || !dialogRef.current) return;
@@ -49,5 +55,5 @@ export function useDialog(
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus();
     };
-  }, [dialogRef, initialFocusRef, onClose, active]);
+  }, [dialogRef, initialFocusRef, active]);
 }

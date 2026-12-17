@@ -157,6 +157,39 @@ test('My images lists the member\'s uploads, filters unused ones and deletes one
   expect((await page.request.get(`/uploads/${spare.id}.png`)).status()).toBe(404);
 });
 
+test('the image dialog keeps focus while the draft autosaves, and Escape does not cancel an upload in progress', async ({ page }) => {
+  await signInAs(page.request, reporter);
+  await page.goto('/?page=write');
+  await page.getByLabel('Title').fill(`E2E image dialog ${RUN}`);
+  await page.getByRole('textbox', { name: 'Text' }).fill('Autosaved while the dialog is open.');
+  await page.getByRole('button', { name: 'Insert image' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert image' });
+  const description = dialog.getByLabel('Image description');
+  await description.click();
+  await description.pressSequentially('A quiet');
+  // The autosave re-renders the write page: the member's place in the dialog stays where it was.
+  await expect(page.getByText('Draft saved.')).toBeVisible();
+  await expect(description).toBeFocused();
+  await description.pressSequentially(' harbour');
+  await expect(description).toHaveValue('A quiet harbour');
+
+  // Hold the upload: the server has no slow mode to ask for.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/member/uploads', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await dialog.getByLabel('Image file').setInputFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: PNG });
+  await dialog.getByRole('button', { name: 'Insert image' }).click();
+  await expect(dialog.getByText('Uploading the image…')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue(/!\[A quiet harbour\]\(\/uploads\/[0-9a-f-]+\.png\)/);
+});
+
 test('the Admin\'s Images tab shows the summary, previews from …/file, deletes and removes unused images', async ({ browser, page }) => {
   await signInAs(page.request, reporter);
   const unused = await (await page.request.post('/api/member/uploads', { headers: CSRF, multipart: { file: { name: 'left.png', mimeType: 'image/png', buffer: PNG } } })).json() as { id: string };
@@ -188,4 +221,45 @@ test('the Admin\'s Images tab shows the summary, previews from …/file, deletes
   await expect(item).toHaveCount(0);
   await expect(admin.getByText(/Unused: 0 /)).toBeVisible();
   await adminContext.close();
+});
+
+test('switching Unused only while more images load never mixes the old page into the new list', async ({ browser, page }) => {
+  const pager = `images.pager.${RUN}`;
+  await createMember(browser, pager, `Images Pager ${RUN}`, 'Reporter');
+  await signInAs(page.request, pager);
+  const upload = async (name: string) => {
+    const response = await page.request.post('/api/member/uploads', { headers: CSRF, multipart: { file: { name, mimeType: 'image/png', buffer: PNG } } });
+    expect(response.status(), await response.text()).toBe(201);
+    return await response.json() as { id: string; url: string };
+  };
+  // The oldest image is used by a draft, so it is the only one on the full list's second page (25 a page).
+  const used = await upload('used.png');
+  const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string }[] };
+  const draft = await page.request.post('/api/member/articles', { headers: CSRF, data: {
+    title: `E2E pager ${RUN}`, body: `![Used](${used.url})`, releaseDate: new Date().toISOString().slice(0, 10), categoryId: categories.items[0]!.id,
+  } });
+  expect(draft.status(), await draft.text()).toBe(201);
+  for (let index = 0; index < 25; index += 1) await upload(`spare-${index}.png`);
+
+  await page.goto('/?page=images');
+  const list = page.getByRole('list', { name: 'My images' });
+  await expect(list.locator(':scope > li')).toHaveCount(25);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let heldDone: Promise<unknown> = Promise.resolve();
+  await page.route('**/api/member/images?*', async (route) => {
+    if (!new URL(route.request().url()).searchParams.has('cursor')) return route.continue();
+    heldDone = held.then(() => route.continue()).catch(() => {});
+    return heldDone;
+  });
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await page.getByLabel('Unused only').check();
+  await expect(list.locator(':scope > li')).toHaveCount(25);
+  release();
+  // The held page (the used image) arrives after the switch and is dropped; give the page a moment to (not) show it.
+  await heldDone;
+  await page.waitForTimeout(250);
+  await expect(list.locator(':scope > li')).toHaveCount(25);
+  await expect(list.getByText('Used in:')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
 });
