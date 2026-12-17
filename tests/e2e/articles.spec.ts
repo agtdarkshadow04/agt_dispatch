@@ -241,6 +241,26 @@ test.describe('categories', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Category E2E Legends restored.' })).toBeVisible();
   });
 
+  test('a Chief Editor adds a civilization the directory lacks, offered at once', async ({ page }) => {
+    await signIn(page.request, 'chief.editor');
+    await page.goto('/?page=categories');
+    const name = page.getByRole('textbox', { name: 'Civilization name' });
+    const add = page.getByRole('button', { name: 'Add civilization' });
+    await add.click();
+    await expect(page.getByText('Civilization name is required.')).toBeVisible();
+    await name.fill('alliance of galactic travellers');
+    await add.click();
+    await expect(page.getByText('Civilization name already exists.')).toBeVisible();
+    await expectNoAxeViolations(page, 'the categories page with a civilization error');
+    await name.fill('E2E Lone Wanderers');
+    await add.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Civilization E2E Lone Wanderers added: the article form offers it.' })).toBeVisible();
+    await expect(name).toHaveValue('');
+    const offered = (await (await page.request.get('/api/member/civilizations')).json()).items.map((item: { name: string }) => item.name);
+    expect(offered).toContain('E2E Lone Wanderers');
+    await expectNoScroll(page, 'the categories page');
+  });
+
   test('other members get no link, and the page refuses them', async ({ page }) => {
     await signIn(page.request, 'level3.reader');
     await page.goto('/');

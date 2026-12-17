@@ -211,3 +211,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   and **Clear all shown** with a confirmation, and **Mark all as seen**. It shows the directory's address, the sync's
   schedule, the last sync and the last successful one with their counts, the last failure's translated reason, and
   **Sync now**.
+- **Civilizations added by hand** ([#11](https://github.com/agtdarkshadow04/agt_dispatch/issues/11), plan §2, §5.3):
+  Chief Editors add a civilization the directory lacks under **New civilization** on the Manage categories page
+  (`POST /api/member/civilizations`). It is offered in the article form at once and a sync never touches it; a name
+  the list already has, ignoring case, is refused.

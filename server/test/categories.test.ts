@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import type { MemberRole } from '../../src/lib/api';
+import { asOperationOwner } from '../dataWrite';
 import { CSRF, createMember, createTestServer, memberCookie, seedArticle, setupAdmin } from './helpers';
 import type { TestServer } from './helpers';
 
@@ -136,6 +137,74 @@ describe('categories', () => {
     assert.equal(entry.targetType, 'category');
     assert.equal(entry.targetId, first.id);
     assert.deepEqual(entry.details, { name: 'News', changed: ['name'] });
+    assert.equal(entry.actor, 'chiefeditor');
+  });
+});
+
+// Civilizations added by hand (#11, docs/PLAN.md §2, §5.3): Chief Editors only; offered at once, `manual`.
+describe('civilizations added by hand', () => {
+  const add = (test: TestServer, headers: Headers, name: string) =>
+    test.app.inject({ method: 'POST', url: '/api/member/civilizations', headers, payload: { name } });
+
+  it('lets only Chief Editors add one (403 for every other role, 401 for visitors and the Admin, CSRF needed)', async () => {
+    const test = await server();
+    const admin = await setupAdmin(test);
+    for (const role of ['Reader', 'Reporter', 'Editor'] as const) {
+      const response = await add(test, await chief(test, role), 'Lone Wanderers');
+      assert.equal(response.statusCode, 403, role);
+      assert.equal(response.json().error, 'forbidden');
+    }
+    assert.equal((await add(test, { ...CSRF }, 'Lone Wanderers')).statusCode, 401);
+    assert.equal((await add(test, { cookie: admin, ...CSRF }, 'Lone Wanderers')).statusCode, 401);
+    const { cookie } = await chief(test);
+    const noCsrf = await add(test, { cookie }, 'Lone Wanderers');
+    assert.equal(noCsrf.statusCode, 403);
+    assert.equal(noCsrf.json().error, 'csrf');
+    assert.deepEqual({ ...test.context.db.prepare("SELECT count(*) AS n FROM civilizations WHERE source = 'manual'").get() as object }, { n: 0 });
+  });
+
+  it('adds it offered and manual, refusing empty, long, control-character and taken names', async () => {
+    const test = await server();
+    const headers = await chief(test);
+    const created = await add(test, headers, '  Lone Wanderers  ');
+    assert.equal(created.statusCode, 201, created.body);
+    const { civilization } = created.json();
+    assert.equal(civilization.name, 'Lone Wanderers');
+
+    // Offered in the article form at once, and marked as added by hand for the Admin.
+    const offered = (await test.app.inject({ method: 'GET', url: '/api/member/civilizations', headers })).json().items as { id: string; name: string }[];
+    assert.ok(offered.some((item) => item.id === civilization.id && item.name === 'Lone Wanderers'));
+    const row = test.context.db.prepare('SELECT source, selected, listed, is_new FROM civilizations WHERE id = ?').get(civilization.id) as object;
+    assert.deepEqual({ ...row }, { source: 'manual', selected: 1, listed: 1, is_new: 0 });
+
+    // A name any civilization has, offered or not, ignoring case and Unicode form, is taken.
+    asOperationOwner(() => test.context.db.exec(`UPDATE civilizations SET selected = 0 WHERE name = 'Portal Insurance'`));
+    for (const [name, code] of [
+      ['', 'required'], ['   ', 'required'], ['x'.repeat(101), 'too_long'], ['A\u0007B', 'invalid_format'],
+      ['lone wanderers', 'duplicate'], ['ALLIANCE OF GALACTIC TRAVELLERS', 'duplicate'], ['portal insurance', 'duplicate'],
+    ]) {
+      const response = await add(test, headers, name);
+      assert.equal(response.statusCode, 400, name);
+      assert.equal(response.json().error, 'validation_failed');
+      assert.deepEqual([response.json().fields[0].field, response.json().fields[0].code], ['name', code], name);
+    }
+    assert.equal((await add(test, headers, 'Cafe\u0301 Crew')).statusCode, 201);
+    assert.equal((await add(test, headers, 'caf\u00e9 crew')).json().fields[0].code, 'duplicate', 'NFC');
+    assert.equal((await add(test, headers, 'x'.repeat(100))).statusCode, 201, '100 characters fit');
+
+    // Undeclared properties are refused.
+    const extra = await test.app.inject({ method: 'POST', url: '/api/member/civilizations', headers, payload: { name: 'Other', selected: false } });
+    assert.equal(extra.statusCode, 400);
+  });
+
+  it('is audited with its name', async () => {
+    const test = await server();
+    const created = (await add(test, await chief(test), 'Lone Wanderers')).json().civilization;
+    const entry = test.context.logs.listAudit({}, 200).items.find((candidate) => candidate.action === 'createCivilization');
+    assert.ok(entry);
+    assert.equal(entry.targetType, 'civilization');
+    assert.equal(entry.targetId, created.id);
+    assert.deepEqual(entry.details, { name: 'Lone Wanderers' });
     assert.equal(entry.actor, 'chiefeditor');
   });
 });

@@ -667,6 +667,23 @@ export function listCivilizations(db: Db, selectedOnly = false): { id: string; n
   return rows.map((row) => ({ id: row.id, name: row.name, selected: row.selected === 1 }));
 }
 
+/** Whether a civilization has this name already, ignoring case (`name_key`), whatever its source. */
+export function civilizationNameTaken(db: Db, name: string): boolean {
+  return db.prepare('SELECT 1 FROM civilizations WHERE name_key = ?').get(nameKey(name)) !== undefined;
+}
+
+/**
+ * Adds a civilization by hand (a Chief Editor, plan §2): `manual`, offered at once, never touched by a sync (FET-4).
+ * The caller checks the name first.
+ */
+export function insertManualCivilization(db: Db, name: string, at = now()): string {
+  assertDataWrite('insertManualCivilization()');
+  const id = randomUUID();
+  db.prepare(`INSERT INTO civilizations (id, name, name_key, source, selected, listed, is_new, last_seen_at, created_at, updated_at)
+    VALUES (?, ?, ?, 'manual', 1, 1, 0, NULL, ?, ?)`).run(id, name, nameKey(name), at, at);
+  return id;
+}
+
 /** A civilization as the Admin's Civilizations tab lists it (#11, plan §5.3). */
 export interface AdminCivilization {
   id: string;

@@ -13,7 +13,7 @@ import { roleAtLeast } from '../src/lib/api';
 import type { AdminMember } from '../src/lib/api';
 import { daysBefore, isIsoDate, utcToday } from '../src/lib/articles';
 import { fieldError } from '../src/lib/errors';
-import { categoryNameError, isUuidV4 } from '../src/lib/validation';
+import { categoryNameError, civilizationNameError, isUuidV4 } from '../src/lib/validation';
 import { setAudit } from './audit';
 import type { AppContext } from './context';
 import { setting } from './context';
@@ -22,7 +22,7 @@ import { SECURITY, errorResponses } from './openapi';
 import * as repo from './repository';
 import {
   ArticlePageSchema, ArticleSchema, CategoryCreateSchema, CategoryListSchema, CategoryOrderSchema, CategoryReplaceSchema,
-  CategoryResultSchema, FrontPageSchema, ManagedCategoryListSchema, OlderArticlesQuery,
+  CategoryResultSchema, CivilizationCreateSchema, CivilizationResultSchema, FrontPageSchema, ManagedCategoryListSchema, OlderArticlesQuery,
 } from './schemas';
 
 const IdParams = Type.Object({ id: Type.String({ maxLength: 64 }) }, { additionalProperties: false });
@@ -57,7 +57,7 @@ export function decodeArticleCursor(cursor: string): repo.ArticlePosition | null
 function requireChiefEditor(request: FastifyRequest): AdminMember {
   const member = request.member;
   if (!member || !roleAtLeast(member.role, 'Chief Editor')) {
-    throw new HttpError(403, 'forbidden', 'Only Chief Editors manage categories.');
+    throw new HttpError(403, 'forbidden', 'Only Chief Editors manage categories and add civilizations.');
   }
   return member;
 }
@@ -163,6 +163,29 @@ export function registerArticleRoutes(fastify: FastifyInstance, context: AppCont
     setAudit(request, { targetType: 'category', targetId: id, details: { name } });
     reply.code(201);
     return { category: repo.getManagedCategory(context.db, id)!, notices: [] };
+  });
+
+  // A civilization the directory lacks, added by hand (plan §2, §5.3): offered at once, and a sync never touches it.
+  app.post('/api/member/civilizations', {
+    config: { writesData: true },
+    schema: {
+      operationId: 'createCivilization', tags: ['articles'], security: SECURITY.memberWrite,
+      summary: 'Adds a civilization by hand, offered in the article form at once (Chief Editors).',
+      description: 'A name any civilization already has, ignoring case, is refused with the field code `duplicate`, '
+        + 'whether it is offered or not: the Admin selects directory entries in the Civilizations tab.',
+      body: CivilizationCreateSchema,
+      response: { 201: CivilizationResultSchema, ...errorResponses },
+    },
+  }, async (request, reply) => {
+    requireChiefEditor(request);
+    const problem = civilizationNameError(request.body.name);
+    if (problem) validation([problem]);
+    const name = request.body.name.trim();
+    if (repo.civilizationNameTaken(context.db, name)) validation([fieldError('name', 'duplicate', 'The name')]);
+    const id = repo.insertManualCivilization(context.db, name);
+    setAudit(request, { targetType: 'civilization', targetId: id, details: { name } });
+    reply.code(201);
+    return { civilization: { id, name }, notices: [] };
   });
 
   // Registered before `/:id` so the static path wins (Fastify prefers static segments anyway).

@@ -470,6 +470,15 @@ export const CivilizationChangeResultSchema = Type.Object({
 });
 export const CategoryResultSchema = Type.Object({ category: ManagedCategorySchema, notices: Type.Array(FieldErrorSchema) });
 
+export const CivilizationCreateSchema = Type.Object({
+  name: Type.String({ maxLength: 400, description: '1–100 characters, one line, unique ignoring case among every civilization, selected or not.' }),
+}, { additionalProperties: false });
+
+export const CivilizationResultSchema = Type.Object({
+  civilization: Type.Object({ id: Uuid, name: Type.String() }),
+  notices: Type.Array(FieldErrorSchema),
+});
+
 export const CategoryCreateSchema = Type.Object({
   name: Type.String({ maxLength: 256, description: '1–40 characters, one line, unique ignoring case.' }),
 }, { additionalProperties: false });

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ManagedCategory } from '../lib/articles';
-import { createCategory, getManagedCategories, reorderCategories, updateCategory } from '../lib/articleApi';
+import { createCategory, createCivilization, getManagedCategories, reorderCategories, updateCategory } from '../lib/articleApi';
 import { ApiError } from '../lib/client';
 import { errorText, fieldErrorText } from '../lib/errors';
-import { categoryNameError } from '../lib/validation';
+import { categoryNameError, civilizationNameError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
 import { NavLink } from './NavLink';
@@ -16,8 +16,9 @@ interface CategoriesPageProps {
 }
 
 /**
- * Category management for Chief Editors (`?page=categories`, plan §5.3): add, rename, reorder, retire and restore.
- * The server decides who may (`403 forbidden`); every change carries the category's version (`409 conflict`).
+ * Category management for Chief Editors (`?page=categories`, plan §5.3): add, rename, reorder, retire and restore;
+ * and adding a civilization the directory lacks, offered at once. The server decides who may (`403 forbidden`); every
+ * category change carries the category's version (`409 conflict`).
  */
 export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [categories, setCategories] = useState<ManagedCategory[] | null>(null);
@@ -26,6 +27,8 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [error, setError] = useState('');
   const [newName, setNewName] = useState('');
   const [newNameError, setNewNameError] = useState('');
+  const [civilizationName, setCivilizationName] = useState('');
+  const [civilizationError, setCivilizationError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editError, setEditError] = useState('');
@@ -83,6 +86,29 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
         setStatus(formatTranslation(translations.categoryAdded, { name: created.name }));
       } catch (caught) {
         await failed(caught, setNewNameError);
+      }
+    });
+  }
+
+  function addCivilization(event: FormEvent) {
+    event.preventDefault();
+    const problem = civilizationNameError(civilizationName);
+    if (problem) {
+      setCivilizationError(fieldErrorText(problem, translations.civilizationNameLabel, translations));
+      return;
+    }
+    setCivilizationError('');
+    void run(async () => {
+      try {
+        const created = await createCivilization(civilizationName);
+        setCivilizationName('');
+        setStatus(formatTranslation(translations.civilizationAdded, { name: created.name }));
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.fields?.length) {
+          setCivilizationError(fieldErrorText(caught.fields[0], translations.civilizationNameLabel, translations));
+        } else {
+          setError(errorText(caught, translations));
+        }
       }
     });
   }
@@ -216,6 +242,21 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
             />
             <div className="form-actions">
               <button className="button button-primary" type="submit" disabled={busy}>{translations.addCategory}</button>
+            </div>
+          </form>
+
+          <form className="category-add" onSubmit={addCivilization} noValidate>
+            <h2>{translations.newCivilization}</h2>
+            <p>{translations.civilizationAddIntro}</p>
+            <TextField
+              label={translations.civilizationNameLabel}
+              value={civilizationName}
+              onChange={(event) => setCivilizationName(event.target.value)}
+              error={civilizationError || undefined}
+              required
+            />
+            <div className="form-actions">
+              <button className="button button-primary" type="submit" disabled={busy}>{translations.addCivilization}</button>
             </div>
           </form>
         </>
