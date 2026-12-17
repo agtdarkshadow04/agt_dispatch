@@ -39,7 +39,7 @@ export function authMode(route: string): AuthMode {
   if (route === '/api/admin/login' || MEMBER_SIGN_IN_ROUTES.has(route)) return 'csrf';
   if (route.startsWith('/api/admin/')) return 'admin';
   if (route.startsWith('/api/member/')) return 'member';
-  if (route === '/api/articles' || route.startsWith('/api/articles/') || route === UPLOAD_ROUTE) return 'viewer';
+  if (route === '/api/articles' || route.startsWith('/api/articles/') || route.startsWith('/api/authors/') || route === UPLOAD_ROUTE) return 'viewer';
   return 'none';
 }
 

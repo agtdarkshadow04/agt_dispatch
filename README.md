@@ -30,6 +30,7 @@ with a SQLite database serves the public pages and an admin dashboard.
 - [Backup & restore](#backup--restore)
 - [Logs](#logs)
 - [Images](#images)
+- [Discovery](#discovery)
 - [Content safety](#content-safety)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -498,6 +499,16 @@ Reporters and above add images to articles: an image in the text, or a **cover i
 - **The Admin's Images tab** lists every image, newest first, with its size, uploader and uses (or when it will be deleted), a summary of the total and unused sizes, and **Unused only**. It previews each image, deletes one, and removes every unused image at once with **Remove unused images**, which also removes images uploaded in the last 24 hours for articles not saved yet; both ask first. Deleting an image an article still shows leaves the article's text as it is: the image shows its fallback text instead. A cover image that was the deleted image is removed from its article, and the article's history says so.
 - **My images:** while `uploads.membersManage` is on, the account dialog of Reporters and above links to **My images** (`?page=images`), where members list their own images and delete those that are unused or used only in their own articles and proposed edits. An image someone else's article uses can only be deleted by the Admin.
 - **Backups and taking an image down:** deleting an image never changes backups that already exist, and restoring a backup made before the delete brings the image back. To remove an image for good (for example illegal content), delete it in the Images tab, then delete every backup that contains it: the backups you downloaded and the automatic pre-restore backups in `backups/` in the data directory. A restore keeps each image's unused time as the backup has it, so images that were unused for more than 24 hours by then are deleted at the job's next run.
+
+## Discovery
+
+- **Atom feed:** `/api/articles.atom` carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
+  newest first, with links on `site.publicUrl`. It exists only while `site.publicUrl` is set in `config.yaml`, since
+  a feed needs absolute links; restricted articles are never in it, whoever asks.
+- **Search, author pages and statistics** cover only what the reader may read: a visitor searches and counts level-0
+  articles, a member everything up to their security level. An author page exists only while the member does and the
+  reader may read at least one of their articles; a deleted member's bylines stay as text. The API is in
+  `docs/API.md`.
 
 ## Content safety
 

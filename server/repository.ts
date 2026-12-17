@@ -484,6 +484,116 @@ export function readableArticle(db: Db, id: string, level: number): Article | nu
   return row ? { ...toListItem(row), body: row.body, publishedAt: row.published_at, cover: coverOf(row) } : null;
 }
 
+// ---------------------------------------------------------------- discovery (#10, plan §6)
+// Search, author pages, statistics and the Atom feed read through `READABLE` like every other reading query: an
+// article above the reader's level is never found, listed or counted.
+
+/** What a list of readable articles is narrowed to; '' and null mean "any". */
+export interface ArticleFilters {
+  /** An FTS5 query from `ftsQuery()` (`src/lib/articleSearch.ts`), never the reader's text. */
+  match?: string | null;
+  from?: string;
+  to?: string;
+  categoryId?: string;
+  civilizationId?: string;
+  authorId?: string;
+}
+
+/** The filters as SQL conditions on `a`, all parameterized (SRV-4). */
+function filterConditions(filters: ArticleFilters): { where: string[]; params: Record<string, string> } {
+  const where: string[] = [];
+  const params: Record<string, string> = {};
+  if (filters.match) {
+    where.push('a.id IN (SELECT article_id FROM articles_fts WHERE articles_fts MATCH @match)');
+    params.match = filters.match;
+  }
+  if (filters.from) { where.push('a.release_date >= @from'); params.from = filters.from; }
+  if (filters.to) { where.push('a.release_date <= @to'); params.to = filters.to; }
+  if (filters.categoryId) { where.push('a.category_id = @categoryId'); params.categoryId = filters.categoryId; }
+  if (filters.civilizationId) { where.push('a.civilization_id = @civilizationId'); params.civilizationId = filters.civilizationId; }
+  if (filters.authorId) { where.push('a.author_id = @authorId'); params.authorId = filters.authorId; }
+  return { where, params };
+}
+
+/**
+ * A page of the readable articles that match `filters`, newest release date first with the ID as the unique
+ * tie-breaker (API-8), the pinned one included, and how many match in all.
+ */
+export function searchArticles(db: Db, options: { level: number; filters: ArticleFilters; after: ArticlePosition | null; limit: number }):
+  { items: ArticleListItem[]; next: ArticlePosition | null; total: number } {
+  const { level, filters, after, limit } = options;
+  const { where, params } = filterConditions(filters);
+  const condition = [READABLE, ...where].join(' AND ');
+  const total = (db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${condition}`).get({ ...params, level }) as { n: number }).n;
+  const page = after ? ' AND (a.release_date < @afterDate OR (a.release_date = @afterDate AND a.id < @afterId))' : '';
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${condition}${page} ORDER BY a.release_date DESC, a.id DESC LIMIT @take`)
+    .all({ ...params, level, take: limit + 1, ...(after ? { afterDate: after.releaseDate, afterId: after.id } : {}) }) as ArticleRow[];
+  const items = rows.slice(0, limit).map(toListItem);
+  const last = items.at(-1);
+  return { items, next: rows.length > limit && last ? { releaseDate: last.releaseDate, id: last.id } : null, total };
+}
+
+/**
+ * An author page's member (plan §6): their current name and how many of their articles the reader may read; null when
+ * the member does not exist (a deleted member has no page) or the reader may read none of their articles, so a page
+ * never shows the name of someone whose articles are all above the reader's level.
+ */
+export function authorRecord(db: Db, id: string, level: number): { id: string; name: string; articleCount: number } | null {
+  const row = db.prepare(`SELECT m.id, m.display_name AS name, count(*) AS articleCount
+    FROM members m JOIN articles a ON a.author_id = m.id WHERE m.id = @id AND ${READABLE} GROUP BY m.id`)
+    .get({ id, level }) as { id: string; name: string; articleCount: number } | undefined;
+  return row ?? null;
+}
+
+/** One row of the statistics: what is counted, and how many readable articles it has. */
+export interface StatRow { id: string | null; name: string; count: number }
+
+/**
+ * The statistics page (plan §6), counted only from the articles the reader may read: the total, articles per release
+ * month (newest first), per category (in the categories' order) and per civilization, and the `top` authors with the
+ * most articles. A deleted member's articles count under their name without an ID (MEM-7). Civilizations and authors
+ * also say how many there are in all, since only the first `top` are listed.
+ */
+export function articleStats(db: Db, level: number, top: number): {
+  total: number; withoutCivilization: number; months: { month: string; count: number }[]; categories: StatRow[];
+  civilizations: { rows: StatRow[]; distinct: number }; authors: { rows: StatRow[]; distinct: number };
+} {
+  const params = { level, top };
+  const scalar = (sql: string) => (db.prepare(sql).get(params) as { n: number }).n;
+  const rows = <T>(sql: string) => db.prepare(sql).all(params) as T[];
+  const total = scalar(`SELECT count(*) AS n FROM articles a WHERE ${READABLE}`);
+  const withoutCivilization = scalar(`SELECT count(*) AS n FROM articles a WHERE ${READABLE} AND a.civilization_id IS NULL`);
+  const months = rows<{ month: string; count: number }>(`SELECT substr(a.release_date, 1, 7) AS month, count(*) AS count
+    FROM articles a WHERE ${READABLE} GROUP BY month ORDER BY month DESC`);
+  const categories = rows<StatRow>(`SELECT c.id, c.name, count(*) AS count FROM articles a JOIN categories c ON c.id = a.category_id
+    WHERE ${READABLE} GROUP BY c.id ORDER BY c.position, c.id`);
+  const civilizationGroups = `FROM articles a JOIN civilizations v ON v.id = a.civilization_id WHERE ${READABLE} GROUP BY v.id`;
+  const civilizations = rows<StatRow>(`SELECT v.id, v.name, count(*) AS count ${civilizationGroups} ORDER BY count DESC, v.name COLLATE NOCASE, v.id LIMIT @top`);
+  // A member's articles count together under their current name; a deleted member's under the name on their bylines.
+  const authorGroups = `FROM articles a LEFT JOIN members m ON m.id = a.author_id WHERE ${READABLE}
+    GROUP BY a.author_id, CASE WHEN a.author_id IS NULL THEN a.author_name END`;
+  const authors = rows<StatRow>(`SELECT a.author_id AS id, coalesce(m.display_name, a.author_name) AS name, count(*) AS count
+    ${authorGroups} ORDER BY count DESC, name COLLATE NOCASE, id LIMIT @top`);
+  return {
+    total, withoutCivilization, months, categories,
+    civilizations: { rows: civilizations, distinct: scalar(`SELECT count(*) AS n FROM (SELECT 1 ${civilizationGroups})`) },
+    authors: { rows: authors, distinct: scalar(`SELECT count(*) AS n FROM (SELECT 1 ${authorGroups})`) },
+  };
+}
+
+/** An article as the Atom feed shows it: with its text, when it was published and when it last changed. */
+export interface FeedArticle extends ArticleListItem { body: string; publishedAt: string; updatedAt: string }
+
+/**
+ * The Atom feed's articles (plan §6): the `limit` most recently published level-0 articles, newest first. Ordered by
+ * publication, not release date: Editors may approve an article dated in the past, and it must still reach the feed.
+ */
+export function feedArticles(db: Db, limit: number): FeedArticle[] {
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} ORDER BY a.published_at DESC, a.id DESC LIMIT @limit`)
+    .all({ level: 0, limit }) as ArticleRow[];
+  return rows.map((row) => ({ ...toListItem(row), body: row.body, publishedAt: row.published_at, updatedAt: row.last_edited_at ?? row.published_at }));
+}
+
 /** An article as the repository stores it; used by the workflow (#8) and by tests. */
 export interface NewArticle {
   status: ArticleStatus;

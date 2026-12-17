@@ -14,6 +14,7 @@ import type { FieldError } from '../src/lib/errors';
 import type { PublicSettings } from '../src/lib/api';
 import { registerAdminRoutes } from './adminRoutes';
 import { registerArticleRoutes } from './articleRoutes';
+import { registerDiscoveryRoutes } from './discoveryRoutes';
 import { registerArticleWriteRoutes } from './articleWriteRoutes';
 import { scheduleArticleJob } from './articleWorkflow';
 import { iamStatus } from './iam';
@@ -347,6 +348,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   await app.register(async (admin) => registerAdminRoutes(admin, context));
   registerMemberRoutes(app, context);
   registerArticleRoutes(app, context);
+  registerDiscoveryRoutes(app, context);
   registerArticleWriteRoutes(app, context);
   registerImageRoutes(app, context);
 
