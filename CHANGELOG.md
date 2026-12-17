@@ -219,3 +219,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   by hand** on the same page or with **Delete** on the Admin's Civilizations tab (`GET /api/member/civilizations/manual`,
   `DELETE /api/member/civilizations/{id}`, `DELETE /api/admin/civilizations/{id}`; `409 civilization_in_use`,
   `409 civilization_from_directory`); the Admin's list says whether an article names each entry (`inUse`).
+- **The embed** ([#12](https://github.com/agtdarkshadow04/agt_dispatch/issues/12), plan §8, spec §10.11): a
+  headline list other sites show in an `<iframe>`, at `/embed` only (`/embed.html` and `/embed/` are not served). It
+  lists the newest level-0 articles with their Earth and AGT dates, title, summary and, with `images=1`, the cover's
+  thumbnail; each headline opens the article in a new tab. Options in its address: `count` (1–20, default 5),
+  `category`, `images`, `theme` (`dark` or `transparent`) and `lang`; an invalid value falls back to its default. No
+  header, sign-in or settings, nothing kept in the browser, `noindex`. Its one read, `GET /api/embed/headlines`, never
+  reads a cookie, and the page sends none. New config-file-only key `embed.allowedOrigins` (default
+  `["https://nms-agt.com", "https://*.nms-agt.com"]`; `*` for any site, `[]` for none; an invalid entry refuses
+  startup): only the `/embed` document's `frame-ancestors` names them and drops `X-Frame-Options` (EMB-2); every other
+  response keeps `frame-ancestors 'none'` and `X-Frame-Options: DENY`.

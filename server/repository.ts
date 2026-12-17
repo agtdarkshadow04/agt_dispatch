@@ -609,6 +609,29 @@ export function feedArticles(db: Db, limit: number): FeedArticle[] {
   return rows.map((row) => ({ ...toListItem(row), body: row.body, publishedAt: row.published_at, updatedAt: row.last_edited_at ?? row.published_at }));
 }
 
+/** One headline of the embed (#12, EMB-1): a level-0 article's public fields and its cover. */
+export interface EmbedHeadline {
+  id: string;
+  title: string;
+  summary: string;
+  releaseDate: string;
+  category: { id: string; name: string };
+  cover: ArticleCover | null;
+}
+
+/**
+ * The newest level-0 articles for the embed (#12, plan §8), by release date like the front page, in one category or
+ * all of them. Always level 0 through `READABLE`: the embed is a visitor, whoever looks at it.
+ */
+export function embedHeadlines(db: Db, count: number, categoryId: string | null): EmbedHeadline[] {
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} ${categoryId ? 'AND a.category_id = @categoryId' : ''}
+    ORDER BY a.release_date DESC, a.id DESC LIMIT @count`).all({ level: 0, count, categoryId }) as (ArticleRow & CoverRow)[];
+  return rows.map((row) => {
+    const { id, title, summary, releaseDate, category } = toListItem(row);
+    return { id, title, summary, releaseDate, category, cover: coverOf(row) };
+  });
+}
+
 /** An article as the repository stores it; used by the workflow (#8) and by tests. */
 export interface NewArticle {
   status: ArticleStatus;

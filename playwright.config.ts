@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import {
-  E2E_DIRECTORY_PORT, E2E_DISCORD_PORT, E2E_DISCORD_STAFF_WEBHOOK_URL, E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD,
+  E2E_DIRECTORY_PORT, E2E_DISCORD_PORT, E2E_EMBED_HOST_ORIGIN, E2E_DISCORD_STAFF_WEBHOOK_URL, E2E_IAM_API_KEY, E2E_IAM_PORT, E2E_PORT, E2E_SETUP_PASSWORD,
 } from './tests/e2e/fixtures';
 
 /**
@@ -33,6 +33,9 @@ writeFileSync(path.join(dir, 'config.yaml'), [
   '  roleMap:',
   '    SUBADMIN1: Editor',
   // The civilization list syncs from the fake directory (civilizations.spec.ts, FET-7), never the real one.
+  // The embed may be framed by the page embed.spec.ts serves on this loopback origin (EMB-3).
+  'embed:',
+  `  allowedOrigins: ['${E2E_EMBED_HOST_ORIGIN}']`,
   'civilizations:',
   `  sourceUrl: http://127.0.0.1:${E2E_DIRECTORY_PORT}/civilizations.csv`,
   '',

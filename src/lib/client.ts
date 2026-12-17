@@ -42,7 +42,7 @@ async function errorFrom(response: Response): Promise<ApiError> {
  */
 export async function apiRequest<T>(
   path: string,
-  init: { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal; csrf?: boolean } = {},
+  init: { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal; csrf?: boolean; credentials?: RequestCredentials } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...CLIENT_HEADERS };
   if (init.json !== undefined) headers['Content-Type'] = 'application/json';
@@ -51,7 +51,8 @@ export async function apiRequest<T>(
   const response = await withMaintenanceRetry(() => fetch(path, {
     method: init.method ?? 'GET',
     cache: 'no-store',
-    credentials: 'same-origin',
+    // The embed sends no cookie at all (`omit`, EMB-1); everything else sends the app's own.
+    credentials: init.credentials ?? 'same-origin',
     headers,
     signal: init.signal,
     body: init.json !== undefined ? JSON.stringify(init.json) : init.body,

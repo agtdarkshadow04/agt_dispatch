@@ -534,6 +534,23 @@ export const ArticleSchema = Type.Object({
   cover: Nullable(ArticleCoverSchema),
 });
 
+export const EmbedHeadlinesQuery = Type.Object({
+  count: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'How many headlines; defaults to 5.' })),
+  category: Type.Optional(Type.String({ maxLength: 64, description: 'A category ID; an unknown one lists every category.' })),
+}, { additionalProperties: false });
+
+export const EmbedHeadlinesSchema = Type.Object({
+  items: Type.Array(Type.Object({
+    id: Uuid,
+    title: Type.String(),
+    summary: Type.String({ description: 'The summary, or the start of the body without Markdown when there is none.' }),
+    releaseDate: IsoDate,
+    category: NamedRef,
+    cover: Nullable(ArticleCoverSchema),
+  }, { description: 'A level-0 article\'s public fields (API-3).' })),
+  category: Type.Union([NamedRef, Type.Null()], { description: 'The category the list is narrowed to; null for every category, also for an unknown ID.' }),
+});
+
 export const FrontPageSchema = Type.Object({
   pinned: Nullable(ArticleListItemSchema),
   articles: Type.Array(ArticleListItemSchema),
