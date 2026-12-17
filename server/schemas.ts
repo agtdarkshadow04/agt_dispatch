@@ -460,6 +460,62 @@ export const OlderArticlesQuery = Type.Object({
 
 export const ArticlePageSchema = Type.Object({ items: Type.Array(ArticleListItemSchema), nextCursor: Nullable(Type.String()) });
 
+// ------------------------------------------------------------------ discovery (#10, plan §6)
+
+const searchText = (description: string, maxLength = 64) => Type.Optional(Type.String({ maxLength, description }));
+
+export const ArticleSearchQuery = Type.Object({
+  q: searchText('Words over the title, summary, body and location; each is matched as the start of a word, and all must match. At most 200 characters.', 400),
+  from: searchText('The first release date, YYYY-MM-DD.'),
+  to: searchText('The last release date, YYYY-MM-DD, not before `from`.'),
+  category: searchText('A category ID.'),
+  civilization: searchText('A civilization ID.'),
+  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`.' })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
+}, { additionalProperties: false });
+
+export const ArticleSearchSchema = Type.Object({
+  items: Type.Array(ArticleListItemSchema),
+  nextCursor: Nullable(Type.String()),
+  total: Type.Integer({ minimum: 0, description: 'How many articles the reader may read match the filters, on every page.' }),
+});
+
+export const AuthorPageQuery = Type.Object({
+  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`.' })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
+}, { additionalProperties: false });
+
+export const AuthorPageSchema = Type.Object({
+  author: Type.Object({
+    id: Uuid,
+    name: Type.String({ description: 'The member\'s current name; their bylines keep the name they wrote under.' }),
+    articleCount: Type.Integer({ minimum: 1, description: 'How many of their articles the reader may read.' }),
+  }),
+  items: Type.Array(ArticleListItemSchema),
+  nextCursor: Nullable(Type.String()),
+});
+
+const StatRowSchema = Type.Object({
+  id: Nullable(Uuid),
+  name: Type.String(),
+  count: Type.Integer({ minimum: 1 }),
+});
+
+const TopRowsSchema = (description: string) => Type.Object({
+  rows: Type.Array(StatRowSchema, { description }),
+  distinct: Type.Integer({ minimum: 0, description: 'How many there are in all; only the first ones are listed.' }),
+});
+
+export const ArticleStatsSchema = Type.Object({
+  total: Type.Integer({ minimum: 0 }),
+  withoutCivilization: Type.Integer({ minimum: 0, description: 'Articles about no particular civilization.' }),
+  months: Type.Array(Type.Object({ month: Type.String({ description: 'YYYY-MM of the release date.' }), count: Type.Integer({ minimum: 1 }) }),
+    { description: 'Every month with articles, newest first.' }),
+  categories: Type.Array(StatRowSchema, { description: 'Every category with articles, in the categories\' order.' }),
+  civilizations: TopRowsSchema('The civilizations with the most articles, most first.'),
+  authors: TopRowsSchema('The authors with the most articles, most first; a deleted member\'s ID is null.'),
+}, { description: 'Counted only from the articles the reader may read.' });
+
 // ------------------------------------------------------------------ writing and review (#8, plan §3, §4)
 
 const Level = Type.Integer({ minimum: 0, maximum: 5 });
