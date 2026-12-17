@@ -502,7 +502,7 @@ Reporters and above add images to articles: an image in the text, or a **cover i
 
 ## Discovery
 
-- **Atom feed:** `/api/articles.atom` carries the 50 latest level-0 articles (RFC 4287) for feed readers and bots,
+- **Atom feed:** `/api/articles.atom` carries the 50 most recently published level-0 articles (RFC 4287) for feed readers and bots,
   newest first, with links on `site.publicUrl`. It exists only while `site.publicUrl` is set in `config.yaml`, since
   a feed needs absolute links; restricted articles are never in it, whoever asks.
 - **Search, author pages and statistics** cover only what the reader may read: a visitor searches and counts level-0

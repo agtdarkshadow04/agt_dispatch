@@ -584,9 +584,12 @@ export function articleStats(db: Db, level: number, top: number): {
 /** An article as the Atom feed shows it: with its text, when it was published and when it last changed. */
 export interface FeedArticle extends ArticleListItem { body: string; publishedAt: string; updatedAt: string }
 
-/** The Atom feed's articles (plan §6): the `limit` latest level-0 articles, newest release date first. */
+/**
+ * The Atom feed's articles (plan §6): the `limit` most recently published level-0 articles, newest first. Ordered by
+ * publication, not release date: Editors may approve an article dated in the past, and it must still reach the feed.
+ */
 export function feedArticles(db: Db, limit: number): FeedArticle[] {
-  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} ORDER BY a.release_date DESC, a.published_at DESC, a.id DESC LIMIT @limit`)
+  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${READABLE} ORDER BY a.published_at DESC, a.id DESC LIMIT @limit`)
     .all({ level: 0, limit }) as ArticleRow[];
   return rows.map((row) => ({ ...toListItem(row), body: row.body, publishedAt: row.published_at, updatedAt: row.last_edited_at ?? row.published_at }));
 }

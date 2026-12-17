@@ -94,7 +94,7 @@ export function registerDiscoveryRoutes(fastify: FastifyInstance, context: AppCo
     config: { writesData: false },
     schema: {
       operationId: 'getArticlesAtom', tags: ['articles'], security: SECURITY.public,
-      summary: `Returns an Atom feed of the ${ATOM_ENTRIES} latest level-0 articles, newest first, linked on site.publicUrl (404 while it is not set).`,
+      summary: `Returns an Atom feed of the ${ATOM_ENTRIES} most recently published level-0 articles, newest first, linked on site.publicUrl (404 while it is not set).`,
       response: { 200: binaryResponse('An Atom 1.0 feed (RFC 4287) in UTF-8.', ['application/atom+xml']), ...errorResponses },
     },
   }, async (_request, reply) => {

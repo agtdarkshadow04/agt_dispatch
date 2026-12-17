@@ -150,5 +150,5 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
     deleted member and for one whose articles the reader may read none of.
   - **Statistics:** `GET /api/articles/stats`, articles per release month, category, civilization and author (the 50
     with the most articles, and how many there are); a deleted member's articles count under their byline.
-  - **Atom feed:** `GET /api/articles.atom` (RFC 4287), the 50 latest level-0 articles with absolute links on
+  - **Atom feed:** `GET /api/articles.atom` (RFC 4287), the 50 most recently published level-0 articles with absolute links on
     `site.publicUrl`; `404` while it is not set.

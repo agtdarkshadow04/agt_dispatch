@@ -1,11 +1,11 @@
 /**
- * The Atom feed of the latest level-0 articles (#10, docs/PLAN.md §6, RFC 4287): newest first, every link absolute on
- * `site.publicUrl`. Ported from the HTF Operations Log's feed. Readers and bots poll it; the server sends nothing
+ * The Atom feed of the most recently published level-0 articles (#10, docs/PLAN.md §6, RFC 4287): newest first, every
+ * link absolute on `site.publicUrl`. Ported from the HTF Operations Log's feed. Readers and bots poll it; the server sends nothing
  * anywhere (SEC-14).
  */
 import type { FeedArticle } from './repository';
 
-/** How many entries the feed carries: the latest articles. */
+/** How many entries the feed carries: the most recently published articles. */
 export const ATOM_ENTRIES = 50;
 
 /** Text as XML character data: the five special characters escaped, and characters XML 1.0 forbids dropped. */

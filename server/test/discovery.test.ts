@@ -244,4 +244,17 @@ describe('Atom feed (plan §6, RFC 4287)', () => {
     assert.equal(xml.split('<entry>').length - 1, ATOM_ENTRIES);
     assert.ok(xml.includes('<updated>2026-05-01T10:00:00.000Z</updated>'));
   });
+
+  it('orders by publication, so an article approved with a past release date still enters a full feed', async () => {
+    const test = await server('site:\n  publicUrl: https://dispatch.example.org\n');
+    for (let index = 0; index < ATOM_ENTRIES; index += 1) {
+      seedArticle(test, { title: `Recent ${index}`, releaseDate: '2026-06-01', publishedAt: '2026-06-01T00:00:00.000Z' });
+    }
+    const backdated = seedArticle(test, { title: 'Backdated', releaseDate: '2025-01-01', publishedAt: '2026-06-02T00:00:00.000Z' });
+    const xml = (await get(test, '/api/articles.atom')).body;
+    assert.equal(xml.split('<entry>').length - 1, ATOM_ENTRIES);
+    const position = xml.indexOf(`<id>urn:uuid:${backdated}</id>`);
+    assert.ok(position >= 0, 'the backdated article is in the feed');
+    assert.ok(position < xml.indexOf('Recent'), 'the newest publication comes first');
+  });
 });
