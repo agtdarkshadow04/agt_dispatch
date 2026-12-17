@@ -342,7 +342,8 @@ async function recordResult(lock: AppContext['operation'], write: () => void): P
     } catch (error) {
       // A restore that has begun gives up every pending message itself.
       if (lock.maintenance) return;
-      if (lock.state !== 'backup') throw error;
+      // The write wait ran out during a backup (the backup may have ended since): try again.
+      if (!(error instanceof HttpError && error.code === 'maintenance')) throw error;
     }
   }
 }
@@ -353,14 +354,13 @@ async function recordResult(lock: AppContext['operation'], write: () => void): P
  */
 export async function sendDueMessages(context: AppContext, log: SenderLog, clients: DiscordClients = {}, at = new Date()): Promise<number> {
   const publicUrl = context.config.publicUrl;
-  if (!publicUrl) return 0;
   const lock = context.operation;
   let sent = 0;
   for (const webhook of DISCORD_WEBHOOKS) {
     const url = context.discordWebhooks[webhook];
-    if (!discordStatus(context, webhook).available || !url) {
-      // Turned off (or unconfigured): what was waiting is given up, so turning it on again weeks later never posts
-      // old news.
+    if (!discordStatus(context, webhook).available || !url || !publicUrl) {
+      // Turned off, or without its URL or site.publicUrl: what was waiting is given up, so turning it on again
+      // weeks later never posts old news.
       if (repo.hasPendingOutbox(context.db, webhook)) {
         await lock.withDataWrite(() => repo.failWebhookOutbox(context.db, webhook, 'unavailable'));
       }

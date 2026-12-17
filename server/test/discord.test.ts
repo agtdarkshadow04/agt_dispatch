@@ -7,7 +7,7 @@ import type { Article as PublicArticle } from '../../src/lib/articles';
 import { daysBefore, utcToday } from '../../src/lib/articles';
 import { ArticleService } from '../articleWorkflow';
 import { ConfigError, parseConfigText } from '../config';
-import { asOperationOwner } from '../dataWrite';
+import { asOperationOwner, maintenanceError } from '../dataWrite';
 import {
   DISCORD_MAX_ATTEMPTS, DiscordClient, announcementPayload, backoffSeconds, checkDiscordWebhookUrl, readDiscordWebhooks,
   sendDueMessages, staffPayload,
@@ -361,6 +361,17 @@ describe('the sender (DSC-2, DSC-4)', () => {
     assert.equal(calls.length, 0);
   });
 
+  it('gives up waiting messages when site.publicUrl is removed, so setting it again posts no old news', async () => {
+    const { test, submitted } = await world();
+    await submitted();
+    test.context.config.publicUrl = null;
+    assert.equal(await sendDueMessages(test.context, silent), 0);
+    assert.deepEqual(outbox(test).map((row) => [row.status, row.last_error]), [['failed', 'unavailable']]);
+    test.context.config.publicUrl = 'https://news.example.org';
+    assert.equal(await sendDueMessages(test.context, silent), 0);
+    assert.equal(calls.length, 0);
+  });
+
   it('drops a staff message whose item no longer waits: withdrawn, decided or declined', async () => {
     const { test, call, ok, submitted, approve } = await world();
     canned = (response) => response.writeHead(500).end();
@@ -381,6 +392,25 @@ describe('the sender (DSC-2, DSC-4)', () => {
     assert.equal(await sendDueMessages(test.context, silent, {}, later(24 * 60)), 0);
     assert.equal(calls.length, 0);
     assert.deepEqual(outbox(test), [], 'every staff message is dropped, unsent');
+  });
+
+  it('records the result when the write wait runs out just as the backup ends, never sending it twice', async () => {
+    const { test, submitted } = await world();
+    await submitted();
+    const lock = test.context.operation;
+    const real = lock.withDataWrite.bind(lock);
+    let writes = 0;
+    lock.withDataWrite = (async <T>(fn: () => T | Promise<T>): Promise<T> => {
+      writes += 1;
+      // The claim goes through; the result's first write times out as the backup ends: the lock already reads idle.
+      if (writes === 2) throw maintenanceError();
+      return real(fn);
+    }) as typeof lock.withDataWrite;
+    assert.equal(await sendDueMessages(test.context, silent), 1);
+    assert.equal(writes, 3, 'the result was written on the second try');
+    assert.deepEqual(outbox(test).map((row) => [row.status, row.attempts]), [['sent', 1]]);
+    assert.equal(await sendDueMessages(test.context, silent, {}, later(24 * 60)), 0);
+    assert.equal(calls.length, 1, 'posted once');
   });
 
   it('ends a run once a backup or restore begins, and leaves the result to a restore that has begun', async () => {
