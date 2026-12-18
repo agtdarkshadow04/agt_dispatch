@@ -201,13 +201,14 @@ function App() {
 
       <header className="site-header">
         <div className="header-content">
-          <div className="brand-lockup">
+          <NavLink className="brand-lockup" href="/" onNavigate={showHome}>
             <img className="agt-emblem" src="/AgtOfficialLogo.webp" alt="" aria-hidden="true" />
-            <div>
-              <p className="brand-name">{translations.brandName}</p>
-              <p className="product-name">{translations.productName}</p>
-            </div>
-          </div>
+            <span className="brand-text">
+              <span className="brand-name">{translations.brandName}</span>
+              <span className="product-name">{translations.productName}</span>
+              <span className="sr-only">{translations.homeLink}</span>
+            </span>
+          </NavLink>
 
           <div className="header-actions">
             {supportUrl && (

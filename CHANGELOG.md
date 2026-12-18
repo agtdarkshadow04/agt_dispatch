@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), as described in §21 of the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
 
+## [1.0.1] - Unreleased
+
+### Fixed
+
+- **The header's brand takes you home** ([#37](https://github.com/agtdarkshadow04/agt_dispatch/issues/37)): the AGT
+  logo and the site name in the public header are now a link to the front page, from every page, as in the other AGT
+  apps.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added
