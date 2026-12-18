@@ -139,3 +139,13 @@ export async function writeZip(
   zip.end();
   await pipeline(zip.outputStream as Readable, createWriteStream(outputPath));
 }
+
+/** Builds a small ZIP archive in memory (the Markdown export, #33): each file a name and its text or bytes. */
+export async function zipBuffer(files: { name: string; data: Buffer | string }[]): Promise<Buffer> {
+  const zip = new yazl.ZipFile();
+  for (const file of files) zip.addBuffer(Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data), file.name);
+  zip.end();
+  const chunks: Buffer[] = [];
+  for await (const chunk of zip.outputStream as Readable) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}

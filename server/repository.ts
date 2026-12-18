@@ -999,6 +999,21 @@ export function listManagedArticles(db: Db, scope: ArticleScope, options: { limi
   return { items: items.map(toRecord), next: rows.length > options.limit && last ? { key: last.sort_key, id: last.id } : null };
 }
 
+/**
+ * The articles a Markdown export holds (#33), oldest release first. A member: their own articles within their level,
+ * drafts included (the `mine` list), and with `published`, every article they can read (`READABLE`). The Admin: every
+ * article but drafts and deleted ones (the Articles tab). Deleted articles are never exported.
+ */
+export function exportArticleRecords(db: Db, scope: { kind: 'member'; authorId: string; maxLevel: number; published: boolean } | { kind: 'admin' }): ArticleRecord[] {
+  const where = scope.kind === 'admin'
+    ? "a.deleted_at IS NULL AND a.status <> 'draft'"
+    : `a.deleted_at IS NULL AND ((a.author_id = @authorId AND ${ARTICLE_LEVEL} <= @maxLevel)
+        OR (@published = 1 AND ${READABLE.replace('@level', '@maxLevel')}))`;
+  const values = scope.kind === 'admin' ? {} : { authorId: scope.authorId, maxLevel: scope.maxLevel, published: scope.published ? 1 : 0 };
+  const sql = `${RECORD_SELECT} ${RECORD_FROM} WHERE ${where} ORDER BY a.release_date, a.created_at, a.id`;
+  return (db.prepare(sql).all(bind(sql, values)) as ArticleRecordRow[]).map(toRecord);
+}
+
 /** How many articles a scope holds. */
 export function countManagedArticles(db: Db, scope: ArticleScope): number {
   const sql = `SELECT count(*) AS count ${RECORD_FROM} WHERE ${SCOPES[scope.kind].where}`;

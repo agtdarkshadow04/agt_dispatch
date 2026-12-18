@@ -18,6 +18,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   other title, an unknown style included, shows a normal link. A paragraph of buttons only shows them as a centred
   row. **Insert button** on the write page, in plain and in visual mode, writes one at the caret from its text,
   address and style, with a preview, in all 10 languages.
+- **Markdown export** ([#33](https://github.com/agtdarkshadow04/agt_dispatch/issues/33)): **Download as Markdown**
+  on an article's page, on the writing lists' cards and on the Admin's Articles tab saves one article as
+  `<releaseDate>-<slug>.md`: a YAML header (`title`, `summary`, `releaseDate`, `location`, `category`,
+  `civilization`, `level`, `cover`, `coverAlt`, `author`, `published`), then the text exactly as stored, with
+  Dispatch's image addresses made absolute on `site.publicUrl` or the page's origin. **Export as Markdown (ZIP)** on
+  My articles (`GET /api/member/articles/export`: the member's own articles, drafts included, and for Editors and
+  Chief Editors every published article they can read) and on the Admin's Articles tab
+  (`GET /api/admin/articles/export`: every article but drafts and deleted ones) downloads one such file per article,
+  audited with the count only.
 
 ## [1.0.1] - 2026-12-18
 

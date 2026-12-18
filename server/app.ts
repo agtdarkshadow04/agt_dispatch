@@ -18,6 +18,7 @@ import { registerCivilizationRoutes } from './civilizations';
 import { EMBED_PATH, embedContentSecurityPolicy, registerEmbedRoutes } from './embed';
 import { registerDiscordRoutes } from './discord';
 import { registerDiscoveryRoutes } from './discoveryRoutes';
+import { registerArticleExportRoutes } from './articleExport';
 import { registerArticleWriteRoutes } from './articleWriteRoutes';
 import { scheduleArticleJob } from './articleWorkflow';
 import { iamStatus } from './iam';
@@ -362,6 +363,7 @@ export async function buildApp(context: AppContext, options: BuildOptions = {}):
   registerArticleRoutes(app, context);
   registerDiscoveryRoutes(app, context);
   registerArticleWriteRoutes(app, context);
+  registerArticleExportRoutes(app, context);
   registerImageRoutes(app, context);
   registerDiscordRoutes(app, context);
   registerCivilizationRoutes(app, context);

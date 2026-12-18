@@ -185,6 +185,7 @@ function App() {
   const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted', 'images'].includes(view.page));
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
+    publicUrl: publicSettings.publicUrl,
   } : null;
   const readingProps = {
     translations, locale: settings.locale, showLevel: member != null, onOpenArticle: openArticle, onOpenAuthor: openAuthor,
