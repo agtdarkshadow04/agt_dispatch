@@ -71,6 +71,7 @@ export const PublicSettingsSchema = Type.Object({
     membersManage: Type.Boolean({ description: 'Whether members manage their own images (`uploads.membersManage`, UPL-5).' }),
     maxImageBytes: Type.Integer({ description: 'The largest image a member may upload (`uploads.maxImageBytes`).' }),
   }),
+  embedOrigins: Type.Array(Type.String(), { description: 'The sites that may frame the embed (`embed.allowedOrigins`, config file only, EMB-2): `["*"]` for any site, `[]` for none (#36).' }),
 });
 
 export const SettingStateSchema = Type.Object({

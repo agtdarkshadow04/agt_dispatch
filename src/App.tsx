@@ -27,6 +27,7 @@ import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
 import { SearchPage } from './components/SearchPage';
 import { SignInPage } from './components/SignInPage';
+import { EmbedDialog } from './components/EmbedDialog';
 import { StatsPage } from './components/StatsPage';
 import { WritePage, canWrite } from './components/WritePage';
 import { MAX_IMAGE_BYTES } from './lib/uploads';
@@ -39,6 +40,7 @@ const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   iam: { signIn: false },
   rememberMe: { enabled: false, days: 30 },
   uploads: { membersManage: true, maxImageBytes: MAX_IMAGE_BYTES },
+  embedOrigins: [],
 };
 
 /** Links from the settings are shown only as absolute http(s) URLs (SEC-13). */
@@ -52,6 +54,7 @@ function App() {
   /** The signed-in member; undefined until `GET /api/member/session` answers (MEM-8). */
   const [member, setMember] = useState<MemberSession | null | undefined>(undefined);
   const [showAccount, setShowAccount] = useState(false);
+  const [showEmbed, setShowEmbed] = useState(false);
   const [confirmSignOutEverywhere, setConfirmSignOutEverywhere] = useState(false);
   const [status, setStatus] = useState('');
   const [statusError, setStatusError] = useState('');
@@ -439,12 +442,24 @@ function App() {
                   : <a href={link.href} type="application/atom+xml">{link.label}</a>}
               </span>
             ))}
+            {/* Embed headlines (#36): only while some site may frame the embed (`embed.allowedOrigins`, EMB-2). */}
+            {publicSettings.embedOrigins.length > 0 && (
+              <span className="footer-link">
+                <span className="footer-separator" aria-hidden="true">|</span>
+                <button className="footer-button" type="button" onClick={() => setShowEmbed(true)}>{translations.embedHeadlines}</button>
+              </span>
+            )}
           </nav>
           <p className="footer-copyright">
             {formatTranslation(translations.copyrightNotice, { year: new Date().getFullYear() })}
           </p>
         </div>
       </footer>
+
+      {showEmbed && (
+        <EmbedDialog translations={translations} locale={settings.locale} publicUrl={publicSettings.publicUrl}
+          origins={publicSettings.embedOrigins} onClose={() => setShowEmbed(false)} />
+      )}
 
       {showAccount && member && (
         <AccountDialog

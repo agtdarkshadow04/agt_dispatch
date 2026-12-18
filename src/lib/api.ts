@@ -13,6 +13,8 @@ export interface PublicSettings {
   rememberMe: { enabled: boolean; days: number };
   /** Images (UPL-5): whether members manage their own uploads, and the largest image they may upload. */
   uploads: { membersManage: boolean; maxImageBytes: number };
+  /** The sites that may frame the embed (`embed.allowedOrigins`): `['*']` for any, `[]` for none (EMB-2, #36). */
+  embedOrigins: string[];
 }
 
 // ------------------------------------------------------------------ members (spec §9.4, #6)

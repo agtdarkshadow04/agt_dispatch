@@ -275,7 +275,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | `civilizations.sourceUrl` | `https://civ.nms-agt.com/civilizations.csv` | The AGT civilization directory's CSV that **Sync now** fetches (`https://`, or `http://` to a loopback host); `''` turns syncing off. See [Civilizations](#civilizations). |
 | `civilizations.timeoutSeconds` | `10` | How long to wait for the directory (1–30). |
 | `civilizations.maxBytes` | `1048576` | The largest answer read from the directory (1 KB to 10 MB). |
-| `embed.allowedOrigins` | `['https://nms-agt.com', 'https://*.nms-agt.com']` | The sites that may show the embed in a frame. See [Embed](#embed). |
+| `embed.allowedOrigins` | `['https://nms-agt.com', 'https://*.nms-agt.com']` | The sites that may show the embed in a frame. See [Embed](#embed). Returned by `GET /api/settings/public` as `embedOrigins`; with `[]` the footer's **Embed headlines** is hidden. |
 | `site.publicUrl` | unset | The address visitors use, for example `https://dispatch.example.org`, for links built outside a request (Discord, the Atom feed, share links). Returned by `GET /api/settings/public` as `publicUrl`. |
 
 ### Keys that can also be set in the dashboard
@@ -604,8 +604,10 @@ name, an answer over `civilizations.maxBytes`) changes nothing; its reason is sh
 
 ## Embed
 
-Other sites can show Dispatch's latest public headlines in a frame. Paste this where they should appear, with your own
-address:
+Other sites can show Dispatch's latest public headlines in a frame. **Embed headlines**, in the footer of every page
+while some site may frame the embed, builds the code: choose the options below, then **Copy code** or **Open preview**
+(the embed with those options in a new tab); the dialog says on which sites the code works. Or write it yourself,
+with your own address:
 
 ```html
 <iframe src="https://dispatch.example.org/embed?count=5&images=1" title="AGT Dispatch headlines" width="100%" height="480"></iframe>

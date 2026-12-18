@@ -168,3 +168,72 @@ test('is framed by an allowed origin and refused by any other (EMB-2)', async ({
   expect(pageProblems.filter((problem) => !/frame-ancestors/.test(problem))).toEqual([]);
   pageProblems.length = 0;
 });
+
+// Embed headlines (#36): the footer's dialog builds the code, copies it and opens the preview.
+
+test('the footer\'s Embed headlines builds, copies and previews the code', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const category = firstCategory();
+  await page.goto('/');
+  const opener = page.getByRole('contentinfo').getByRole('button', { name: 'Embed headlines' });
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Embed headlines' });
+  await expect(dialog.getByText(`The code works on ${E2E_EMBED_HOST_ORIGIN}.`)).toBeVisible();
+  const code = dialog.getByLabel('Embed code');
+  const base = `http://127.0.0.1:${E2E_PORT}/embed`;
+  await expect(code).toHaveValue(`<iframe src="${base}?count=5" title="AGT Dispatch headlines" width="100%" height="640"></iframe>`);
+  await expectNoAxeViolations(page, 'the Embed headlines dialog');
+
+  await dialog.getByLabel('Number of headlines').selectOption('3');
+  await dialog.getByLabel('Category').selectOption({ label: category.name });
+  await dialog.getByLabel('Background').selectOption({ label: 'Transparent' });
+  await dialog.getByLabel('Language').selectOption('fr');
+  await dialog.getByLabel('Show cover images as thumbnails').check();
+  const url = `${base}?count=3&category=${category.id}&images=1&theme=transparent&lang=fr`;
+  const expected = `<iframe src="${url.replace(/&/g, '&amp;')}" title="Titres d’AGT Dispatch" width="100%" height="450"></iframe>`;
+  await expect(code).toHaveValue(expected);
+
+  await dialog.getByRole('button', { name: 'Copy code' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('The code was copied.');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+
+  const preview = dialog.getByRole('link', { name: 'Open preview (opens in a new tab)' });
+  await expect(preview).toHaveAttribute('href', url);
+  await expect(preview).toHaveAttribute('rel', 'noopener noreferrer');
+  const [popup] = await Promise.all([page.waitForEvent('popup'), preview.click()]);
+  await expect(popup.locator('html')).toHaveAttribute('data-embed-theme', 'transparent');
+  await expect(popup.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(popup.locator('.embed-list')).toBeVisible();
+  await popup.close();
+
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await hasHorizontalScroll(page), `no horizontal scroll at ${width} px`).toBe(false);
+  }
+  await page.setViewportSize({ width: 300, height: 900 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  expect(await hasHorizontalScroll(page), 'no horizontal scroll at 300 px with 2× text').toBe(false);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  await page.setViewportSize({ width: 1180, height: 900 });
+
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test('Embed headlines is hidden while no site may frame the embed, and says when any site may', async ({ page }) => {
+  let origins: string[] = [];
+  // The allowed origins come from config.yaml only, so the public settings are changed in the browser (page.route).
+  await page.route('**/api/settings/public', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), embedOrigins: origins } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Atom feed' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Embed headlines' })).toHaveCount(0);
+
+  origins = ['*'];
+  await page.reload();
+  await page.getByRole('button', { name: 'Embed headlines' }).click();
+  await expect(page.getByRole('dialog').getByText('The code works on any site.')).toBeVisible();
+});

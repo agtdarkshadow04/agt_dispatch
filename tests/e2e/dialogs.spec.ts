@@ -26,4 +26,5 @@ async function checkDialog(page: Page, opener: Locator) {
 test('public dialogs', async ({ page }) => {
   await page.goto('/');
   await checkDialog(page, page.getByRole('button', { name: 'Open settings' }));
+  await checkDialog(page, page.getByRole('button', { name: 'Embed headlines' }));
 });

@@ -40,6 +40,16 @@ async function assertNotFramable(test: TestServer, method: 'GET' | 'HEAD', url: 
   return response;
 }
 
+describe('the embed code dialog\'s allowed sites (#36)', () => {
+  it('lists embed.allowedOrigins in the public settings: the default, none, any and its own', async () => {
+    const origins = async (config?: string) => (await (await server(config)).app.inject({ method: 'GET', url: '/api/settings/public' })).json().embedOrigins;
+    assert.deepEqual(await origins(), DEFAULT_EMBED_ORIGINS);
+    assert.deepEqual(await origins('embed:\n  allowedOrigins: []\n'), []);
+    assert.deepEqual(await origins("embed:\n  allowedOrigins: ['*']\n"), ['*']);
+    assert.deepEqual(await origins('embed:\n  allowedOrigins:\n    - https://news.example.org\n'), ['https://news.example.org']);
+  });
+});
+
 describe('framing headers (EMB-2)', () => {
   const OTHER_URLS = ['/', '/admin', '/assets/x.js', '/api/embed/headlines', '/api/health', '/api/settings/public', '/nothing', '/embedded'];
 

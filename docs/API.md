@@ -58,7 +58,7 @@ submit a release date before today (UTC). The Admin moderates but never edits co
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | Health check for Docker and monitoring |
-| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl`, `iam: { signIn, url? }` (IAM-1, IAM-10), `rememberMe: { enabled, days }` (MEM-11), `uploads: { membersManage, maxImageBytes }` (UPL-5) (CFG-10) |
+| `GET /api/settings/public` | What the pages need: `siteTitle`, `supportUrl`, `publicUrl`, `iam: { signIn, url? }` (IAM-1, IAM-10), `rememberMe: { enabled, days }` (MEM-11), `uploads: { membersManage, maxImageBytes }` (UPL-5), `embedOrigins` (`embed.allowedOrigins`: `["*"]` for any site, `[]` for none; the Embed headlines dialog, #36) (CFG-10) |
 | `GET /api/setup/status` | Whether the Admin exists and the setup password is configured |
 | `POST /api/setup` | First-run setup: creates the Admin with the setup password (AUTH-5, AUTH-6) |
 | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/session` | The Admin's session (AUTH-3, AUTH-8) |
