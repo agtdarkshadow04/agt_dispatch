@@ -38,6 +38,34 @@ test.describe('public page', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Neueste Nachrichten' })).toBeVisible();
   });
 
+  // #35: the AGT footer, as the AGT Event Calendar's, with Support on site.supportUrl and the Atom feed last.
+  test('the footer has the AGT links, the copyright line and the Atom feed', async ({ page }) => {
+    await page.goto('/');
+    const footer = page.getByRole('contentinfo');
+    const links = footer.getByRole('navigation', { name: 'Footer links' }).getByRole('link');
+    await expect(links).toHaveText([
+      'Home', 'About', 'Team', 'Contribute', 'Galactic Archives', 'Engage', 'AGT NAVI', 'Terms', 'Support', 'Copyright', 'Atom feed',
+    ], { ignoreCase: true });
+    const expected = [
+      'https://www.nms-agt.com', 'https://www.nms-agt.com/about-the-agt', 'https://www.nms-agt.com/team',
+      'https://www.nms-agt.com/contribute', 'https://www.nms-agt.com/agt-galactic-archives', 'https://www.nms-agt.com/engage',
+      'https://www.nms-agt.com/agt-navi', 'https://www.nms-agt.com/terms', 'https://www.nms-agt.com/support',
+      'https://www.nms-agt.com/terms/copyright',
+    ];
+    for (const [index, href] of expected.entries()) {
+      await expect(links.nth(index)).toHaveAttribute('href', href);
+      await expect(links.nth(index)).toHaveAttribute('target', '_blank');
+      await expect(links.nth(index)).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    await expect(links.last()).toHaveAttribute('href', '/api/articles.atom');
+    await expect(footer).toContainText(`© ${new Date().getFullYear()} Alliance of Galactic Travellers`, { ignoreCase: true });
+    await expectNoAxeViolations(page, 'the footer');
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await hasHorizontalScroll(page), `horizontal scroll at ${width}px`).toBe(false);
+    }
+  });
+
   // #37: the header's brand is the home link, from every view, by mouse and by keyboard.
   test('the header brand takes the reader home from every view', async ({ page }) => {
     const latest = page.getByRole('heading', { level: 2, name: 'Latest news' });
@@ -107,6 +135,7 @@ test.describe('admin dashboard', () => {
         await page.goto('/');
         await expect(page).toHaveTitle('Galactic News');
         await expect(page.getByRole('link', { name: 'Contact AGT Support' })).toHaveAttribute('href', 'https://support.example.org/');
+        await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', 'https://support.example.org/');
       } finally {
         expect((await set({ 'site.title': null, 'site.supportUrl': null })).status()).toBe(200);
       }

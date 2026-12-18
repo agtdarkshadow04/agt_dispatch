@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **The header's brand takes you home** ([#37](https://github.com/agtdarkshadow04/agt_dispatch/issues/37)): the AGT
   logo and the site name in the public header are now a link to the front page, from every page, as in the other AGT
   apps.
+- **The footer matches the other AGT apps** ([#35](https://github.com/agtdarkshadow04/agt_dispatch/issues/35)): the
+  AGT Event Calendar's links (Home, About, Team, Contribute, Galactic Archives, Engage, AGT NAVI, Terms, Support,
+  Copyright) and its copyright line, in all 10 languages. **Support** still goes to `site.supportUrl`, and the
+  **Atom feed** link stays last while `site.publicUrl` is set.
 
 ## [1.0.0] - 2026-12-17
 

@@ -191,6 +191,21 @@ function App() {
   };
   /** The Atom feed exists only with `site.publicUrl` (#10). */
   const hasFeed = publicSettings.publicUrl !== null;
+  // The AGT footer (#35): the AGT Event Calendar's links, with Support on `site.supportUrl` and the Atom feed last.
+  const footerLinks = [
+    { href: 'https://www.nms-agt.com', label: translations.home },
+    { href: 'https://www.nms-agt.com/about-the-agt', label: translations.about },
+    { href: 'https://www.nms-agt.com/team', label: translations.team },
+    { href: 'https://www.nms-agt.com/contribute', label: translations.contribute },
+    { href: 'https://www.nms-agt.com/agt-galactic-archives', label: translations.galacticArchives },
+    { href: 'https://www.nms-agt.com/engage', label: translations.engage },
+    { href: 'https://www.nms-agt.com/agt-navi', label: translations.agtNavi },
+    { href: 'https://www.nms-agt.com/terms', label: translations.terms },
+    { href: supportUrl, label: translations.support },
+    { href: 'https://www.nms-agt.com/terms/copyright', label: translations.copyright },
+  ].filter((link): link is { href: string; label: string } => link.href !== null)
+    .map((link) => ({ ...link, external: true }))
+    .concat(hasFeed ? [{ href: '/api/articles.atom', label: translations.atomFeed, external: false }] : []);
   const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
 
   return (
@@ -415,11 +430,18 @@ function App() {
       <footer className="site-footer">
         <div className="footer-content">
           <nav className="footer-links" aria-label={translations.footerLinks}>
-            {supportUrl && (
-              <a href={supportUrl} target="_blank" rel="noopener noreferrer">{translations.support}</a>
-            )}
-            {hasFeed && <a href="/api/articles.atom" type="application/atom+xml">{translations.atomFeed}</a>}
+            {footerLinks.map((link, index) => (
+              <span key={link.label} className="footer-link">
+                {index > 0 && <span className="footer-separator" aria-hidden="true">|</span>}
+                {link.external
+                  ? <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>
+                  : <a href={link.href} type="application/atom+xml">{link.label}</a>}
+              </span>
+            ))}
           </nav>
+          <p className="footer-copyright">
+            {formatTranslation(translations.copyrightNotice, { year: new Date().getFullYear() })}
+          </p>
         </div>
       </footer>
 
