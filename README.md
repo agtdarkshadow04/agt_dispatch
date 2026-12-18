@@ -457,7 +457,8 @@ waits for each of them.
   its text, an absolute `http:` or `https:` address, and a style, **Primary** (filled), **Secondary** (outlined) or
   **Subtle** (quiet, text-like). It is an ordinary Markdown link whose title names the style,
   `[Join the expedition](https://example.org/signup "button:primary")`, so you can also type it; any other title shows
-  a normal link. A button can sit inside a sentence; a paragraph of buttons only shows them as a centred row. Buttons
+  a normal link. A button can sit inside a sentence; a paragraph of buttons only (with a blank line before and
+  after) shows them as a centred row. Buttons
   open in a new tab, like every link.
 - **Submitting** puts the article in the review queue, oldest first. While it waits, its author may withdraw it to a
   draft.

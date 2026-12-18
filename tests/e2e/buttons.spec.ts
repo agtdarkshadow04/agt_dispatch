@@ -78,6 +78,7 @@ test('a Reporter inserts buttons in both modes, and the published article shows 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Button text')).toBeFocused();
   await expect(dialog.getByRole('radio', { name: 'Primary' })).toBeChecked();
+  await expect(dialog.getByText('Put buttons in a paragraph of their own, with a blank line before and after, to show them centred.')).toBeVisible();
   await expect(dialog.locator('.button-preview .button-primary')).toHaveText('Button text');
   await expectNoAxeViolations(page, 'the Insert button dialog');
   await expectNoScroll(page, 'the Insert button dialog');

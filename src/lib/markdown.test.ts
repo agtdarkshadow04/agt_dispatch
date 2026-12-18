@@ -121,5 +121,9 @@ describe('Markdown rendering', () => {
     assert.equal(rows.length, 2);
     assert.match(html, /<p>.*and text<\/p>/);
     assert.match(html, /<p><a href="https:\/\/example\.org\/4"/);
+    // A button on the next line after a sentence, with no blank line, shares the sentence's paragraph: inline.
+    const soft = render('Sign-ups are open.\n[Join](https://example.org/j "button:primary")');
+    assert.doesNotMatch(soft, /markdown-button-row/);
+    assert.match(soft, /<p>Sign-ups are open\.\n<a [^>]*class="markdown-button button button-primary"/);
   });
 });
