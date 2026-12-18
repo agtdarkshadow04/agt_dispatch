@@ -73,8 +73,15 @@ export function buttonMarkdown(text: string, url: string, style: ButtonStyle): s
   return `[${label}](${destination} "${TITLE_PREFIX}${style}")`;
 }
 
-/** Puts inline text into a text in place of its selection. Returns the new text and the caret, right after it. */
+/**
+ * Puts a button's Markdown into a text in place of its selection. Returns the new text and the caret, right after it.
+ * A space goes before it when the text before ends with `!` (which would make the link an image, `![…](…)`) or with
+ * an odd number of backslashes (which would escape its `[`), so it stays a link.
+ */
 export function insertInline(text: string, start: number, end: number, inline: string): { text: string; caret: number } {
   const before = text.slice(0, start);
-  return { text: `${before}${inline}${text.slice(end)}`, caret: before.length + inline.length };
+  const backslashes = /\\*$/.exec(before)?.[0].length ?? 0;
+  const lead = before.endsWith('!') || backslashes % 2 === 1 ? ' ' : '';
+  const inserted = `${lead}${inline}`;
+  return { text: `${before}${inserted}${text.slice(end)}`, caret: before.length + inserted.length };
 }

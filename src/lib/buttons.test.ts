@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BUTTON_TEXT_MAX, buttonInputErrors, buttonMarkdown, buttonStyleOf, insertInline, isButtonRow } from './buttons';
 import type { HastNode } from './buttons';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Markdown } from '../components/Markdown';
+
+const LABELS = { image: 'Image', footnotes: 'Notes', footnoteBack: 'Back to reference' };
 
 const link = (title?: string): HastNode => ({ type: 'element', tagName: 'a', properties: title === undefined ? {} : { title }, children: [] });
 const text = (value: string): HastNode => ({ type: 'text', value });
@@ -50,5 +55,26 @@ describe('inline buttons (#34)', () => {
   it('inserts inline text in place of the selection', () => {
     assert.deepEqual(insertInline('Hello world', 6, 11, 'X'), { text: 'Hello X', caret: 7 });
     assert.deepEqual(insertInline('', 0, 0, 'X'), { text: 'X', caret: 1 });
+  });
+
+  it('keeps a button a link after a `!` or an escaping backslash', () => {
+    const button = buttonMarkdown('Join', 'https://example.org/join', 'primary');
+    // After "!", the link would become image syntax: a space goes before it.
+    assert.deepEqual(insertInline('Join us!', 8, 8, button), { text: `Join us! ${button}`, caret: 9 + button.length });
+    // After an odd number of backslashes, its "[" would be escaped; after an even number, it is not.
+    assert.equal(insertInline('a\\', 2, 2, button).text, `a\\ ${button}`);
+    assert.equal(insertInline('a\\\\\\', 4, 4, button).text, `a\\\\\\ ${button}`);
+    assert.equal(insertInline('a\\\\', 3, 3, button).text, `a\\\\${button}`);
+    // The space goes only before the button, never into the selection's place after it.
+    assert.deepEqual(insertInline('Go! now', 3, 3, button), { text: `Go! ${button} now`, caret: 4 + button.length });
+  });
+
+  it('renders a button inserted after "!" or "\\" as a button, not an image or literal text', () => {
+    const button = buttonMarkdown('Join', 'https://example.org/join', 'primary');
+    for (const before of ['Join us!', 'Path a\\']) {
+      const html = renderToStaticMarkup(createElement(Markdown, { children: insertInline(before, before.length, before.length, button).text, labels: LABELS }));
+      assert.match(html, /<a href="https:\/\/example\.org\/join" class="markdown-button button button-primary"/, before);
+      assert.doesNotMatch(html, /<img|\[Join\]/, before);
+    }
   });
 });
