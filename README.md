@@ -453,6 +453,12 @@ waits for each of them.
 - **Writing** (`?page=write`): the title, summary, text (plain Markdown, or the **Visual** editor), release date,
   location, category, civilization and a suggested security level, with a live preview. Drafts are saved on the
   server as you type, and only their author sees them. Nobody sets a level above their own.
+- **Buttons:** **Insert button** puts a link styled as a button into the text, at the caret, in plain or visual mode:
+  its text, an absolute `http:` or `https:` address, and a style, **Primary** (filled), **Secondary** (outlined) or
+  **Subtle** (quiet, text-like). It is an ordinary Markdown link whose title names the style,
+  `[Join the expedition](https://example.org/signup "button:primary")`, so you can also type it; any other title shows
+  a normal link. A button can sit inside a sentence; a paragraph of buttons only shows them as a centred row. Buttons
+  open in a new tab, like every link.
 - **Submitting** puts the article in the review queue, oldest first. While it waits, its author may withdraw it to a
   draft.
 - **Review:** an Editor approves, requests changes or rejects, with a note the author sees. Approving sets the final
@@ -675,7 +681,7 @@ Logs are **not** part of backups, and a restore leaves both logs untouched; the 
 
 - **Content-Security-Policy:** every response carries a CSP that allows scripts only from the app itself (`script-src 'self'`; `object-src 'none'`; `frame-ancestors 'none'`). Only the embed page, `/embed`, may be framed, by the sites `embed.allowedOrigins` lists; see [Embed](#embed). Images may come from anywhere, because articles may show images by URL; visitors' browsers then load those images directly from their hosts.
 - **Links** from the settings are shown only when they are absolute `http:` or `https:` URLs, and open in a new tab with `rel="noopener noreferrer"`.
-- **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs and the app's own image paths (`/uploads/<id>.<ext>`); links open in a new tab with `rel="noopener noreferrer"`. Images load lazily and without a referrer; a broken image shows its alt text.
+- **Article bodies** are Markdown, rendered without raw HTML: any HTML in a body is shown as text. Links and images keep only absolute `http:` and `https:` URLs and the app's own image paths (`/uploads/<id>.<ext>`); links open in a new tab with `rel="noopener noreferrer"`. A link styled as a button (see [Writing and review](#writing-and-review)) is still a link under the same rules. Images load lazily and without a referrer; a broken image shows its alt text.
 - **External images:** an article may show images, and a cover image, from other sites by their `https:` address. Visitors' browsers load those images directly from their hosts, which then see the visitor's address; the app itself never fetches them.
 - **Uploaded images** are checked by their content, never trusted by name or declared type, never SVG, and served with their detected type, `Content-Disposition: inline` and `X-Content-Type-Options: nosniff`.
 - **Who may read an uploaded image:** everyone once a published level-0 article shows it; readers within their level of a published article that shows it; its uploader; and whoever may see, in the writing pages, an article or proposed edit that uses it. Anyone else gets "not found", so an image is never readable above its article's level.

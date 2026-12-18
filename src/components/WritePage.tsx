@@ -13,7 +13,9 @@ import type { ArticleFields } from '../lib/writingApi';
 import { createArticle, decideRevision, getCivilizations, getManagedArticle, proposeRevision, transitionArticle, updateArticle } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
+import { insertInline } from '../lib/buttons';
 import { imageMarkdown, insertBlock } from '../lib/uploads';
+import { ButtonDialog } from './ButtonDialog';
 import { ArticleHistory, latestNote } from './ArticleHistory';
 import { FormField } from './FormField';
 import { ImageDialog } from './ImageDialog';
@@ -107,10 +109,15 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const [showPreview, setShowPreview] = useState(false);
   /** The Insert image dialog, for the text or for the cover (#9). */
   const [imageDialog, setImageDialog] = useState<'body' | 'cover' | null>(null);
+  const [buttonDialog, setButtonDialog] = useState(false);
   /** The path of the cover upload, to show it: the stored cover's, or a new upload's. */
   const [coverPreview, setCoverPreview] = useState('');
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const caretAfterInsert = useRef<number | null>(null);
+  // Visual mode: the visual editor's insertion at its caret, and a button waiting for the dialog to close (#34).
+  const visualInsert = useRef<((markdown: string) => void) | null>(null);
+  const pendingVisualInsert = useRef<string | null>(null);
+  const announceVisualInsert = useRef(false);
   // Saves run one after another, each sending the form as it is when it starts (refs, not the render's values), so
   // text typed during a save is never lost: `changes` counts edits, and the form stays dirty until a save sent them all.
   const formRef = useRef(form);
@@ -298,14 +305,47 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     setMessage(t.imageInserted);
   }
 
-  // After an insertion, the caret goes right after the image in the text (the dialog has returned focus to its opener).
+  /**
+   * Puts a button (#34) into the text: at the caret in plain mode, and at the visual editor's caret in visual mode,
+   * which shows links. Either way an ordinary Markdown link with its style in the title.
+   */
+  function insertButton(markdown: string) {
+    if (mode === 'visual' && visualInsert.current) {
+      // The editor reports the change afterwards, which clears the status: the effect below announces it then.
+      pendingVisualInsert.current = markdown;
+      announceVisualInsert.current = true;
+      return;
+    }
+    const textarea = bodyRef.current;
+    const body = formRef.current.body;
+    const result = insertInline(body, textarea ? textarea.selectionStart : body.length, textarea ? textarea.selectionEnd : body.length, markdown);
+    caretAfterInsert.current = result.caret;
+    change({ body: result.text });
+    setMessage(t.buttonInserted);
+  }
+
+  // After an insertion, the caret goes right after the image or button in the text (the dialog has returned focus to
+  // its opener).
   useEffect(() => {
+    if (imageDialog !== null || buttonDialog) return;
+    const markdown = pendingVisualInsert.current;
+    if (markdown !== null) {
+      pendingVisualInsert.current = null;
+      visualInsert.current?.(markdown);
+      return;
+    }
+    // The next change of the text after the insertion is the visual editor reporting it.
+    if (announceVisualInsert.current) {
+      announceVisualInsert.current = false;
+      setMessage(t.buttonInserted);
+      return;
+    }
     const caret = caretAfterInsert.current;
-    if (caret === null || imageDialog !== null || !bodyRef.current) return;
+    if (caret === null || !bodyRef.current) return;
     caretAfterInsert.current = null;
     bodyRef.current.focus();
     bodyRef.current.setSelectionRange(caret, caret);
-  }, [form.body, imageDialog, mode]);
+  }, [form.body, imageDialog, buttonDialog, mode]);
 
   const editorMessages = useMemo(() => t as Record<string, string>, [t]);
 
@@ -357,6 +397,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                   aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}>{t.editorVisual}</button>
               </div>
               <button type="button" className="button button-secondary" onClick={() => setImageDialog('body')}>{t.insertImage}</button>
+              <button type="button" className="button button-secondary" onClick={() => setButtonDialog(true)}>{t.insertButton}</button>
               <button type="button" className="button button-secondary" aria-pressed={showPreview} onClick={() => setShowPreview((shown) => !shown)}>
                 {showPreview ? t.hidePreview : t.showPreview}
               </button>
@@ -369,7 +410,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                     onChange={(event) => change({ body: event.target.value })} />
                 ) : (
                   <Suspense fallback={<p className="loading-note" role="status">{t.loadingVisualEditor}</p>}>
-                    <RichMarkdownEditor value={form.body} messages={editorMessages} labelledBy="write-body-title"
+                    <RichMarkdownEditor value={form.body} messages={editorMessages} labelledBy="write-body-title" insertRef={visualInsert}
                       onChange={(body) => { if (body !== form.body) change({ body }); }}
                       onUnsupported={() => { setMode('plain'); setMessage(t.visualEditorUnsupported); }} />
                   </Suspense>
@@ -516,6 +557,10 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
             }
             setImageDialog(null);
           }} />
+      )}
+      {buttonDialog && (
+        <ButtonDialog translations={t} onCancel={() => setButtonDialog(false)}
+          onDone={(markdown) => { insertButton(markdown); setButtonDialog(false); }} />
       )}
       {article && <ArticleHistory events={article.events} translations={t} locale={locale} offsetMinutes={offsetMinutes} />}
     </section>

@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import type { InputHTMLAttributes } from 'react';
+import type { InputHTMLAttributes, Ref } from 'react';
 
 interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
   /** A translated error for this field, shown under it and linked to it (A11Y-5). */
   error?: string;
   help?: string;
+  ref?: Ref<HTMLInputElement>;
 }
 
 /** A labelled text input with its help and error (A11Y-5). */
