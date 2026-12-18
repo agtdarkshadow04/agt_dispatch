@@ -118,6 +118,13 @@ describe('articles as Markdown files (#33)', () => {
     assert.equal(localUploadLinks(out, 'https://other.example'), out);
   });
 
+  it('rewrites a linked image and its link, the common "click to enlarge" form, once each', () => {
+    const body = `[![Map](/uploads/${ID}.png)](/uploads/${ID}.png) and [![Map](/uploads/${ID}.png)](/uploads/${OTHER}.png "t")`;
+    const out = absoluteUploadLinks(body, BASE);
+    assert.equal(out, `[![Map](${BASE}/uploads/${ID}.png)](${BASE}/uploads/${ID}.png) and [![Map](${BASE}/uploads/${ID}.png)](${BASE}/uploads/${OTHER}.png "t")`);
+    assert.equal(localUploadLinks(out, BASE), body);
+  });
+
   it('maps an absolute upload link on this site back to its path, and nothing else', () => {
     assert.equal(localUploadPath(`${BASE}/uploads/${ID}.png`, `${BASE}/`), `/uploads/${ID}.png`);
     assert.equal(localUploadPath(`${BASE}/uploads/${ID}.svg`, BASE), null);

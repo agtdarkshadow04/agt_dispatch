@@ -59,13 +59,19 @@ export function rewriteLinkUrls(body: string, map: (url: string) => string | nul
   const visit = (node: MdNode) => {
     if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && typeof node.url === 'string') {
       const next = map(node.url);
-      const start = node.position?.start.offset;
+      // A link's destination comes after its label, which may hold an image with the same URL ("click to enlarge"):
+      // search from the end of the label, not from the link's start.
+      const start = node.type === 'link' && node.children?.length
+        ? node.children[node.children.length - 1].position?.end.offset
+        : node.position?.start.offset;
       const end = node.position?.end.offset;
       if (next !== null && start !== undefined && end !== undefined) {
         const source = body.slice(start, end);
         const lead = node.type === 'definition' ? '\\]:[ \\t]*\\n?[ \\t]*<?' : '\\]\\([ \\t]*\\n?[ \\t]*<?';
         const match = new RegExp(`${lead}(${escapeRegExp(node.url)})`).exec(source);
-        if (match) edits.push({ at: start + match.index + match[0].length - node.url.length, length: node.url.length, text: next });
+        const at = match ? start + match.index + match[0].length - node.url.length : -1;
+        // A second edit at the same place would cut into the first one's result.
+        if (match && !edits.some((edit) => edit.at === at)) edits.push({ at, length: node.url.length, text: next });
       }
     }
     for (const child of node.children ?? []) visit(child);
