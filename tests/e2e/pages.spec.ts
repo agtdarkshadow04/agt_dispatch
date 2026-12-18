@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { ADMIN_STATE, E2E_ADMIN, expect, test } from './fixtures';
+import { ADMIN_STATE, E2E_ADMIN, WIDTHS, expect, hasHorizontalScroll, test } from './fixtures';
 
 // Both entries load cleanly, sign-in works through the UI, controls have accessible names, and axe finds no
 // WCAG 2.2 AA violations (TEST-6, A11Y-1, A11Y-3, A11Y-5). Console errors and CSP violations fail every test.
@@ -36,6 +36,30 @@ test.describe('public page', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { level: 2, name: 'Neueste Nachrichten' })).toBeVisible();
+  });
+
+  // #37: the header's brand is the home link, from every view, by mouse and by keyboard.
+  test('the header brand takes the reader home from every view', async ({ page }) => {
+    const latest = page.getByRole('heading', { level: 2, name: 'Latest news' });
+    const brand = page.getByRole('banner').getByRole('link', { name: /Alliance of Galactic Travellers.*home page$/ });
+    for (const path of ['/?page=search', '/?page=stats', '/?page=login']) {
+      await page.goto(path);
+      await expect(latest).toBeHidden();
+      await expect(brand).toHaveAttribute('href', '/');
+      await brand.click();
+      await expect(latest).toBeVisible();
+      await expect(page).toHaveURL(/\/$/);
+    }
+    await page.goto('/?page=stats');
+    await brand.focus();
+    await page.keyboard.press('Enter');
+    await expect(latest).toBeVisible();
+    await expectNoAxeViolations(page, '/ after the brand link');
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(brand).toBeVisible();
+      expect(await hasHorizontalScroll(page), `horizontal scroll at ${width}px`).toBe(false);
+    }
   });
 });
 

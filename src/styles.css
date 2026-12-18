@@ -35,9 +35,22 @@ a {
   gap: 0.85rem;
 }
 
+/* The public header's brand is the home link (#37): it keeps the lockup's look, with the base focus outline. */
+a.brand-lockup {
+  color: inherit;
+  text-decoration: none;
+}
+
 /* The brand text shrinks with an ellipsis instead of widening the page (UI-12). */
-.brand-lockup > div {
+.brand-lockup > div,
+.brand-text {
   min-width: 0;
+}
+
+.brand-text,
+.brand-text > .brand-name,
+.brand-text > .product-name {
+  display: block;
 }
 
 .product-name {
