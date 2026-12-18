@@ -104,7 +104,7 @@ export function planImport(name: string, text: string, context: ImportContext): 
 
   let level = 0;
   if (typeof parsed.fields.level === 'number') {
-    if (parsed.fields.level > 5) {
+    if (parsed.fields.level < 0 || parsed.fields.level > 5) {
       problems.push({ code: 'invalidValue', params: { key: 'level' } });
     } else if (parsed.fields.level > context.maxLevel) {
       notices.push({ code: 'levelCapped', params: { level: parsed.fields.level, max: context.maxLevel } });

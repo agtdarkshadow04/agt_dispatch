@@ -42,6 +42,8 @@ export function ImportDialog({ translations: t, locale, maxLevel, publicUrl, onC
   const [civilizations, setCivilizations] = useState<{ id: string; name: string }[]>([]);
   const [fallbackId, setFallbackId] = useState('');
   const [files, setFiles] = useState<ReadFile[] | null>(null);
+  // Each pick gets a number; a pick that is still being read when another starts drops its results.
+  const lastPick = useRef(0);
   const [duplicates, setDuplicates] = useState<Record<string, string[]>>({});
   const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
   const [status, setStatus] = useState('');
@@ -96,6 +98,8 @@ export function ImportDialog({ translations: t, locale, maxLevel, publicUrl, onC
     const picked = [...(event.target.files ?? [])];
     event.target.value = '';
     if (!picked.length) return;
+    const pickNumber = ++lastPick.current;
+    setFiles(null);
     setStatus(t.importReading);
     setProblem('');
     setOutcomes(null);
@@ -111,7 +115,9 @@ export function ImportDialog({ translations: t, locale, maxLevel, publicUrl, onC
         const result = readImportBytes(new Uint8Array(await file.arrayBuffer()));
         read.push('text' in result ? { name, text: result.text } : { name, problem: result.problem });
       }
+      if (pickNumber !== lastPick.current) return;
     }
+    if (pickNumber !== lastPick.current) return;
     setFiles(read);
     setStatus(read.length ? '' : t.importNoMarkdown);
   }

@@ -55,6 +55,11 @@ describe('the Markdown import (#33)', () => {
     assert.deepEqual(codes(unknown.notices), ['categoryUnknown', 'civilizationUnknown', 'dateMissing']);
     assert.deepEqual(unknown.notices[0].params, { name: 'Gossip', fallback: 'News' });
     assert.deepEqual(unknown.problems, [{ code: 'invalidValue', params: { key: 'level' } }]);
+
+    // A level below 0 is left out the same way, not refused with the whole file.
+    const negative = planImport('c.md', '---\ntitle: Below\nlevel: -1\n---\nBody', context());
+    assert.equal(negative.fields?.suggestedLevel, 0);
+    assert.deepEqual(negative.problems, [{ code: 'invalidValue', params: { key: 'level' } }]);
   });
 
   it('imports a file without a header, or with an unreadable one, as a draft of its text', () => {
