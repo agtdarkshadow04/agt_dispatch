@@ -17,6 +17,7 @@ import { formatTranslation } from '../translations';
 import { ArticleHistory, latestNote } from './ArticleHistory';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FormField } from './FormField';
+import { ImportDialog } from './ImportDialog';
 import { NavLink } from './NavLink';
 import { RevisionDiff } from './RevisionDiff';
 import { TextField } from './TextField';
@@ -79,6 +80,11 @@ function stays(scope: ListScope, article: ManagedArticle): boolean {
  */
 function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const importRef = useRef<HTMLButtonElement>(null);
+  const [importing, setImporting] = useState(false);
+  // After an import, the list loads again with the new drafts, and says how many there are.
+  const [reload, setReload] = useState(0);
+  const [importMessage, setImportMessage] = useState('');
   const source = useMemo(() => memberSource(scope), [scope]);
   useEffect(() => {
     headingRef.current?.focus();
@@ -99,10 +105,25 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
           <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
           <ExportArticles path="/api/member/articles/export" fallbackName="dispatch-articles.zip" translations={t}
             help={roleAtLeast(member.role, 'Editor') ? t.exportArticlesHelpEditor : t.exportArticlesHelp} />
+          <p>
+            <button ref={importRef} type="button" className="button button-secondary" onClick={() => setImporting(true)}>{t.importArticles}</button>
+          </p>
+          {importing && (
+            <ImportDialog translations={t} locale={rest.locale} maxLevel={member.securityLevel} publicUrl={rest.publicUrl}
+              onClose={(imported) => {
+                setImporting(false);
+                importRef.current?.focus();
+                if (imported > 0) {
+                  setImportMessage(formatTranslation(t.importedDrafts, { count: imported }));
+                  setReload((current) => current + 1);
+                  rest.onChanged();
+                }
+              }} />
+          )}
         </>
       )}
-      <ManagedArticles view={scope} source={source} stays={(article) => stays(scope, article)} maxLevel={member.securityLevel}
-        translations={t} onEdit={onEdit} empty={heading.empty} {...rest} />
+      <ManagedArticles key={reload} view={scope} source={source} stays={(article) => stays(scope, article)} maxLevel={member.securityLevel}
+        translations={t} onEdit={onEdit} empty={heading.empty} {...rest} initialMessage={importMessage || rest.initialMessage} />
     </section>
   );
 }

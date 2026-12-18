@@ -494,6 +494,17 @@ waits for each of them.
   drafts included, as one such file each, and for Editors and Chief Editors also every published article they can
   read; on the dashboard's **Articles** tab it downloads every article but drafts and deleted ones. An export never
   holds an article you could not read already, and the audit log records each one with the number of articles.
+- **Markdown import:** **Import Markdown files** on **My articles** takes one or more `.md` files, or a whole folder
+  (such as an unzipped export), at most 200 at a time and 1 MiB each. Your browser reads them; the server never
+  receives a file. A preview lists each file with what it becomes and what was changed or left out, and nothing is
+  saved until you choose **Import as drafts**. Each file becomes a new draft of yours, which you then submit as usual:
+  an import never publishes and never changes an existing article. The category and the civilization are matched by
+  name, ignoring case (a file without a known category gets the one you choose in the dialog, and an unknown
+  civilization is left out); a level above your own becomes your level; a missing or invalid release date becomes
+  today; `author`, `published` and any other key are ignored; this site's image addresses become uploads again. A file
+  that links to an image another member uploaded is not imported: upload the image again yourself, or link to it on
+  another site. A file whose title and release date match an article you can already see is imported anyway, with a
+  note naming that article, so you can discard the copy. The Admin has no import.
 
 ## Images
 

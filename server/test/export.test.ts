@@ -153,3 +153,36 @@ describe('the Markdown export (#33)', () => {
     assert.doesNotMatch(JSON.stringify(entries), /published 0|own published/);
   });
 });
+
+describe('the Markdown import\'s duplicate check (#33)', () => {
+  const similar = async (f: Fixture, cookie: string | undefined, title: string, releaseDate = utcToday()) => {
+    const response = await f.test.app.inject({
+      method: 'GET', url: `/api/member/articles/similar?${new URLSearchParams({ title, releaseDate })}`, headers: cookie ? { cookie } : {},
+    });
+    return { status: response.statusCode, titles: response.statusCode === 200 ? (response.json() as { items: { title: string }[] }).items.map((item) => item.title) : [] };
+  };
+
+  it('finds only articles the importer can see, by title ignoring case and spaces and by release date', async () => {
+    const f = await fixture();
+    const reporter = f.cookies.reporter;
+    assert.deepEqual(await similar(f, reporter, 'own draft'), { status: 200, titles: ['own draft'] });
+    assert.deepEqual(await similar(f, reporter, '  OWN Draft '), { status: 200, titles: ['own draft'] });
+    // Another member's published article they can read, but not one above their level, a draft or a deleted article.
+    assert.deepEqual(await similar(f, reporter, 'published 1'), { status: 200, titles: ['published 1'] });
+    for (const title of ['published 4', 'their draft', 'their submitted', 'their deleted', 'own deleted', 'own above level']) {
+      assert.deepEqual(await similar(f, reporter, title), { status: 200, titles: [] }, title);
+    }
+    assert.deepEqual(await similar(f, reporter, 'own draft', '2001-01-01'), { status: 200, titles: [] });
+    // A Chief Editor at level 5 sees the published article at level 4.
+    assert.deepEqual(await similar(f, f.cookies.chief, 'published 4'), { status: 200, titles: ['published 4'] });
+  });
+
+  it('is for writers with a member session only, and checks its query', async () => {
+    const f = await fixture();
+    assert.equal((await similar(f, f.cookies.reader, 'published 0')).status, 403);
+    assert.equal((await similar(f, f.admin, 'published 0')).status, 401);
+    assert.equal((await similar(f, undefined, 'published 0')).status, 401);
+    assert.equal((await similar(f, f.cookies.reporter, 'own draft', '17 December')).status, 400);
+    assert.equal((await similar(f, f.cookies.reporter, 'x'.repeat(151))).status, 400);
+  });
+});

@@ -1014,6 +1014,19 @@ export function exportArticleRecords(db: Db, scope: { kind: 'member'; authorId: 
   return (db.prepare(sql).all(bind(sql, values)) as ArticleRecordRow[]).map(toRecord);
 }
 
+/**
+ * The articles a member can see that a file being imported looks like (#33): the same release date and the same title,
+ * ignoring case and surrounding spaces, among their own articles (drafts included, within their level) and every article
+ * they can read. Deleted articles are left out.
+ */
+export function similarArticles(db: Db, query: { authorId: string; maxLevel: number; title: string; releaseDate: string }): { id: string; title: string }[] {
+  const rows = db.prepare(`SELECT a.id, a.title FROM articles a WHERE a.deleted_at IS NULL AND a.release_date = @releaseDate
+    AND ((a.author_id = @authorId AND ${ARTICLE_LEVEL} <= @maxLevel) OR (${READABLE.replace('@level', '@maxLevel')}))
+    ORDER BY a.created_at, a.id`).all({ authorId: query.authorId, maxLevel: query.maxLevel, releaseDate: query.releaseDate }) as { id: string; title: string }[];
+  const key = (title: string) => title.trim().toLocaleLowerCase('en');
+  return rows.filter((row) => key(row.title) === key(query.title));
+}
+
 /** How many articles a scope holds. */
 export function countManagedArticles(db: Db, scope: ArticleScope): number {
   const sql = `SELECT count(*) AS count ${RECORD_FROM} WHERE ${SCOPES[scope.kind].where}`;
