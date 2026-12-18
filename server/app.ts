@@ -78,6 +78,7 @@ export function publicSettings(context: AppContext): PublicSettings {
     iam: iamSignIn(context),
     rememberMe: { enabled: setting(context, 'session.rememberMe'), days: setting(context, 'session.rememberMeDays') },
     uploads: { membersManage: setting(context, 'uploads.membersManage'), maxImageBytes: setting(context, 'uploads.maxImageBytes') },
+    embedOrigins: context.config.embed.allowedOrigins,
   };
 }
 

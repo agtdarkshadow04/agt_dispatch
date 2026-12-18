@@ -34,6 +34,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   image addresses turned back into uploads, and another member's image refused. A file whose title and release date
   match an article the member can see is still imported, with a notice; `GET /api/member/articles/similar` finds
   those articles.
+- **Embed headlines** ([#36](https://github.com/agtdarkshadow04/agt_dispatch/issues/36)): a footer link, shown while
+  `embed.allowedOrigins` lets some site frame the embed, opens a dialog that builds the embed's `<iframe>` code from
+  its options (count, category, thumbnails, background and language), with a title in the chosen language and a
+  height that suits the count, on `site.publicUrl` or the page's origin. **Copy code** copies it and **Open preview**
+  opens the embed with those options in a new tab; the dialog says on which sites the code works.
+  `GET /api/settings/public` gains `embedOrigins`, the configured `embed.allowedOrigins`.
 
 ## [1.0.1] - 2026-12-18
 

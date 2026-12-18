@@ -78,3 +78,60 @@ export function embedLocale(lang: Locale | null, languages: readonly string[]): 
   }
   return 'en';
 }
+
+// ------------------------------------------------------------------ the embed code builder (#36)
+
+/** The query string of `options`, only the values that differ from the defaults besides `count`; `embedOptions()` reads it back. */
+export function embedQuery(options: EmbedOptions): string {
+  const query = new URLSearchParams({ count: String(options.count) });
+  if (options.category) query.set('category', options.category);
+  if (options.images) query.set('images', '1');
+  if (options.theme !== 'dark') query.set('theme', options.theme);
+  if (options.lang) query.set('lang', options.lang);
+  return query.toString();
+}
+
+/** The embed's absolute address with `options`: on `publicUrl` when it is set, else on `origin` (`location.origin`). */
+export function embedUrl(options: EmbedOptions, publicUrl: string | null, origin: string): string {
+  return `${(publicUrl || origin).replace(/\/+$/, '')}/embed?${embedQuery(options)}`;
+}
+
+/**
+ * A frame height that shows `count` headlines without a scroll bar at about 600 pixels wide: the heading and the
+ * closing link, and two lines of summary per headline (a little more with thumbnails). Sites can change it.
+ */
+export function embedHeight(options: Pick<EmbedOptions, 'count' | 'images'>): number {
+  return 90 + options.count * (options.images ? 120 : 110);
+}
+
+const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** The `<iframe>` a site pastes: the address, a title for screen readers, the full width and `height` pixels. */
+export function embedCode(url: string, title: string, height: number): string {
+  return `<iframe src="${escapeAttribute(url)}" title="${escapeAttribute(title)}" width="100%" height="${height}"></iframe>`;
+}
+
+/** One entry of where the code works: a site, a site and its subdomains, or only the subdomains of a site. */
+export interface EmbedSite { host: string; kind: 'site' | 'siteAndSubdomains' | 'subdomains' }
+
+/**
+ * Where the code works, from `embed.allowedOrigins` (`embedOrigins` of the public settings): `'any'` for `*`, else one
+ * entry per site in the list's order, with `https://` left out and `https://host` beside `https://*.host` as one entry.
+ * An empty list means nowhere; the footer link is hidden then.
+ */
+export function embedSites(origins: readonly string[]): 'any' | EmbedSite[] {
+  if (origins.includes('*')) return 'any';
+  const sites: EmbedSite[] = [];
+  const shown = (origin: string) => origin.replace(/^https:\/\//, '');
+  for (const origin of origins) {
+    if (origin.startsWith('https://*.') || origin.startsWith('http://*.')) {
+      const site = origin.replace('*.', '');
+      if (origins.includes(site)) continue;
+      sites.push({ host: shown(site), kind: 'subdomains' });
+    } else {
+      const wildcard = origin.replace('://', '://*.');
+      sites.push({ host: shown(origin), kind: origins.includes(wildcard) ? 'siteAndSubdomains' : 'site' });
+    }
+  }
+  return sites;
+}
