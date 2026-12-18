@@ -121,11 +121,15 @@ Releases use `.github/PULL_REQUEST_TEMPLATE/release.md` (VER-12, TEST-6 to TEST-
 
 ## Conventions and gotchas
 
-- **Versioning (§21):** the app is pre-1.0 (VER-7): a change that VER-3 calls major bumps the minor version, everything
-  else the patch version. Each PR sets `package.json` with `npm version X.Y.Z --no-git-tag-version` relative to the
-  last released tag and adds its entries under `## [X.Y.Z] - Unreleased` in `CHANGELOG.md`; if `main` already
-  carries an unreleased version at that level or higher, keep it (VER-8). Docs-only, test-only, CI and `AGENTS.md`
-  changes need no bump (VER-6). Create tags and GitHub Releases only when the maintainer asks (VER-12).
+- **Versioning (§21):** since 1.0.0, VER-3..VER-6 apply in full: major for a break (VER-3), minor for a new
+  feature, setting, field or additive migration (VER-4), patch for a fix (VER-5). A major version's CHANGELOG section
+  has **Upgrade notes** (`server/test/version.test.ts`). Removing or renaming an API field or route, a `config.yaml`
+  key or an environment variable, or making a request field required, is a major change after at least one minor
+  release that lists it under **Deprecated** (VER-10). The PR description states the level and the rule. Each PR
+  sets `package.json` with `npm version X.Y.Z --no-git-tag-version` relative to the last released tag and adds its
+  entries under `## [X.Y.Z] - Unreleased` in `CHANGELOG.md`; if `main` already carries an unreleased version at that
+  level or higher, keep it (VER-8). Docs-only, test-only, CI and `AGENTS.md` changes need no bump (VER-6). Create
+  tags and GitHub Releases only when the maintainer asks (VER-12).
 - **Spec work:** cite rule IDs in commits and PRs (WF-2). One concern per PR (WF-3); each sub-issue of #2 is one or
   more PRs of its own. When a PR adds a deviation, add its row below in the same PR.
 - **Server structure (SRV-1..SRV-3):** only `server/index.ts` reads `process.env`; a new variable must be in the CFG-2
