@@ -1,6 +1,6 @@
 import '@mdxeditor/editor/style.css';
 import { useEffect, useMemo, useRef } from 'react';
-import type { RefObject } from 'react';
+import type { MutableRefObject, RefObject } from 'react';
 import {
   BlockTypeSelect,
   BoldItalicUnderlineToggles,
@@ -37,6 +37,8 @@ interface RichMarkdownEditorProps {
   labelledBy: string;
   /** MDXEditor could not show the text (a construct it has no plugin for): the form goes back to plain Markdown. */
   onUnsupported(): void;
+  /** Set to a function that puts Markdown at the editor's caret (Insert button, #34), and back to null on unmount. */
+  insertRef?: MutableRefObject<((markdown: string) => void) | null>;
 }
 
 /**
@@ -95,9 +97,15 @@ function useMarkdownPaste(shell: RefObject<HTMLDivElement | null>, editor: RefOb
   }, [editor, shell]);
 }
 
-export function RichMarkdownEditor({ value, onChange, messages, labelledBy, onUnsupported }: RichMarkdownEditorProps) {
+export function RichMarkdownEditor({ value, onChange, messages, labelledBy, onUnsupported, insertRef }: RichMarkdownEditorProps) {
   const shell = useRef<HTMLDivElement>(null);
   const editor = useRef<MDXEditorMethods>(null);
+  useEffect(() => {
+    if (!insertRef) return undefined;
+    // Focusing first brings back the caret the author left; the Markdown goes there.
+    insertRef.current = (markdown) => editor.current?.focus(() => editor.current?.insertMarkdown(markdown));
+    return () => { insertRef.current = null; };
+  }, [insertRef]);
   useSelectFocusReturn(shell);
   useMarkdownPaste(shell, editor);
   const translation = useMemo(() => editorTranslation(messages), [messages]);

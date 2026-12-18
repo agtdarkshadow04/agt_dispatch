@@ -2,6 +2,8 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { buttonStyleOf, isButtonRow } from '../lib/buttons';
+import type { HastNode } from '../lib/buttons';
 import { parseUploadUrl } from '../lib/uploads';
 import { safeHttpUrl } from '../lib/validation';
 
@@ -12,6 +14,8 @@ import { safeHttpUrl } from '../lib/validation';
  *  - `urlTransform` keeps only absolute http(s) URLs (SEC-13), this app's exact upload paths `/uploads/<id>.<ext>`
  *    (#9) and same-page `#fragment` links (GFM footnotes), neutralising `javascript:`, `data:` and other relative ones;
  *  - links open in a new tab with `rel="noopener noreferrer"`;
+ *  - a link titled `button:primary`, `button:secondary` or `button:subtle` is styled as a button (#34), still an `<a>`
+ *    under the same rules; a paragraph of buttons only shows them as a centred row;
  *  - footnotes get the reader's own heading and back-link labels;
  *  - images load from their own hosts lazily, with no referrer, and a broken one shows its alt text (plan §5.2).
  */
@@ -82,16 +86,19 @@ export interface MarkdownLabels {
 
 export function Markdown({ children, labels }: { children: string; labels: MarkdownLabels }) {
   const components: Components = {
-    a: ({ href, children: linkChildren, node: _node, ...rest }) => {
+    a: ({ href, title, children: linkChildren, node: _node, ...rest }) => {
       // Footnotes stay on the page, with the attributes GFM gives them (their ids and ARIA labels).
       if (href && isFragment(href)) return <a href={href} {...rest}>{linkChildren}</a>;
       const safe = href ? safeUrl(href) : null;
-      return safe ? (
-        <a href={safe} target="_blank" rel="noopener noreferrer">{linkChildren}</a>
-      ) : (
-        <span>{linkChildren}</span>
-      );
+      if (!safe) return <span>{linkChildren}</span>;
+      const style = buttonStyleOf(title);
+      const className = style === null ? undefined
+        : style === 'subtle' ? 'markdown-button markdown-button-subtle' : `markdown-button button button-${style}`;
+      return <a href={safe} className={className} target="_blank" rel="noopener noreferrer">{linkChildren}</a>;
     },
+    p: ({ children: paragraphChildren, node }) => (
+      <p className={isButtonRow(node as HastNode | undefined) ? 'markdown-button-row' : undefined}>{paragraphChildren}</p>
+    ),
     img: ({ src, alt }) => <SafeImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={labels.image} />,
   };
   return (

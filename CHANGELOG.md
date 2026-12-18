@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), as described in §21 of the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
 
+## [1.1.0] - Unreleased
+
+### Added
+
+- **Inline buttons** ([#34](https://github.com/agtdarkshadow04/agt_dispatch/issues/34)): a link whose title is
+  `button:primary`, `button:secondary` or `button:subtle`, such as
+  `[Join the expedition](https://example.org/signup "button:primary")`, shows as a button in that style: filled,
+  outlined, or quiet and text-like. It stays an ordinary link, with the same rules as every link (absolute `http:` or
+  `https:` addresses only, a new tab, `rel="noopener noreferrer"`), and other renderers show a normal link; any
+  other title, an unknown style included, shows a normal link. A paragraph of buttons only shows them as a centred
+  row. **Insert button** on the write page, in plain and in visual mode, writes one at the caret from its text,
+  address and style, with a preview, in all 10 languages.
+
 ## [1.0.1] - 2026-12-18
 
 ### Fixed

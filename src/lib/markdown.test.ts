@@ -88,4 +88,42 @@ describe('Markdown rendering', () => {
     assert.match(html, /<del>old<\/del>/);
     assert.match(html, /<code>&lt;b&gt;code&lt;\/b&gt;<\/code>/);
   });
+
+  it('styles links titled button:primary, button:secondary and button:subtle as buttons (#34)', () => {
+    const html = render('Go [Sign up](https://example.org/a "button:primary") or [Read](https://example.org/b "button:secondary") or [Later](https://example.org/c "button:subtle").');
+    assertInert(html);
+    assert.match(html, /<a href="https:\/\/example\.org\/a" class="markdown-button button button-primary" target="_blank" rel="noopener noreferrer">Sign up<\/a>/);
+    assert.match(html, /<a href="https:\/\/example\.org\/b" class="markdown-button button button-secondary" target="_blank" rel="noopener noreferrer">Read<\/a>/);
+    assert.match(html, /<a href="https:\/\/example\.org\/c" class="markdown-button markdown-button-subtle" target="_blank" rel="noopener noreferrer">Later<\/a>/);
+    // A button inside a sentence leaves its paragraph an ordinary one, and no title reaches the page.
+    assert.match(html, /<p>Go /);
+    assert.doesNotMatch(html, /title=/);
+  });
+
+  it('shows other titles, unknown styles included, as ordinary links (#34)', () => {
+    const html = render('[A](https://example.org/a "button:danger") [B](https://example.org/b "Button:primary") [C](https://example.org/c "a title")');
+    assertInert(html);
+    assert.doesNotMatch(html, /markdown-button/);
+    assert.match(html, /<a href="https:\/\/example\.org\/a" target="_blank" rel="noopener noreferrer">A<\/a>/);
+  });
+
+  it('shows a button with an unsafe address as text, like any link (#34, SEC-13)', () => {
+    const html = render('[Run](javascript:alert(1) "button:primary") [Admin](/admin "button:secondary")');
+    assertInert(html);
+    assert.match(html, /<span>Run<\/span>/);
+    assert.match(html, /<span>Admin<\/span>/);
+    assert.doesNotMatch(html, /<a /);
+  });
+
+  it('shows a paragraph of buttons only as a centred row (#34)', () => {
+    const html = render('[One](https://example.org/1 "button:primary") [Two](https://example.org/2 "button:subtle")\n\n[Solo](https://example.org/3 "button:secondary")\n\n[One](https://example.org/1 "button:primary") and text\n\n[Plain](https://example.org/4)');
+    const rows = html.match(/<p class="markdown-button-row">/g) ?? [];
+    assert.equal(rows.length, 2);
+    assert.match(html, /<p>.*and text<\/p>/);
+    assert.match(html, /<p><a href="https:\/\/example\.org\/4"/);
+    // A button on the next line after a sentence, with no blank line, shares the sentence's paragraph: inline.
+    const soft = render('Sign-ups are open.\n[Join](https://example.org/j "button:primary")');
+    assert.doesNotMatch(soft, /markdown-button-row/);
+    assert.match(soft, /<p>Sign-ups are open\.\n<a [^>]*class="markdown-button button button-primary"/);
+  });
 });
