@@ -1383,6 +1383,38 @@ a.brand-lockup {
 .image-modal {
   max-width: 34rem;
 }
+.import-modal {
+  max-width: 44rem;
+}
+/* The Markdown import's preview (#33): one card per file, its name wrapping anywhere (folder paths are long). */
+.import-list {
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.75rem;
+}
+.import-file {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.import-file p {
+  margin: 0.25rem 0;
+}
+.import-file-name {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.import-problems,
+.import-notices {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+.import-problems {
+  color: var(--agt-red);
+}
 .image-form {
   display: flex;
   flex-direction: column;

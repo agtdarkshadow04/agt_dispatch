@@ -714,6 +714,18 @@ export const ArticleCountsSchema = Type.Object({
   deletionRequests: Nullable(Type.Integer({ description: 'Open deletion requests at or below the caller\'s level (Chief Editors); null for others.' })),
 });
 
+/** The duplicate check of the Markdown import (#33): a file's title and release date. */
+export const SimilarArticlesQuery = Type.Object({
+  title: Type.String({ maxLength: 150, description: 'The title, compared ignoring case and surrounding spaces.' }),
+  releaseDate: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The release date, YYYY-MM-DD.' }),
+}, { additionalProperties: false });
+
+export const SimilarArticlesSchema = Type.Object({
+  items: Type.Array(Type.Object({ id: Type.String(), title: Type.String() }), {
+    description: 'The articles the caller can see with this title and release date: their own (drafts included) and every article they can read.',
+  }),
+});
+
 export const AdminArticlePageSchema = Type.Object({
   items: Type.Array(ManagedArticleSchema),
   nextCursor: Nullable(Type.String()),

@@ -13,11 +13,12 @@ import { setAudit } from './audit';
 import type { AppContext } from './context';
 import { SECURITY, errorResponses } from './openapi';
 import { HttpError } from './http';
-import { getAdmin, listCivilizations } from './repository';
+import { getAdmin, listCivilizations, similarArticles } from './repository';
 import {
   AdminArticleListQuery, AdminArticlePageSchema, ArticleApproveSchema, ArticleCountsSchema, ArticleCreateSchema, ArticleNoteSchema,
   ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, CivilizationListSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
   ManagedArticlePageSchema, ManagedArticleResultSchema, ManagedArticleSchema, NoContent, RevisionActionSchema, RevisionProposeSchema,
+  SimilarArticlesQuery, SimilarArticlesSchema,
 } from './schemas';
 
 const memberActor = (request: FastifyRequest): ArticleActor & { kind: 'member' } => ({ kind: 'member', member: request.member! });
@@ -121,6 +122,20 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
       response: { 200: ArticleCountsSchema, ...errorResponses },
     },
   }, async (request) => service().counts(request.member!));
+
+  app.get('/api/member/articles/similar', {
+    config: { writesData: false },
+    schema: {
+      operationId: 'findSimilarArticles', tags: ['writing'], security: SECURITY.memberRead,
+      summary: 'Lists the articles the caller can see with a title and release date, so the Markdown import can flag likely duplicates (Reporters and above).',
+      querystring: SimilarArticlesQuery,
+      response: { 200: SimilarArticlesSchema, ...errorResponses },
+    },
+  }, async (request) => {
+    const member = request.member!;
+    if (!roleAtLeast(member.role, 'Reporter')) throw new HttpError(403, 'forbidden', 'Only writers import articles.');
+    return { items: similarArticles(context.db, { authorId: member.id, maxLevel: member.securityLevel, ...request.query }) };
+  });
 
   app.get('/api/member/civilizations', {
     config: { writesData: false },

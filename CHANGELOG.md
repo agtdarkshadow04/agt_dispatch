@@ -27,6 +27,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   Chief Editors every published article they can read) and on the Admin's Articles tab
   (`GET /api/admin/articles/export`: every article but drafts and deleted ones) downloads one such file per article,
   audited with the count only.
+- **Markdown import** ([#33](https://github.com/agtdarkshadow04/agt_dispatch/issues/33)): **Import Markdown
+  files** on My articles reads `.md` files or a whole folder in the browser (the server never receives a file), shows
+  a preview of what each becomes, and creates one draft of the member's per file through the ordinary create route
+  and its checks: categories and civilizations matched by name, the level capped at the member's own, this site's
+  image addresses turned back into uploads, and another member's image refused. A file whose title and release date
+  match an article the member can see is still imported, with a notice; `GET /api/member/articles/similar` finds
+  those articles.
 
 ## [1.0.1] - 2026-12-18
 

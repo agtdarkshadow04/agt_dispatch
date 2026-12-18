@@ -53,6 +53,11 @@ export const getManagedArticle = (id: string, signal?: AbortSignal) => apiReques
 export const getCivilizations = (signal?: AbortSignal) =>
   apiRequest<{ items: { id: string; name: string }[] }>('/api/member/civilizations', { signal }).then((body) => body.items);
 
+/** The articles the member can see with this title and release date: the Markdown import's duplicate check (#33). */
+export const findSimilarArticles = (title: string, releaseDate: string, signal?: AbortSignal) =>
+  apiRequest<{ items: { id: string; title: string }[] }>(`/api/member/articles/similar?${new URLSearchParams({ title, releaseDate })}`, { signal })
+    .then((body) => body.items);
+
 export const createArticle = (fields: ArticleFields) =>
   apiRequest<Result>('/api/member/articles', { method: 'POST', json: fields });
 
