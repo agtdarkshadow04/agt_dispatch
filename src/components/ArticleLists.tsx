@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MemberSession } from '../lib/api';
 import { getCategories } from '../lib/articleApi';
 import type { Category, ManagedArticle } from '../lib/articles';
 import { DELETED_DAYS, MAX_NOTE_LENGTH } from '../lib/articleRules';
 import { formatReleaseDate, formatTimestamp } from '../lib/articles';
-import { ApiError } from '../lib/client';
+import { ApiError, apiDownload } from '../lib/client';
+import { downloadArticleMarkdown, downloadBlob } from '../lib/download';
+import { roleAtLeast } from '../lib/api';
 import type { FieldError } from '../lib/errors';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { writeHref } from '../lib/pages';
@@ -31,6 +33,8 @@ interface ListProps {
   onChanged: () => void;
   /** A status message from the page that sent the member here, e.g. after a submission. */
   initialMessage?: string;
+  /** `site.publicUrl`, for the absolute image links of Markdown downloads (#33). */
+  publicUrl: string | null;
 }
 
 /** Every action a list offers: a status change, a decision on a proposed edit, approval or discarding a draft. */
@@ -91,11 +95,58 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
       <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>
       <p>{heading.intro}</p>
       {scope === 'mine' && (
-        <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
+        <>
+          <p><NavLink className="button button-primary" href={writeHref(null)} onNavigate={() => onEdit(null)}>{t.writeArticle}</NavLink></p>
+          <ExportArticles path="/api/member/articles/export" fallbackName="dispatch-articles.zip" translations={t}
+            help={roleAtLeast(member.role, 'Editor') ? t.exportArticlesHelpEditor : t.exportArticlesHelp} />
+        </>
       )}
       <ManagedArticles view={scope} source={source} stays={(article) => stays(scope, article)} maxLevel={member.securityLevel}
         translations={t} onEdit={onEdit} empty={heading.empty} {...rest} />
     </section>
+  );
+}
+
+/**
+ * **Export as Markdown (ZIP)** (#33): the bulk export, fetched rather than followed as a link, so the request carries
+ * the app's client header (LOG-13) and an error shows in the reader's language. Shared with the Admin's Articles tab.
+ */
+export function ExportArticles({ path, fallbackName, help, translations: t }: {
+  path: string;
+  fallbackName: string;
+  help: string;
+  translations: Translations;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [problem, setProblem] = useState('');
+  const helpId = useId();
+  const download = async () => {
+    setBusy(true);
+    setStatus(t.exportingArticles);
+    setProblem('');
+    try {
+      const { blob, fileName } = await apiDownload(path, fallbackName);
+      downloadBlob(blob, fileName);
+      setStatus(t.articlesExported);
+    } catch (error) {
+      setStatus('');
+      setProblem(errorText(error, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="article-export">
+      <p>
+        <button type="button" className="button button-secondary" disabled={busy} aria-describedby={helpId} onClick={() => void download()}>
+          {t.exportArticles}
+        </button>
+      </p>
+      <p className="field-help" id={helpId}>{help}</p>
+      <div role="status">{status && <p className="field-help">{status}</p>}</div>
+      {problem && <p className="error-note" role="alert">{problem}</p>}
+    </div>
   );
 }
 
@@ -121,6 +172,8 @@ export interface ManagedArticlesProps {
   empty: string;
   /** The cards' heading level: 2 under a page's `h1`, 3 under the Admin tab's `h2`. */
   cardHeadingLevel?: 2 | 3;
+  /** `site.publicUrl`, for the absolute image links of **Download as Markdown** (#33). */
+  publicUrl: string | null;
 }
 
 /**
@@ -130,7 +183,7 @@ export interface ManagedArticlesProps {
  */
 export function ManagedArticles({
   view, source, stays: belongs, maxLevel, translations: t, locale, offsetMinutes, onEdit, onChanged, onLoaded, initialMessage = '', empty,
-  cardHeadingLevel = 2,
+  cardHeadingLevel = 2, publicUrl,
 }: ManagedArticlesProps) {
   const [articles, setArticles] = useState<ManagedArticle[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -320,6 +373,10 @@ export function ManagedArticles({
                         {label(action, article)}<span className="sr-only">: {article.title || t.untitled}</span>
                       </button>
                     ))}
+                    <button type="button" className="button button-secondary"
+                      onClick={() => void downloadArticleMarkdown({ ...article, level: article.securityLevel ?? article.suggestedLevel }, publicUrl)}>
+                      {t.downloadMarkdown}<span className="sr-only">: {article.title || t.untitled}</span>
+                    </button>
                   </div>
                 </article>
               </li>

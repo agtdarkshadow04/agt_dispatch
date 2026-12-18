@@ -3,6 +3,7 @@ import { agtDate, formatDay, formatReleaseDate } from '../lib/articles';
 import type { Article } from '../lib/articles';
 import { getArticle } from '../lib/articleApi';
 import { ApiError } from '../lib/client';
+import { downloadArticleMarkdown } from '../lib/download';
 import { errorText } from '../lib/errors';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
@@ -114,6 +115,12 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
         }}
       >{article.body}</Markdown>
       <ShareLinks article={article} translations={translations} publicUrl={publicUrl} />
+      <p className="article-download">
+        <button type="button" className="button button-secondary"
+          onClick={() => void downloadArticleMarkdown({ ...article, level: article.securityLevel }, publicUrl)}>
+          {translations.downloadMarkdown}
+        </button>
+      </p>
     </article>
   );
 }

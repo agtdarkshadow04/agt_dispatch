@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ManagedArticle } from '../lib/articles';
 import type { AdminArticleFilter, AdminArticlePage } from '../lib/writingApi';
 import { adminSource, listAdminArticles } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
-import { ManagedArticles } from '../components/ArticleLists';
+import { ExportArticles, ManagedArticles } from '../components/ArticleLists';
+import { apiRequest } from '../lib/client';
 import { useAdmin } from './context';
 
 type Counts = AdminArticlePage['counts'];
@@ -23,13 +24,22 @@ function stays(filter: AdminArticleFilter, article: ManagedArticle): boolean {
 /**
  * The Articles tab (#8, plan §3, §12): every article but drafts, at every level, filtered by status or by one of the
  * Editors' and Chief Editors' lists. The Admin approves, sends back, rejects, schedules, publishes, unpublishes,
- * pins, deletes, restores and decides deletion requests, but never edits content or decides proposed edits.
+ * pins, deletes, restores and decides deletion requests, but never edits content or decides proposed edits. It
+ * exports every article but drafts as Markdown (#33).
  */
 export function ArticlesPanel() {
   const { t, pt, locale, timeZoneOffset } = useAdmin();
   const [filter, setFilter] = useState<AdminArticleFilter>('');
   const [counts, setCounts] = useState<Counts | null>(null);
   const source = useMemo(() => adminSource(filter), [filter]);
+  // `site.publicUrl`, for the image links of Download as Markdown (#33); until it answers, the page's own origin.
+  const [publicUrl, setPublicUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<{ publicUrl: string | null }>('/api/settings/public', { signal: controller.signal })
+      .then((settings) => setPublicUrl(settings.publicUrl)).catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   // Every page of the list brings the counts; after an action, which reloads no page, one short request refreshes them.
   const refreshCounts = useCallback(async () => {
@@ -64,10 +74,11 @@ export function ArticlesPanel() {
             </select>
           </label>
         </div>
+        <ExportArticles path="/api/admin/articles/export" fallbackName="dispatch-all-articles.zip" help={t.exportArticlesHelp} translations={pt} />
         <ManagedArticles key={filter} view="admin" source={source} stays={(article) => stays(filter, article)} maxLevel={5}
           translations={pt} locale={locale} offsetMinutes={timeZoneOffset} onChanged={() => void refreshCounts()}
           onLoaded={(page) => setCounts((page as AdminArticlePage).counts)}
-          empty={t.noAdminArticles} cardHeadingLevel={3} />
+          empty={t.noAdminArticles} cardHeadingLevel={3} publicUrl={publicUrl} />
       </section>
     </div>
   );

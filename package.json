@@ -17,7 +17,7 @@
     "lint": "tsc -b --pretty false",
     "check": "npm run lint && npm test && npm run build",
     "test": "npm run test:client && npm run test:server",
-    "test:client": "esbuild src/lib/*.test.ts --bundle --platform=node --format=esm --jsx=automatic --external:react --external:react-dom --outdir=.test-build/client --out-extension:.js=.mjs && node --test .test-build/client/*.test.mjs",
+    "test:client": "esbuild src/lib/*.test.ts --bundle --platform=node --format=esm --jsx=automatic --external:react --external:react-dom --external:yaml --outdir=.test-build/client --out-extension:.js=.mjs && node --test .test-build/client/*.test.mjs",
     "test:server": "esbuild server/test/*.test.ts --bundle --platform=node --target=node26 --format=esm --packages=external --loader:.sql=text --outdir=.test-build/server --out-extension:.js=.mjs && node --test --test-concurrency=1 .test-build/server/*.test.mjs",
     "test:e2e": "npm run build && playwright test"
   },

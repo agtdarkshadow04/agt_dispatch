@@ -308,7 +308,8 @@ Open `/admin` and sign in. The dashboard has these tabs:
 
 - **Articles** (the tab it opens on): every article but drafts, at every level, with a **Show** filter and its
   counts; approve, send back, reject, schedule, publish, unpublish, pin, delete and restore, and decide deletion
-  requests. See [Writing and review](#writing-and-review).
+  requests; **Download as Markdown** on each article, and **Export as Markdown (ZIP)** of them all. See
+  [Writing and review](#writing-and-review).
 - **Images**: every uploaded image with its size, uploader and uses, **Unused only**, delete, and **Remove unused
   images**. See [Images](#images).
 - **Civilizations**: the civilization list, which entries the article form offers, **Sync now** and the last sync's
@@ -484,6 +485,15 @@ waits for each of them.
   that nobody else changed the article in the meantime.
 - **The Admin** moderates every article but drafts on the dashboard's **Articles** tab, at every level, but never
   edits an article's text and never decides proposed edits.
+- **Markdown export:** **Download as Markdown** on an article's page and on every card of the writing lists saves the
+  article as a `.md` file named `<release date>-<title>.md`: a YAML header with `title`, `summary` (when one was
+  written), `releaseDate`, `location`, `category`, `civilization`, `level` (the final one, or the suggested one before
+  approval), `cover` and `coverAlt`, `author` and `published`, then the text exactly as written. Images uploaded to
+  Dispatch are linked by their full address on `site.publicUrl` (or the address the page was opened at), so the file
+  still shows them elsewhere. **Export as Markdown (ZIP)** on **My articles** downloads all of your own articles,
+  drafts included, as one such file each, and for Editors and Chief Editors also every published article they can
+  read; on the dashboard's **Articles** tab it downloads every article but drafts and deleted ones. An export never
+  holds an article you could not read already, and the audit log records each one with the number of articles.
 
 ## Images
 
