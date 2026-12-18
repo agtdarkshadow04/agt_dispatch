@@ -1,4 +1,3 @@
-import { articleFileName, articleToMarkdown, exportBase } from './articleMarkdown';
 import type { ExportableArticle } from './articleMarkdown';
 
 /** Saves `blob` as a file named `fileName` through a temporary link. */
@@ -16,9 +15,11 @@ export function downloadBlob(blob: Blob, fileName: string) {
 
 /**
  * **Download as Markdown** (#33): one article as a `.md` file, built in the browser from what the reader already has,
- * with upload links absolute on `site.publicUrl` or this page's origin, as the bulk export writes them.
+ * with upload links absolute on `site.publicUrl` or this page's origin, as the bulk export writes them. The serializer
+ * (with `yaml`) is loaded on the first download, so reading pages do not carry it.
  */
-export function downloadArticleMarkdown(article: ExportableArticle, publicUrl: string | null) {
+export async function downloadArticleMarkdown(article: ExportableArticle, publicUrl: string | null) {
+  const { articleFileName, articleToMarkdown, exportBase } = await import('./articleMarkdown');
   const text = articleToMarkdown(article, exportBase(publicUrl, window.location.origin));
   downloadBlob(new Blob([text], { type: 'text/markdown;charset=utf-8' }), articleFileName(article));
 }

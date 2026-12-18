@@ -117,7 +117,7 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
       <ShareLinks article={article} translations={translations} publicUrl={publicUrl} />
       <p className="article-download">
         <button type="button" className="button button-secondary"
-          onClick={() => downloadArticleMarkdown({ ...article, level: article.securityLevel }, publicUrl)}>
+          onClick={() => void downloadArticleMarkdown({ ...article, level: article.securityLevel }, publicUrl)}>
           {translations.downloadMarkdown}
         </button>
       </p>

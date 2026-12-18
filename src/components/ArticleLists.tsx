@@ -374,7 +374,7 @@ export function ManagedArticles({
                       </button>
                     ))}
                     <button type="button" className="button button-secondary"
-                      onClick={() => downloadArticleMarkdown({ ...article, level: article.securityLevel ?? article.suggestedLevel }, publicUrl)}>
+                      onClick={() => void downloadArticleMarkdown({ ...article, level: article.securityLevel ?? article.suggestedLevel }, publicUrl)}>
                       {t.downloadMarkdown}<span className="sr-only">: {article.title || t.untitled}</span>
                     </button>
                   </div>
