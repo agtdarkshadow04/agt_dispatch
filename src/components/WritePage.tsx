@@ -18,9 +18,14 @@ import { imageMarkdown, insertBlock } from '../lib/uploads';
 import { ButtonDialog } from './ButtonDialog';
 import { ArticleHistory, latestNote } from './ArticleHistory';
 import { FormField } from './FormField';
+import { EyeIcon, EyeOffIcon, GuideIcon } from './Icons';
 import { ImageDialog } from './ImageDialog';
 import { Markdown, SafeImage } from './Markdown';
+import type { RichImageSettings } from './RichMarkdownEditor';
 import { TextField } from './TextField';
+
+/** The Markdown guide the editor bar links to (#48), as the AGT Knowledge Base's does. */
+const MARKDOWN_GUIDE_URL = 'https://www.markdownguide.org/basic-syntax/';
 
 const RichMarkdownEditor = lazy(() => import('./RichMarkdownEditor').then((module) => ({ default: module.RichMarkdownEditor })));
 
@@ -114,10 +119,11 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const [coverPreview, setCoverPreview] = useState('');
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const caretAfterInsert = useRef<number | null>(null);
-  // Visual mode: the visual editor's insertion at its caret, and a button waiting for the dialog to close (#34).
+  // Visual mode: the visual editor's insertion at its caret, a button or image waiting for the dialog to close (#34,
+  // #48), and the status to announce once the editor reports the change.
   const visualInsert = useRef<((markdown: string) => void) | null>(null);
   const pendingVisualInsert = useRef<string | null>(null);
-  const announceVisualInsert = useRef(false);
+  const announceVisualInsert = useRef<string | null>(null);
   // Saves run one after another, each sending the form as it is when it starts (refs, not the render's values), so
   // text typed during a save is never lost: `changes` counts edits, and the form stays dirty until a save sent them all.
   const formRef = useRef(form);
@@ -292,16 +298,18 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     }
   }
 
-  /** Puts an uploaded image into the text at the caret (plain) or at the end (visual, which cannot show images). */
+  /** Puts an uploaded image into the text at the caret, in plain mode or in the visual editor, which shows it (#48). */
   function insertImage(url: string, alt: string) {
-    const textarea = mode === 'plain' ? bodyRef.current : null;
+    if (mode === 'visual' && visualInsert.current) {
+      pendingVisualInsert.current = imageMarkdown(alt, url);
+      announceVisualInsert.current = t.imageInserted;
+      return;
+    }
+    const textarea = bodyRef.current;
     const body = formRef.current.body;
-    const start = textarea ? textarea.selectionStart : body.length;
-    const end = textarea ? textarea.selectionEnd : body.length;
-    const result = insertBlock(body, start, end, imageMarkdown(alt, url));
+    const result = insertBlock(body, textarea ? textarea.selectionStart : body.length, textarea ? textarea.selectionEnd : body.length, imageMarkdown(alt, url));
     caretAfterInsert.current = result.caret;
     change({ body: result.text });
-    setMode('plain');
     setMessage(t.imageInserted);
   }
 
@@ -313,7 +321,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     if (mode === 'visual' && visualInsert.current) {
       // The editor reports the change afterwards, which clears the status: the effect below announces it then.
       pendingVisualInsert.current = markdown;
-      announceVisualInsert.current = true;
+      announceVisualInsert.current = t.buttonInserted;
       return;
     }
     const textarea = bodyRef.current;
@@ -335,9 +343,9 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
       return;
     }
     // The next change of the text after the insertion is the visual editor reporting it.
-    if (announceVisualInsert.current) {
-      announceVisualInsert.current = false;
-      setMessage(t.buttonInserted);
+    if (announceVisualInsert.current !== null) {
+      setMessage(announceVisualInsert.current);
+      announceVisualInsert.current = null;
       return;
     }
     const caret = caretAfterInsert.current;
@@ -348,6 +356,10 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   }, [form.body, imageDialog, buttonDialog, mode]);
 
   const editorMessages = useMemo(() => t as Record<string, string>, [t]);
+  // The visual editor's own Insert image (#48): the status is announced once the editor reports the new text.
+  const richImages = useMemo<RichImageSettings>(() => ({
+    translations: t, locale, maxBytes: maxImageBytes, onInserted: () => { announceVisualInsert.current = t.imageInserted; },
+  }), [t, locale, maxImageBytes]);
 
   if (loading) return <p className="loading-note" role="status">{t.loadingArticle}</p>;
   if (loadError) {
@@ -388,22 +400,29 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
           </FormField>
 
           <section className="write-body" aria-labelledby="write-body-title">
-            <div className="write-body-bar">
-              <h2 id="write-body-title">{t.fieldBody}</h2>
+            <h2 id="write-body-title">{t.fieldBody}</h2>
+            {/* The AGT Knowledge Base's editor bar (#48): the mode switch, then the insertions, the guide and the preview. */}
+            <div className="editor-toolbar">
               <div className="segmented-control" role="group" aria-label={t.editorMode}>
-                <button type="button" className={mode === 'plain' ? 'button button-secondary active' : 'button button-secondary'}
-                  aria-pressed={mode === 'plain'} onClick={() => setMode('plain')}>{t.editorPlain}</button>
-                <button type="button" className={mode === 'visual' ? 'button button-secondary active' : 'button button-secondary'}
-                  aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}>{t.editorVisual}</button>
+                <button type="button" className={mode === 'plain' ? 'active' : undefined} aria-pressed={mode === 'plain'}
+                  onClick={() => setMode('plain')}>{t.editorPlain}</button>
+                <button type="button" className={mode === 'visual' ? 'active' : undefined} aria-pressed={mode === 'visual'}
+                  onClick={() => setMode('visual')}>{t.editorVisual}</button>
               </div>
-              <button type="button" className="button button-secondary" onClick={() => setImageDialog('body')}>{t.insertImage}</button>
-              <button type="button" className="button button-secondary" onClick={() => setButtonDialog(true)}>{t.insertButton}</button>
-              <button type="button" className="button button-secondary" aria-pressed={showPreview} onClick={() => setShowPreview((shown) => !shown)}>
-                {showPreview ? t.hidePreview : t.showPreview}
-              </button>
+              <div className="editor-toolbar-actions">
+                <button type="button" className="button button-secondary" onClick={() => setImageDialog('body')}>{t.insertImage}</button>
+                <button type="button" className="button button-secondary" onClick={() => setButtonDialog(true)}>{t.insertButton}</button>
+                <a className="button button-secondary button-icon" href={MARKDOWN_GUIDE_URL} target="_blank" rel="noopener noreferrer"
+                  title={t.editorGuide} aria-label={t.editorGuide}><GuideIcon /></a>
+                <button type="button" className="button button-secondary button-icon" aria-pressed={showPreview}
+                  title={showPreview ? t.hidePreview : t.showPreview} aria-label={showPreview ? t.hidePreview : t.showPreview}
+                  onClick={() => setShowPreview((shown) => !shown)}>
+                  {showPreview ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
             </div>
-            <div className={showPreview ? 'write-workspace with-preview' : 'write-workspace'}>
-              <div className="write-input">
+            <div className={showPreview ? 'editor-workspace with-preview' : 'editor-workspace'}>
+              <div className="write-input editor-input-panel">
                 {mode === 'plain' ? (
                   <textarea ref={bodyRef} className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
                     aria-invalid={fields.body ? true : undefined} value={form.body} required
@@ -411,6 +430,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                 ) : (
                   <Suspense fallback={<p className="loading-note" role="status">{t.loadingVisualEditor}</p>}>
                     <RichMarkdownEditor value={form.body} messages={editorMessages} labelledBy="write-body-title" insertRef={visualInsert}
+                      images={richImages}
                       onChange={(body) => { if (body !== form.body) change({ body }); }}
                       onUnsupported={() => { setMode('plain'); setMessage(t.visualEditorUnsupported); }} />
                   </Suspense>
@@ -421,7 +441,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                 {fields.body && <small className="field-error">{fields.body}</small>}
               </div>
               {showPreview && (
-                <aside className="write-preview" aria-labelledby="write-preview-title">
+                <aside className="write-preview preview-panel" aria-labelledby="write-preview-title">
                   <h2 id="write-preview-title">{t.preview}</h2>
                   <h3 className="write-preview-title">{form.title.trim() || t.untitled}</h3>
                   <Markdown labels={{ image: t.markdownImage, footnotes: t.markdownFootnotes, footnoteBack: t.markdownFootnoteBack }}>
