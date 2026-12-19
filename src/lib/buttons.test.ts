@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUTTON_TEXT_MAX, buttonInputErrors, buttonMarkdown, buttonStyleOf, insertInline, isButtonRow } from './buttons';
+import { BUTTON_TEXT_MAX, buttonInputErrors, buttonMarkdown, buttonOf, buttonRowAlignment, buttonStyleOf, insertInline, isButtonRow } from './buttons';
 import type { HastNode } from './buttons';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -76,5 +76,46 @@ describe('inline buttons (#34)', () => {
       assert.match(html, /<a href="https:\/\/example\.org\/join" class="markdown-button button button-primary"/, before);
       assert.doesNotMatch(html, /<img|\[Join\]/, before);
     }
+  });
+});
+
+describe('button alignment (#47)', () => {
+  const html = (markdown: string) => renderToStaticMarkup(createElement(Markdown, { children: markdown, labels: LABELS }));
+
+  it('reads an optional alignment after the style; anything else is an ordinary link', () => {
+    assert.deepEqual(buttonOf('button:primary'), { style: 'primary', align: 'center' });
+    assert.deepEqual(buttonOf('button:secondary:left'), { style: 'secondary', align: 'left' });
+    assert.deepEqual(buttonOf('button:subtle:center'), { style: 'subtle', align: 'center' });
+    assert.deepEqual(buttonOf('button:primary:right'), { style: 'primary', align: 'right' });
+    for (const title of ['button:primary:middle', 'button:primary:Left', 'button:primary:', 'button:primary:left:', 'button:primary:left:right', 'button:left']) {
+      assert.equal(buttonOf(title), null, title);
+      assert.equal(buttonStyleOf(title), null, title);
+    }
+  });
+
+  it('aligns a row of buttons as its first button says', () => {
+    assert.equal(buttonRowAlignment({ type: 'element', children: [link('button:primary')] }), 'center');
+    assert.equal(buttonRowAlignment({ type: 'element', children: [link('button:primary:left'), text(' '), link('button:subtle:right')] }), 'left');
+    assert.equal(buttonRowAlignment({ type: 'element', children: [link('button:primary'), text(' '), link('button:subtle:right')] }), 'center');
+    assert.equal(buttonRowAlignment({ type: 'element', children: [link('button:primary:right'), link('button:primary:middle')] }), null);
+    assert.equal(buttonRowAlignment({ type: 'element', children: [link('button:primary:right'), text(' or ')] }), null);
+    assert.equal(isButtonRow({ type: 'element', children: [link('button:primary:right')] }), true);
+  });
+
+  it('writes the alignment into the title unless the button is centred', () => {
+    assert.equal(buttonMarkdown('Join', 'https://example.org/join', 'primary', 'left'), '[Join](https://example.org/join "button:primary:left")');
+    assert.equal(buttonMarkdown('Join', 'https://example.org/join', 'subtle', 'right'), '[Join](https://example.org/join "button:subtle:right")');
+    assert.equal(buttonMarkdown('Join', 'https://example.org/join', 'primary', 'center'), '[Join](https://example.org/join "button:primary")');
+  });
+
+  it('renders a row\'s alignment, and ignores it for buttons inside text', () => {
+    assert.match(html('[A](https://example.org/a "button:primary:left") [B](https://example.org/b "button:subtle:right")'),
+      /<p class="markdown-button-row markdown-button-row-left"><a href="https:\/\/example\.org\/a" class="markdown-button button button-primary"/);
+    assert.match(html('[A](https://example.org/a "button:secondary:right")'), /<p class="markdown-button-row markdown-button-row-right">/);
+    assert.match(html('[A](https://example.org/a "button:primary:center")'), /<p class="markdown-button-row">/);
+    const inline = html('Sign up: [A](https://example.org/a "button:primary:right") today.');
+    assert.match(inline, /<p>Sign up: <a href="https:\/\/example\.org\/a" class="markdown-button button button-primary"/);
+    const unknown = html('[A](https://example.org/a "button:primary:middle")');
+    assert.match(unknown, /<p><a href="https:\/\/example\.org\/a" target="_blank"/, 'an unknown alignment is an ordinary link');
   });
 });

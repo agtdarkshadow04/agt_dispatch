@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   Editors reach other members' articles to edit them; the rules themselves are unchanged.
 - **Edit on the article page** ([#42](https://github.com/agtdarkshadow04/agt_dispatch/issues/42)): **Edit**, or
   **Propose an edit** for its Reporter, on an article's page for whoever the rules allow, as on the writing lists.
+- **Button alignment** ([#47](https://github.com/agtdarkshadow04/agt_dispatch/issues/47)): a button's title may
+  name an alignment after its style, `"button:primary:left"`, `:center` or `:right`. A paragraph of buttons only
+  shows its row aligned as its first button says; without an alignment it stays centred, so existing articles look
+  the same, and buttons inside a sentence ignore it. An unknown alignment shows a normal link. **Insert button** has
+  an **Alignment** choice (Centre, Left, Right) with a preview, and writes no alignment for Centre.
 
 ## [1.1.0] - 2026-12-18
 

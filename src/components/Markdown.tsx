@@ -2,7 +2,7 @@ import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { buttonStyleOf, isButtonRow } from '../lib/buttons';
+import { buttonRowAlignment, buttonStyleOf } from '../lib/buttons';
 import type { HastNode } from '../lib/buttons';
 import { parseUploadUrl } from '../lib/uploads';
 import { safeHttpUrl } from '../lib/validation';
@@ -15,7 +15,8 @@ import { safeHttpUrl } from '../lib/validation';
  *    (#9) and same-page `#fragment` links (GFM footnotes), neutralising `javascript:`, `data:` and other relative ones;
  *  - links open in a new tab with `rel="noopener noreferrer"`;
  *  - a link titled `button:primary`, `button:secondary` or `button:subtle` is styled as a button (#34), still an `<a>`
- *    under the same rules; a paragraph of buttons only shows them as a centred row;
+ *    under the same rules; a paragraph of buttons only shows them as a row, aligned as its first button's title says
+ *    (`:left`, `:center` or `:right`, #47; centred without one);
  *  - footnotes get the reader's own heading and back-link labels;
  *  - images load from their own hosts lazily, with no referrer, and a broken one shows its alt text (plan §5.2).
  */
@@ -96,9 +97,11 @@ export function Markdown({ children, labels }: { children: string; labels: Markd
         : style === 'subtle' ? 'markdown-button markdown-button-subtle' : `markdown-button button button-${style}`;
       return <a href={safe} className={className} target="_blank" rel="noopener noreferrer">{linkChildren}</a>;
     },
-    p: ({ children: paragraphChildren, node }) => (
-      <p className={isButtonRow(node as HastNode | undefined) ? 'markdown-button-row' : undefined}>{paragraphChildren}</p>
-    ),
+    p: ({ children: paragraphChildren, node }) => {
+      const align = buttonRowAlignment(node as HastNode | undefined);
+      const className = align === null ? undefined : align === 'center' ? 'markdown-button-row' : `markdown-button-row markdown-button-row-${align}`;
+      return <p className={className}>{paragraphChildren}</p>;
+    },
     img: ({ src, alt }) => <SafeImage src={typeof src === 'string' ? src : undefined} alt={alt} fallbackAlt={labels.image} />,
   };
   return (

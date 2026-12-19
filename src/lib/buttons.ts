@@ -1,24 +1,39 @@
 import { safeHttpUrl } from './validation';
 
 /**
- * Inline buttons (#34): an ordinary Markdown link whose title names its style, `[Text](https://… "button:primary")`.
- * No HTML and no new syntax: the renderer (`src/components/Markdown.tsx`) styles such a link as a button, and every
- * other renderer shows a normal link. It stays an `<a>` under the same rules as every link (SEC-13).
+ * Inline buttons (#34): an ordinary Markdown link whose title names its style, `[Text](https://… "button:primary")`,
+ * and optionally its alignment (#47), `"button:primary:left"`, `:center` or `:right`. No HTML and no new syntax: the
+ * renderer (`src/components/Markdown.tsx`) styles such a link as a button, and every other renderer shows a normal
+ * link. It stays an `<a>` under the same rules as every link (SEC-13).
  */
 
 export const BUTTON_STYLES = ['primary', 'secondary', 'subtle'] as const;
 export type ButtonStyle = (typeof BUTTON_STYLES)[number];
+
+/** Where a paragraph of buttons only shows its row (#47); without a suffix, a button is centred. */
+export const BUTTON_ALIGNMENTS = ['center', 'left', 'right'] as const;
+export type ButtonAlignment = (typeof BUTTON_ALIGNMENTS)[number];
 
 /** The longest button text the Insert button dialog accepts. */
 export const BUTTON_TEXT_MAX = 80;
 
 const TITLE_PREFIX = 'button:';
 
-/** The style a link's title names, or null for any other title (an unknown style included): an ordinary link. */
-export function buttonStyleOf(title: unknown): ButtonStyle | null {
+/**
+ * The style and alignment a link's title names: `button:<style>` (centred) or `button:<style>:<alignment>`. Any other
+ * title, an unknown style or alignment included, is null: an ordinary link.
+ */
+export function buttonOf(title: unknown): { style: ButtonStyle; align: ButtonAlignment } | null {
   if (typeof title !== 'string' || !title.startsWith(TITLE_PREFIX)) return null;
-  const style = title.slice(TITLE_PREFIX.length);
-  return (BUTTON_STYLES as readonly string[]).includes(style) ? style as ButtonStyle : null;
+  const [style, align = 'center', ...extra] = title.slice(TITLE_PREFIX.length).split(':');
+  if (extra.length > 0 || !(BUTTON_STYLES as readonly string[]).includes(style)) return null;
+  if (!(BUTTON_ALIGNMENTS as readonly string[]).includes(align)) return null;
+  return { style: style as ButtonStyle, align: align as ButtonAlignment };
+}
+
+/** The style a link's title names, or null for any other title (an unknown style or alignment included). */
+export function buttonStyleOf(title: unknown): ButtonStyle | null {
+  return buttonOf(title)?.style ?? null;
 }
 
 /** A node of the HTML tree `react-markdown` hands to its components (hast), as far as this file reads it. */
@@ -30,19 +45,25 @@ export interface HastNode {
   children?: HastNode[];
 }
 
-/** A paragraph that holds only buttons (and white space between them): it shows them as a centred row. */
-export function isButtonRow(paragraph: HastNode | undefined): boolean {
+/**
+ * The alignment of a paragraph that holds only buttons (and white space between them): its first button's (#47), so
+ * the whole row follows it. Null for any other paragraph; buttons inline in text ignore their alignment.
+ */
+export function buttonRowAlignment(paragraph: HastNode | undefined): ButtonAlignment | null {
   const children = paragraph?.children ?? [];
-  let buttons = 0;
+  let first: ButtonAlignment | null = null;
   for (const child of children) {
     if (child.type === 'text' && !(child.value ?? '').trim()) continue;
-    if (child.type === 'element' && child.tagName === 'a' && buttonStyleOf(child.properties?.title) !== null) {
-      buttons += 1;
-      continue;
-    }
-    return false;
+    const button = child.type === 'element' && child.tagName === 'a' ? buttonOf(child.properties?.title) : null;
+    if (button === null) return null;
+    first ??= button.align;
   }
-  return buttons > 0;
+  return first;
+}
+
+/** A paragraph that holds only buttons (and white space between them): it shows them as a row. */
+export function isButtonRow(paragraph: HastNode | undefined): boolean {
+  return buttonRowAlignment(paragraph) !== null;
 }
 
 export interface ButtonInput {
@@ -63,14 +84,15 @@ export function buttonInputErrors(input: ButtonInput): { text?: 'required' | 'to
 
 /**
  * The Markdown of a button: the text on one line with `\`, `[` and `]` escaped, the address as `safeHttpUrl()` gives
- * it (absolute http(s) only; call `buttonInputErrors()` first), in angle brackets when it holds parentheses.
+ * it (absolute http(s) only; call `buttonInputErrors()` first), in angle brackets when it holds parentheses. A centred
+ * button's title has no alignment, as before #47.
  */
-export function buttonMarkdown(text: string, url: string, style: ButtonStyle): string {
+export function buttonMarkdown(text: string, url: string, style: ButtonStyle, align: ButtonAlignment = 'center'): string {
   const label = text.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, (character) => `\\${character}`);
   const href = safeHttpUrl(url);
   if (href === null) throw new Error('buttonMarkdown() needs an absolute http(s) address');
   const destination = /[()]/.test(href) ? `<${href}>` : href;
-  return `[${label}](${destination} "${TITLE_PREFIX}${style}")`;
+  return `[${label}](${destination} "${TITLE_PREFIX}${style}${align === 'center' ? '' : `:${align}`}")`;
 }
 
 /**

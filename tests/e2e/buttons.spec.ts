@@ -4,8 +4,9 @@ import { ADMIN_STATE, WIDTHS, expect, hasHorizontalScroll, test } from './fixtur
 
 // Inline buttons (#34): a Reporter inserts buttons of each style through the write page's Insert button dialog, in
 // plain and in visual mode, the visual editor keeps their titles through a switch and back, and the published article
-// shows them as links styled as buttons, a paragraph of them as a centred row. The dialog and the article are checked
-// with axe (WCAG 2.2 AA), at every UI-12 width and at 300 px with 2× text (TEST-6).
+// shows them as links styled as buttons, a paragraph of them as a centred row. A row aligned left or right follows its
+// first button (#47), at every width. The dialog and the article are checked with axe (WCAG 2.2 AA), at every UI-12
+// width and at 300 px with 2× text (TEST-6).
 
 const CSRF = { 'x-agt-request': '1' };
 const PASSWORD = 'buttons e2e password 1';
@@ -78,7 +79,7 @@ test('a Reporter inserts buttons in both modes, and the published article shows 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Button text')).toBeFocused();
   await expect(dialog.getByRole('radio', { name: 'Primary' })).toBeChecked();
-  await expect(dialog.getByText('Put buttons in a paragraph of their own, with a blank line before and after, to show them centred.')).toBeVisible();
+  await expect(dialog.getByText('Put buttons in a paragraph of their own, with a blank line before and after, to show them as a row.')).toBeVisible();
   await expect(dialog.locator('.button-preview .button-primary')).toHaveText('Button text');
   await expectNoAxeViolations(page, 'the Insert button dialog');
   await expectNoScroll(page, 'the Insert button dialog');
@@ -182,3 +183,85 @@ test('a Reporter inserts buttons in both modes, and the published article shows 
   expect(await hasHorizontalScroll(page), 'an article with buttons at 300px with 2× text').toBe(false);
   expect(pageProblems).toEqual([]);
 });
+
+test('a row of buttons follows its first button\'s alignment, and the dialog writes and previews it (#47)', async ({ page, playwright, pageProblems }) => {
+  await signInAs(page.request, reporter);
+  const title = `E2E aligned buttons ${RUN}`;
+  await page.goto('/?page=write');
+  await page.getByLabel('Title').fill(title);
+  const body = page.getByRole('textbox', { name: 'Text' });
+  await body.fill('Rows of buttons.\n\n');
+  await body.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(element.value.length, element.value.length));
+
+  // The dialog: Centre by default, its help, and a preview that moves with the choice.
+  await page.getByRole('button', { name: 'Insert button' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert button' });
+  await expect(dialog.getByRole('radio', { name: 'Centre' })).toBeChecked();
+  await expect(dialog.getByRole('group', { name: 'Alignment' })).toHaveAccessibleDescription(/the row follows its first button/);
+  // Where the previewed button sits in its box: the space on its left and on its right.
+  const preview = dialog.locator('.button-preview');
+  const gaps = () => preview.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const button = element.querySelector('.markdown-button')!.getBoundingClientRect();
+    return { left: Math.round(button.left - box.left), right: Math.round(box.right - button.right) };
+  });
+  const centred = await gaps();
+  expect(Math.abs(centred.left - centred.right)).toBeLessThanOrEqual(1);
+  await dialog.getByRole('radio', { name: 'Left' }).check();
+  expect((await gaps()).left).toBeLessThan(centred.left);
+  await dialog.getByRole('radio', { name: 'Right' }).check();
+  expect((await gaps()).right).toBeLessThan(centred.right);
+  await expectNoAxeViolations(page, 'the Insert button dialog with Right');
+  await expectNoScroll(page, 'the Insert button dialog with Right');
+  await dialog.getByLabel('Button text').fill('Right one');
+  await dialog.getByLabel('Button address').fill('https://example.org/right');
+  await dialog.getByRole('button', { name: 'Insert button' }).click();
+  await expect(dialog).toBeHidden();
+  await page.keyboard.type(' ');
+  await insertButton(page, 'Second', 'https://example.org/second', 'Subtle');
+  await expect(body).toHaveValue('Rows of buttons.\n\n[Right one](https://example.org/right "button:primary:right") '
+    + '[Second](https://example.org/second "button:subtle")');
+  await body.press('End');
+  await body.pressSequentially('\n\n[Left one](https://example.org/left "button:secondary:left") [Next](https://example.org/next "button:primary")'
+    + '\n\nInline [Ignored](https://example.org/inline "button:primary:right") in a sentence.');
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(page).toHaveURL(/\?page=my-articles$/);
+
+  const editorRequest = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
+  await signInAs(editorRequest, editor);
+  const queue = await (await editorRequest.get('/api/member/articles?scope=queue')).json() as { items: { id: string; title: string; version: number; category: { id: string }; releaseDate: string }[] };
+  const article = queue.items.find((item) => item.title === title)!;
+  const approved = await editorRequest.post(`/api/member/articles/${article.id}/approve`, {
+    headers: CSRF, data: { version: article.version, securityLevel: 0, releaseDate: article.releaseDate, categoryId: article.category.id, civilizationId: null, announce: false },
+  });
+  expect(approved.status(), await approved.text()).toBe(200);
+  await editorRequest.dispose();
+
+  await page.request.post('/api/member/logout', { headers: CSRF });
+  await page.goto(`/?article=${article.id}`);
+  const markdown = page.locator('.markdown-body');
+  const rows = markdown.locator('p.markdown-button-row');
+  await expect(rows).toHaveCount(2);
+  const right = rows.filter({ has: page.getByRole('link', { name: 'Right one' }) });
+  const left = rows.filter({ has: page.getByRole('link', { name: 'Left one' }) });
+  await expect(markdown.getByRole('link', { name: 'Ignored' })).toHaveClass(/button-primary/);
+  await expect(markdown.getByText('Inline')).not.toHaveClass(/markdown-button-row/);
+
+  // At every width, the right row's last button ends at the row's right edge and the left row's first starts at its left.
+  const edges = (row: typeof right, link: string) => row.evaluate((element, name) => {
+    const box = element.getBoundingClientRect();
+    const anchor = [...element.querySelectorAll('a')].find((candidate) => candidate.textContent === name)!.getBoundingClientRect();
+    return { left: anchor.left - box.left, right: box.right - anchor.right };
+  }, link);
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await edges(right, 'Second')).right, `right row at ${width}px`).toBeLessThan(1);
+    expect((await edges(left, 'Left one')).left, `left row at ${width}px`).toBeLessThan(1);
+    expect(await hasHorizontalScroll(page), `aligned rows at ${width}px`).toBe(false);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect((await edges(right, 'Right one')).left, 'the right row is not at the left').toBeGreaterThan(100);
+  await expectNoAxeViolations(page, 'an article with aligned buttons');
+  expect(pageProblems).toEqual([]);
+});
+
