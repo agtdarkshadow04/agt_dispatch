@@ -454,9 +454,14 @@ header counts what waits for each of them.
 - **Writing** (`?page=write`): the title, summary, text, release date, location, category, civilization and a
   suggested security level. Drafts are saved on the server as you type, and only their author sees them. Nobody sets
   a level above their own.
-- **The text's bar** switches between **Plain Markdown** and **Visual Markdown**, and holds **Insert image**,
-  **Insert button**, a link to the [Markdown Guide](https://www.markdownguide.org/basic-syntax/) (in a new tab) and
-  the eye button, which shows or hides the live preview, beside the text on wide screens and below it on narrow ones.
+- **The text's bar** switches between **Plain Markdown** and **Visual Markdown**, and holds icon buttons, each
+  named by its tooltip: **Insert image**, **Insert button**, **Cover image** and **Article details** (dialogs with
+  the cover and with the release date, location, category, civilization and levels), a link to the
+  [Markdown Guide](https://www.markdownguide.org/basic-syntax/) (in a new tab), the eye button, which shows or hides
+  the live preview, beside the text on wide screens and below it on narrow ones, then **Save draft** (or **Save
+  changes**) and **Submit for review**. A line under the text sums up the category, release date, level and cover.
+  When Save or Submit finds a mistake in a dialog's fields, that dialog opens, and its icon stays marked until the
+  mistake is fixed.
   The visual editor offers headings 1–3 (stored as `##` to `####`, since the article's title is the page's heading),
   bold, italic, bulleted, numbered and check lists, links, and images: its own **Insert image** opens the same dialog
   as the page's, with the required description, and both put the image at the caret without leaving visual mode. An
@@ -526,7 +531,7 @@ header counts what waits for each of them.
 
 Reporters and above add images to articles: an image in the text, or a **cover image**, which is either an uploaded image or an `https:` address, always with a text alternative for readers who cannot see it.
 
-- **Adding images:** on the write page, **Insert image** uploads an image with its description and puts it into the text at the caret: in plain Markdown as a paragraph of its own, in the visual editor where the caret is. Under **Cover image**, **Upload a cover image** uploads one, or the **Cover image address** field takes the `https:` address of an image on another site; the cover shows above the article's text. A proposed edit of a published article keeps the article's cover.
+- **Adding images:** on the write page, **Insert image** uploads an image with its description and puts it into the text at the caret: in plain Markdown as a paragraph of its own, in the visual editor where the caret is. In the editor bar's **Cover image** dialog, **Upload a cover image** uploads one, or the **Cover image address** field takes the `https:` address of an image on another site; the cover shows above the article's text. A proposed edit of a published article keeps the article's cover.
 
 - **Uploads** are PNG, JPEG, WebP or GIF, checked by their content (never SVG), at most `uploads.maxImageBytes` (10 MB). The app stores each under a name of its own in `uploads/` in the data directory.
 - **Who sees an image:** everyone once a published level-0 article shows it; readers of a published article within their security level that shows it; the member who uploaded it; and whoever may see an article or proposed edit that uses it in the writing pages (its author, Editors within their level, and Chief Editors for deleted articles). Anyone else gets "not found". A writer may add only images they uploaded themselves.

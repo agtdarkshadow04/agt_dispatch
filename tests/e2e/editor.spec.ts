@@ -124,6 +124,131 @@ test('the editor bar: the mode switch, the Markdown guide and the preview beside
   await expect(preview).toHaveCount(0);
 });
 
+test('the editor bar\'s icons: tooltips, the Article details dialog, its errors, and Save and Submit', async ({ page }) => {
+  await signInAs(page.request, reporter);
+  await page.goto('/?page=write');
+  const bar = page.locator('.editor-toolbar-actions');
+  // Every icon has a tooltip that matches its accessible name; the old text buttons and fields are gone from the page.
+  for (const name of ['Insert image', 'Insert button', 'Cover image', 'Article details', 'Markdown guide', 'Show preview', 'Save draft', 'Submit for review']) {
+    const control = bar.getByRole(name === 'Markdown guide' ? 'link' : 'button', { name, exact: true });
+    await expect(control).toHaveAttribute('title', name);
+    await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  }
+  await expect(page.getByLabel('Release date')).toHaveCount(0);
+  await expect(page.getByLabel('Cover image address')).toHaveCount(0);
+  await expect(page.locator('.write-form > fieldset > .form-actions')).toHaveCount(0);
+
+  await page.getByLabel('Title').fill(`E2E details ${RUN}`);
+  await page.getByRole('textbox', { name: 'Text' }).fill('Some text.');
+  const detailsButton = bar.getByRole('button', { name: 'Article details' });
+  await detailsButton.click();
+  const details = page.getByRole('dialog', { name: 'Article details' });
+  await expect(details).toBeFocused();
+  await expectNoAxeViolations(page, 'the Article details dialog');
+  // Enter in a field never submits the article: the dialog is outside the article's form.
+  await details.getByLabel('Location').fill('Euclid');
+  await details.getByLabel('Location').press('Enter');
+  await expect(details).toBeVisible();
+  await expect(page).toHaveURL(/\?page=write/);
+  await details.getByLabel('Release date').fill('');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(detailsButton).toBeFocused();
+
+  // Submitting with an error only the dialog shows opens it, and marks its icon.
+  await bar.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(details).toBeVisible();
+  await expect(details.getByText('Release date is required.')).toBeVisible();
+  await details.getByRole('button', { name: 'Done' }).click();
+  const marked = bar.getByRole('button', { name: 'Article details: check the marked fields' });
+  await expect(marked).toHaveClass(/has-error/);
+  await expect(marked).toHaveAttribute('title', 'Article details: check the marked fields');
+  await marked.click();
+  await details.getByLabel('Release date').fill('2999-01-01');
+  await details.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.write-details-summary')).toContainText('0 · ');
+
+  await bar.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Draft saved.' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Article details', exact: true })).not.toHaveClass(/has-error/);
+  // The bar wraps at every width instead of scrolling the page.
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoScroll(page, `the editor bar at ${width} px`);
+  }
+});
+
+test('a read-only article still opens its Cover image and Article details, with their fields disabled', async ({ page, browser }) => {
+  await signInAs(page.request, reporter);
+  const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string; name: string }[] };
+  const title = `E2E read-only ${RUN}`;
+  const created = await page.request.post('/api/member/articles', {
+    headers: CSRF, data: { title, body: 'Filed and turned down.', releaseDate: '2999-02-03', location: 'Euclid', categoryId: categories.items[0].id },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { article } = await created.json() as { article: { id: string; version: number } };
+  const submitted = await page.request.post(`/api/member/articles/${article.id}/submit`, { headers: CSRF, data: { version: article.version } });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  // The Admin rejects it: its author may then only redraft or discard it, so the write page is read-only.
+  const admin = await browser.newContext({ storageState: ADMIN_STATE });
+  const version = (await submitted.json() as { article: { version: number } }).article.version;
+  const rejected = await admin.request.post(`/api/admin/articles/${article.id}/reject`, { headers: CSRF, data: { version } });
+  expect(rejected.status(), await rejected.text()).toBe(200);
+  await admin.close();
+
+  await page.goto(`/?page=write&id=${article.id}`);
+  await expect(page.getByText('You cannot change this article in its current status.')).toBeVisible();
+  const bar = page.locator('.editor-toolbar-actions');
+  await expect(page.getByLabel('Title')).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Insert image' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  // The preview and both dialogs stay open to the reader.
+  await expect(bar.getByRole('button', { name: 'Show preview' })).toBeEnabled();
+  const detailsButton = bar.getByRole('button', { name: 'Article details' });
+  await expect(detailsButton).toBeEnabled();
+  await detailsButton.click();
+  const details = page.getByRole('dialog', { name: 'Article details' });
+  await expect(details.getByLabel('Location')).toHaveValue('Euclid');
+  await expect(details.getByLabel('Location')).toBeDisabled();
+  await expect(details.getByLabel('Category')).toBeDisabled();
+  await expectNoAxeViolations(page, 'a read-only article\'s details');
+  await details.getByRole('button', { name: 'Done' }).click();
+  await expect(details).toBeHidden();
+  await expect(detailsButton).toBeFocused();
+  await bar.getByRole('button', { name: 'Cover image', exact: true }).click();
+  const cover = page.getByRole('dialog', { name: 'Cover image' });
+  await expect(cover.getByRole('button', { name: 'Upload a cover image' })).toBeDisabled();
+  await expect(cover.getByLabel('Cover image address')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(cover).toBeHidden();
+});
+
+test('the summary shows an approved article\'s final level, also to a viewer who cannot edit it', async ({ page, browser }) => {
+  await signInAs(page.request, reporter);
+  const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string }[] };
+  const created = await page.request.post('/api/member/articles', {
+    headers: CSRF, data: { title: `E2E final level ${RUN}`, body: 'Scheduled.', releaseDate: '2999-03-04', categoryId: categories.items[0].id, suggestedLevel: 0 },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { article } = await created.json() as { article: { id: string; version: number } };
+  const submitted = await page.request.post(`/api/member/articles/${article.id}/submit`, { headers: CSRF, data: { version: article.version } });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  // The Admin approves it at level 2 for a later date: scheduled, which its Reporter may read but not edit.
+  const admin = await browser.newContext({ storageState: ADMIN_STATE });
+  const version = (await submitted.json() as { article: { version: number } }).article.version;
+  const approved = await admin.request.post(`/api/admin/articles/${article.id}/approve`, {
+    headers: CSRF, data: { version, securityLevel: 2, releaseDate: '2999-03-04', categoryId: categories.items[0].id, civilizationId: null, announce: false },
+  });
+  expect(approved.status(), await approved.text()).toBe(200);
+  await admin.close();
+
+  await page.goto(`/?page=write&id=${article.id}`);
+  await expect(page.getByLabel('Title')).toBeDisabled();
+  const summary = page.locator('.write-details-summary');
+  await expect(summary).toContainText('2 · ');
+  await expect(summary).not.toContainText('0 · ');
+});
+
 test('visual mode: images at the caret, check lists, and headings 1–3 stored as ##–####', async ({ page, pageProblems }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=write');
