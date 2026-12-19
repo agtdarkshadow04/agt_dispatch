@@ -391,6 +391,8 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const resubmit = article !== null && (article.status === 'changes_requested' || article.status === 'rejected');
   const heading = proposing ? t.proposeEditHeading : article ? t.editArticleHeading : t.writeHeading;
   const levelLabel = (level: number) => `${level} · ${t[`securityLevel.${level}` as keyof Translations]}`;
+  /** A read-only article, or a save in flight: its editing controls are disabled, the dialogs still open to be read. */
+  const locked = !editable || busy;
   const saveLabel = isDraft ? t.saveDraft : t.saveChanges;
   const submitLabel = proposing ? (article?.revision ? t.updateRevision : t.submitRevision) : canSubmit ? (resubmit ? t.resubmit : t.submitForReview) : t.saveChanges;
   /** What the closed dialogs hold, under the text: the category, the release date, the level and whether a cover is set. */
@@ -421,13 +423,15 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
       <div role="status" className="write-status">{message && <p className="success-note">{message}</p>}</div>
       {formError && <p className="error-note" role="alert">{formError}</p>}
       <form className="write-form" noValidate onSubmit={(event) => void submit(event)} aria-labelledby="write-title">
-        <fieldset disabled={!editable || busy}>
-          <TextField label={t.fieldTitle} value={form.title} maxLength={ARTICLE_LIMITS.title.max} required error={fields.title}
+        {/* Not a disabled fieldset: that would disable the Cover image and Article details icons too, and a read-only
+            article's details are read there. Each editing control is disabled by itself. */}
+        <fieldset>
+          <TextField label={t.fieldTitle} disabled={locked} value={form.title} maxLength={ARTICLE_LIMITS.title.max} required error={fields.title}
             onChange={(event) => change({ title: event.target.value })} />
           <FormField label={t.fieldSummary} error={fields.summary}
             help={formatTranslation(t.summaryHelp, { count: [...form.summary].length, max: ARTICLE_LIMITS.summary.max })}>
             {(control) => (
-              <textarea {...control} rows={3} value={form.summary} maxLength={ARTICLE_LIMITS.summary.max}
+              <textarea {...control} disabled={locked} rows={3} value={form.summary} maxLength={ARTICLE_LIMITS.summary.max}
                 onChange={(event) => change({ summary: event.target.value })} />
             )}
           </FormField>
@@ -438,15 +442,15 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                 and Article details dialogs, the guide, the preview, Save and Submit, each named by its tooltip and label. */}
             <div className="editor-toolbar">
               <div className="segmented-control" role="group" aria-label={t.editorMode}>
-                <button type="button" className={mode === 'plain' ? 'active' : undefined} aria-pressed={mode === 'plain'}
+                <button type="button" className={mode === 'plain' ? 'active' : undefined} aria-pressed={mode === 'plain'} disabled={locked}
                   onClick={() => setMode('plain')}>{t.editorPlain}</button>
-                <button type="button" className={mode === 'visual' ? 'active' : undefined} aria-pressed={mode === 'visual'}
+                <button type="button" className={mode === 'visual' ? 'active' : undefined} aria-pressed={mode === 'visual'} disabled={locked}
                   onClick={() => setMode('visual')}>{t.editorVisual}</button>
               </div>
               <div className="editor-toolbar-actions">
-                <button type="button" className="button button-secondary button-icon" title={t.insertImage} aria-label={t.insertImage}
+                <button type="button" className="button button-secondary button-icon" title={t.insertImage} aria-label={t.insertImage} disabled={locked}
                   onClick={() => setImageDialog('body')}><ImagePlusIcon /></button>
-                <button type="button" className="button button-secondary button-icon" title={t.insertButton} aria-label={t.insertButton}
+                <button type="button" className="button button-secondary button-icon" title={t.insertButton} aria-label={t.insertButton} disabled={locked}
                   onClick={() => setButtonDialog(true)}><ButtonShapeIcon /></button>
                 {!proposing && panelButton('cover', t.coverImage, <CoverImageIcon />, COVER_FIELDS)}
                 {panelButton('details', t.articleDetails, <SlidersIcon />, DETAIL_FIELDS)}
@@ -458,12 +462,12 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                   {showPreview ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
                 {canSubmit && (
-                  <button className="button button-secondary button-icon" type="button" title={saveLabel} aria-label={saveLabel}
+                  <button className="button button-secondary button-icon" type="button" title={saveLabel} aria-label={saveLabel} disabled={locked}
                     onClick={() => void save(false)}><SaveIcon /></button>
                 )}
                 {editable && (
                   <button className={`button button-icon ${canSubmit || proposing ? 'button-primary' : 'button-secondary'}`} type="submit"
-                    title={submitLabel} aria-label={submitLabel}>
+                    title={submitLabel} aria-label={submitLabel} disabled={locked}>
                     {canSubmit || proposing ? <SendIcon /> : <SaveIcon />}
                   </button>
                 )}
@@ -472,7 +476,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
             <div className={showPreview ? 'editor-workspace with-preview' : 'editor-workspace'}>
               <div className="write-input editor-input-panel">
                 {mode === 'plain' ? (
-                  <textarea ref={bodyRef} className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
+                  <textarea ref={bodyRef} disabled={locked} className="markdown-textarea" aria-labelledby="write-body-title" aria-describedby="write-body-help"
                     aria-invalid={fields.body ? true : undefined} value={form.body} required
                     onChange={(event) => change({ body: event.target.value })} />
                 ) : (
@@ -503,13 +507,13 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
           {summary.length > 0 && <p className="write-details-summary">{summary.join(' · ')}</p>}
           {proposing && article?.actions.includes('withdrawRevision') && (
             <div className="form-actions">
-              <button className="button danger" type="button" onClick={() => void withdrawOwnRevision()}>{t.withdrawRevision}</button>
+              <button className="button danger" type="button" disabled={busy} onClick={() => void withdrawOwnRevision()}>{t.withdrawRevision}</button>
             </div>
           )}
         </fieldset>
       </form>
       {panel === 'cover' && (
-        <EditorPanelDialog id="cover-dialog" title={t.coverImage} doneLabel={t.editorDone} disabled={!editable || busy}
+        <EditorPanelDialog id="cover-dialog" title={t.coverImage} doneLabel={t.editorDone} disabled={locked}
           onClose={() => setPanel(null)}>
           <div className="write-cover">
             <p className="field-help">{t.coverHelp}</p>
@@ -543,7 +547,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
         </EditorPanelDialog>
       )}
       {panel === 'details' && (
-        <EditorPanelDialog id="details-dialog" title={t.articleDetails} doneLabel={t.editorDone} disabled={!editable || busy}
+        <EditorPanelDialog id="details-dialog" title={t.articleDetails} doneLabel={t.editorDone} disabled={locked}
           onClose={() => setPanel(null)}>
           <div className="write-row">
             <TextField label={t.fieldReleaseDate} type="date" value={form.releaseDate} required error={fields.releaseDate}

@@ -178,6 +178,51 @@ test('the editor bar\'s icons: tooltips, the Article details dialog, its errors,
   }
 });
 
+test('a read-only article still opens its Cover image and Article details, with their fields disabled', async ({ page, browser }) => {
+  await signInAs(page.request, reporter);
+  const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string; name: string }[] };
+  const title = `E2E read-only ${RUN}`;
+  const created = await page.request.post('/api/member/articles', {
+    headers: CSRF, data: { title, body: 'Filed and turned down.', releaseDate: '2999-02-03', location: 'Euclid', categoryId: categories.items[0].id },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { article } = await created.json() as { article: { id: string; version: number } };
+  const submitted = await page.request.post(`/api/member/articles/${article.id}/submit`, { headers: CSRF, data: { version: article.version } });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  // The Admin rejects it: its author may then only redraft or discard it, so the write page is read-only.
+  const admin = await browser.newContext({ storageState: ADMIN_STATE });
+  const version = (await submitted.json() as { article: { version: number } }).article.version;
+  const rejected = await admin.request.post(`/api/admin/articles/${article.id}/reject`, { headers: CSRF, data: { version } });
+  expect(rejected.status(), await rejected.text()).toBe(200);
+  await admin.close();
+
+  await page.goto(`/?page=write&id=${article.id}`);
+  await expect(page.getByText('You cannot change this article in its current status.')).toBeVisible();
+  const bar = page.locator('.editor-toolbar-actions');
+  await expect(page.getByLabel('Title')).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Insert image' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+  // The preview and both dialogs stay open to the reader.
+  await expect(bar.getByRole('button', { name: 'Show preview' })).toBeEnabled();
+  const detailsButton = bar.getByRole('button', { name: 'Article details' });
+  await expect(detailsButton).toBeEnabled();
+  await detailsButton.click();
+  const details = page.getByRole('dialog', { name: 'Article details' });
+  await expect(details.getByLabel('Location')).toHaveValue('Euclid');
+  await expect(details.getByLabel('Location')).toBeDisabled();
+  await expect(details.getByLabel('Category')).toBeDisabled();
+  await expectNoAxeViolations(page, 'a read-only article\'s details');
+  await details.getByRole('button', { name: 'Done' }).click();
+  await expect(details).toBeHidden();
+  await expect(detailsButton).toBeFocused();
+  await bar.getByRole('button', { name: 'Cover image', exact: true }).click();
+  const cover = page.getByRole('dialog', { name: 'Cover image' });
+  await expect(cover.getByRole('button', { name: 'Upload a cover image' })).toBeDisabled();
+  await expect(cover.getByLabel('Cover image address')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(cover).toBeHidden();
+});
+
 test('visual mode: images at the caret, check lists, and headings 1–3 stored as ##–####', async ({ page, pageProblems }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=write');

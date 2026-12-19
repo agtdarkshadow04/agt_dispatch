@@ -37,7 +37,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   named by its tooltip and accessible name; Save uses the AGT Knowledge Base's save icon. The cover image and the
   article's details (release date, location, category, civilization, suggested or final level, Announce on Discord)
   moved into the **Cover image** and **Article details** dialogs, opened from two more icons; a line under the text
-  sums them up. Save or Submit opens the dialog that holds a mistake, and marks its icon until it is fixed.
+  sums them up. Save or Submit opens the dialog that holds a mistake, and marks its icon until it is fixed. On an
+  article you can only read, both dialogs and the preview still open, with the fields disabled.
 - **Heading names** ([#48](https://github.com/agtdarkshadow04/agt_dispatch/issues/48)): the visual editor's block
   menu names the headings Heading 1–3, as in the AGT Knowledge Base; they are still stored as `##` to `####`, below
   the article's title.
