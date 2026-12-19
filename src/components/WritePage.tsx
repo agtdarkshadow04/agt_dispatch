@@ -399,7 +399,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const summary = [
     proposing ? '' : categories.find((category) => category.id === form.categoryId)?.name ?? '',
     form.releaseDate ? formatReleaseDate(form.releaseDate, locale) : '',
-    proposing ? '' : levelLabel(editorApproved ? form.securityLevel : form.suggestedLevel),
+    proposing ? '' : levelLabel(approved ? form.securityLevel : form.suggestedLevel),
     !proposing && (form.coverUploadId || form.coverUrl) ? t.coverSet : '',
   ].filter(Boolean);
   /** An editor bar icon that opens a dialog, marked while a field in it has an error. */

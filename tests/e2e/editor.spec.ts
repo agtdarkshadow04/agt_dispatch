@@ -223,6 +223,32 @@ test('a read-only article still opens its Cover image and Article details, with 
   await expect(cover).toBeHidden();
 });
 
+test('the summary shows an approved article\'s final level, also to a viewer who cannot edit it', async ({ page, browser }) => {
+  await signInAs(page.request, reporter);
+  const categories = await (await page.request.get('/api/categories')).json() as { items: { id: string }[] };
+  const created = await page.request.post('/api/member/articles', {
+    headers: CSRF, data: { title: `E2E final level ${RUN}`, body: 'Scheduled.', releaseDate: '2999-03-04', categoryId: categories.items[0].id, suggestedLevel: 0 },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { article } = await created.json() as { article: { id: string; version: number } };
+  const submitted = await page.request.post(`/api/member/articles/${article.id}/submit`, { headers: CSRF, data: { version: article.version } });
+  expect(submitted.status(), await submitted.text()).toBe(200);
+  // The Admin approves it at level 2 for a later date: scheduled, which its Reporter may read but not edit.
+  const admin = await browser.newContext({ storageState: ADMIN_STATE });
+  const version = (await submitted.json() as { article: { version: number } }).article.version;
+  const approved = await admin.request.post(`/api/admin/articles/${article.id}/approve`, {
+    headers: CSRF, data: { version, securityLevel: 2, releaseDate: '2999-03-04', categoryId: categories.items[0].id, civilizationId: null, announce: false },
+  });
+  expect(approved.status(), await approved.text()).toBe(200);
+  await admin.close();
+
+  await page.goto(`/?page=write&id=${article.id}`);
+  await expect(page.getByLabel('Title')).toBeDisabled();
+  const summary = page.locator('.write-details-summary');
+  await expect(summary).toContainText('2 · ');
+  await expect(summary).not.toContainText('0 · ');
+});
+
 test('visual mode: images at the caret, check lists, and headings 1–3 stored as ##–####', async ({ page, pageProblems }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=write');
