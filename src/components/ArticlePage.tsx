@@ -5,6 +5,8 @@ import { getArticle } from '../lib/articleApi';
 import { ApiError } from '../lib/client';
 import { downloadArticleMarkdown } from '../lib/download';
 import { errorText } from '../lib/errors';
+import { writeHref } from '../lib/pages';
+import { getManagedArticle } from '../lib/writingApi';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
 import { Byline } from './FrontPage';
@@ -24,15 +26,25 @@ interface ArticlePageProps {
   onOpenAuthor: (id: string) => void;
   /** `site.publicUrl`, for the share links' address (#10). */
   publicUrl: string | null;
+  /** Whether the reader writes (Reporter or above): only then does the page ask which edits they may make (#42). */
+  writer: boolean;
+  /** Opens the write page of this article. */
+  onEdit: (id: string) => void;
 }
+
+/** What the signed-in writer may do to the article on its page (#42): edit it, propose an edit, or neither. */
+type EditOffer = { kind: 'edit' } | { kind: 'propose'; open: boolean } | null;
 
 /**
  * One article (`?article=<id>`, plan §6): its cover image (#9), title, byline with the civilization, both dates, location, category, the
  * body through the one Markdown renderer (SEC-12), "Updated" once an Editor has edited it, and the share links (#10). An article the reader
  * may not read looks exactly like one that does not exist (`404`).
  */
-export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes, showLevel, onHome, onOpenAuthor, publicUrl }: ArticlePageProps) {
+export function ArticlePage({
+  id, readerKey, translations, locale, offsetMinutes, showLevel, onHome, onOpenAuthor, publicUrl, writer, onEdit,
+}: ArticlePageProps) {
   const [article, setArticle] = useState<Article | null>(null);
+  const [offer, setOffer] = useState<EditOffer>(null);
   const [error, setError] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -46,6 +58,19 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
     });
     return () => controller.abort();
   }, [id, readerKey]);
+
+  // Edit or Propose an edit, as on the writing lists' cards, for a writer whose actions allow it (#42). The server
+  // decides: an article the writer may not handle answers `404` or no such action, and the page shows no button.
+  useEffect(() => {
+    setOffer(null);
+    if (!writer || !article) return;
+    const controller = new AbortController();
+    getManagedArticle(article.id, controller.signal).then((managed) => {
+      if (managed.actions.includes('edit')) setOffer({ kind: 'edit' });
+      else if (managed.actions.includes('propose')) setOffer({ kind: 'propose', open: managed.revision !== null });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [article, writer]);
 
   // Focus moves to the article's heading once it is shown (A11Y-3).
   useEffect(() => {
@@ -116,6 +141,11 @@ export function ArticlePage({ id, readerKey, translations, locale, offsetMinutes
       >{article.body}</Markdown>
       <ShareLinks article={article} translations={translations} publicUrl={publicUrl} />
       <p className="article-download">
+        {offer && (
+          <NavLink className="button button-secondary" href={writeHref(article.id)} onNavigate={() => onEdit(article.id)}>
+            {offer.kind === 'edit' ? translations.edit : offer.open ? translations.editRevision : translations.proposeEdit}
+          </NavLink>
+        )}
         <button type="button" className="button button-secondary"
           onClick={() => void downloadArticleMarkdown({ ...article, level: article.securityLevel }, publicUrl)}>
           {translations.downloadMarkdown}

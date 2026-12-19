@@ -2,11 +2,11 @@
  * The writing pages' API calls (#8, plan §3, §4), all through `apiRequest()` (FE-2). Every change carries the
  * article's `version` (or the proposed edit's `revisionVersion`) and answers `409 conflict` when it is stale.
  */
-import type { ArticleCounts, ManagedArticle, ManagedArticlePage, RevisionContent } from './articles';
+import type { ArticleCounts, ArticleStatus, ManagedArticle, ManagedArticlePage, RevisionContent } from './articles';
 import { apiRequest } from './client';
 import type { FieldError } from './errors';
 
-export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted';
+export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted' | 'all';
 
 /** The writer's fields, as the form sends them. */
 export interface ArticleFields {
@@ -43,8 +43,11 @@ type Result = { article: ManagedArticle; notices: FieldError[] };
 
 const path = (id: string, rest = '') => `/api/member/articles/${encodeURIComponent(id)}${rest}`;
 
-export const listArticles = (scope: ListScope, cursor: string | null, signal?: AbortSignal) =>
-  apiRequest<ManagedArticlePage>(`/api/member/articles?${new URLSearchParams({ scope, ...(cursor ? { cursor } : {}) })}`, { signal });
+/** A list's page; `status` filters All articles (#42), and `limit` 1 fetches only its counts. */
+export const listArticles = (scope: ListScope, cursor: string | null, signal?: AbortSignal, status?: ArticleStatus | null, limit?: number) =>
+  apiRequest<ManagedArticlePage>(`/api/member/articles?${new URLSearchParams({
+    scope, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}),
+  })}`, { signal });
 
 export const getArticleCounts = (signal?: AbortSignal) => apiRequest<ArticleCounts>('/api/member/articles/counts', { signal });
 
@@ -123,8 +126,8 @@ export interface ArticleSource {
   civilizations(signal?: AbortSignal): Promise<{ id: string; name: string }[]>;
 }
 
-export const memberSource = (scope: ListScope): ArticleSource => ({
-  list: (cursor, signal) => listArticles(scope, cursor, signal),
+export const memberSource = (scope: ListScope, status: ArticleStatus | null = null): ArticleSource => ({
+  list: (cursor, signal) => listArticles(scope, cursor, signal, status),
   transition: transitionArticle,
   approve: approveArticle,
   decideRevision,

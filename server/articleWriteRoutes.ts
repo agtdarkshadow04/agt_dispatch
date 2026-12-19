@@ -108,7 +108,7 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
     config: { writesData: false },
     schema: {
       operationId: 'listManagedArticles', tags: ['writing'], security: SECURITY.memberRead,
-      summary: 'Lists the caller\'s own articles, or the review queue, the deletion requests or the Deleted list, at or below the caller\'s level.',
+      summary: 'Lists the caller\'s own articles, or the review queue, the deletion requests, the Deleted list or all articles, at or below the caller\'s level.',
       querystring: ManagedArticleListQuery,
       response: { 200: ManagedArticlePageSchema, ...errorResponses },
     },

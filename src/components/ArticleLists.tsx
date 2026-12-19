@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MemberSession } from '../lib/api';
 import { getCategories } from '../lib/articleApi';
-import type { Category, ManagedArticle } from '../lib/articles';
+import type { ArticleStatus, Category, ManagedArticle } from '../lib/articles';
 import { DELETED_DAYS, MAX_NOTE_LENGTH } from '../lib/articleRules';
 import { formatReleaseDate, formatTimestamp } from '../lib/articles';
 import { ApiError, apiDownload } from '../lib/client';
@@ -11,7 +11,7 @@ import type { FieldError } from '../lib/errors';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { writeHref } from '../lib/pages';
 import type { Approval, ArticleSource, ArticleTransition, ListScope, RevisionAction } from '../lib/writingApi';
-import { memberSource } from '../lib/writingApi';
+import { listArticles, memberSource } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
 import { ArticleHistory, latestNote } from './ArticleHistory';
@@ -66,8 +66,12 @@ const ASKS: Partial<Record<ListAction, { note: 'required' | 'optional' | 'none';
 
 const PRIMARY: ListAction[] = ['submit', 'approve', 'publish-now', 'republish', 'restore', 'revision-accept'];
 
-/** Whether an article still belongs in one of the member pages' lists after a change. */
-function stays(scope: ListScope, article: ManagedArticle): boolean {
+/** The statuses All articles filters by (#42), in the order of the workflow. */
+const ALL_STATUSES: ArticleStatus[] = ['draft', 'submitted', 'changes_requested', 'rejected', 'scheduled', 'published', 'unpublished'];
+
+/** Whether an article still belongs in one of the member pages' lists after a change (All articles: in its filter). */
+function stays(scope: ListScope, article: ManagedArticle, status: ArticleStatus | '' = ''): boolean {
+  if (scope === 'all') return article.deletedAt === null && (!status || article.status === status);
   if (scope === 'queue') return article.deletedAt === null && (article.status === 'submitted' || article.revision?.status === 'submitted');
   if (scope === 'deletions') return article.deletedAt === null && article.deletionRequest?.status === 'open';
   if (scope === 'deleted') return article.deletedAt !== null;
@@ -76,7 +80,9 @@ function stays(scope: ListScope, article: ManagedArticle): boolean {
 
 /**
  * The writing pages' lists (#8, plan §4, §6): `?page=my-articles` (the member's own), `?page=review` (the Editors'
- * queue, oldest first), `?page=deletions` and `?page=deleted` (Chief Editors).
+ * queue, oldest first), `?page=deletions` and `?page=deleted` (Chief Editors), and `?page=all-articles` (#42,
+ * Editors and Chief Editors: every article within their level but deleted ones and other members' drafts, last changed
+ * first, with a status filter and its counts).
  */
 function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -85,7 +91,18 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
   // After an import, the list loads again with the new drafts, and says how many there are.
   const [reload, setReload] = useState(0);
   const [importMessage, setImportMessage] = useState('');
-  const source = useMemo(() => memberSource(scope), [scope]);
+  // All articles' filter and its counts (#42); every page of the list brings the counts, and after an action, which
+  // reloads no page, one short request refreshes them.
+  const [status, setStatus] = useState<ArticleStatus | ''>('');
+  const [statuses, setStatuses] = useState<Record<string, number> | null>(null);
+  const source = useMemo(() => memberSource(scope, status || null), [scope, status]);
+  const refreshStatuses = useCallback(async () => {
+    try {
+      setStatuses((await listArticles('all', null, undefined, null, 1)).statuses ?? null);
+    } catch {
+      // The list shows its own errors; the counts keep their last values.
+    }
+  }, []);
   useEffect(() => {
     headingRef.current?.focus();
   }, [scope]);
@@ -94,7 +111,10 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
     queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
     deletions: { title: t.deletionRequests, intro: t.deletionRequestsIntro, empty: t.noDeletionRequests },
     deleted: { title: t.deletedArticles, intro: formatTranslation(t.deletedIntro, { days: DELETED_DAYS }), empty: t.noDeletedArticles },
+    all: { title: t.allArticles, intro: t.allArticlesIntro, empty: status ? t.noArticlesWithStatus : t.noAllArticles },
   };
+  const option = (label: string, count: number | undefined) => (statuses ? formatTranslation(t.countedLink, { label, count: count ?? 0 }) : label);
+  const total = statuses ? Object.values(statuses).reduce((sum, count) => sum + count, 0) : 0;
   const heading = headings[scope];
   return (
     <section className="article-lists" aria-labelledby="article-list-title">
@@ -122,8 +142,28 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
           )}
         </>
       )}
-      <ManagedArticles key={reload} view={scope} source={source} stays={(article) => stays(scope, article)} maxLevel={member.securityLevel}
-        translations={t} onEdit={onEdit} empty={heading.empty} {...rest} initialMessage={importMessage || rest.initialMessage} />
+      {scope === 'all' && (
+        <div className="list-toolbar">
+          <FormField label={t.statusFilter}>
+            {(field) => (
+              <select {...field} value={status} onChange={(event) => setStatus(event.target.value as ArticleStatus | '')}>
+                <option value="">{option(t.allStatuses, total)}</option>
+                {ALL_STATUSES.map((value) => (
+                  <option key={value} value={value}>{option(t[`status.${value}`], statuses?.[value])}</option>
+                ))}
+              </select>
+            )}
+          </FormField>
+        </div>
+      )}
+      <ManagedArticles key={`${reload}:${status}`} view={scope} source={source} stays={(article) => stays(scope, article, status)}
+        maxLevel={member.securityLevel} translations={t} onEdit={onEdit} empty={heading.empty} {...rest}
+        onChanged={() => {
+          rest.onChanged();
+          if (scope === 'all') void refreshStatuses();
+        }}
+        onLoaded={scope === 'all' ? (page) => setStatuses(page.statuses ?? null) : undefined}
+        initialMessage={importMessage || rest.initialMessage} />
     </section>
   );
 }
@@ -538,3 +578,4 @@ export const MyArticlesPage = (props: Omit<ListProps, 'scope'>) => <ArticleList 
 export const ReviewPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="queue" {...props} />;
 export const DeletionRequestsPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="deletions" {...props} />;
 export const DeletedArticlesPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="deleted" {...props} />;
+export const AllArticlesPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="all" {...props} />;

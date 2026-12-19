@@ -133,7 +133,12 @@ export interface ManagedArticle {
   actions: string[];
 }
 
-export interface ManagedArticlePage { items: ManagedArticle[]; nextCursor: string | null }
+export interface ManagedArticlePage {
+  items: ManagedArticle[];
+  nextCursor: string | null;
+  /** All articles only (#42): the list's articles per status, whatever the filter. */
+  statuses?: Record<string, number>;
+}
 
 /** The header's counts (plan §4): only what the member may handle. Null where their role has no such queue. */
 export interface ArticleCounts {
