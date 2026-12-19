@@ -101,7 +101,7 @@ export interface EditInput extends Record<string, unknown> {
   announce?: boolean;
 }
 
-export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted';
+export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted' | 'all';
 
 export class ArticleService {
   constructor(private readonly context: AppContext) {}
@@ -149,12 +149,23 @@ export class ArticleService {
     return this.view(actor, this.load(actor, id));
   }
 
-  /** The writing pages' lists (plan §6): the member's own, the review queue, deletion requests and the Deleted list. */
-  list(actor: ArticleActor & { kind: 'member' }, scope: ListScope, query: { limit?: number; cursor?: string }) {
+  /**
+   * The writing pages' lists (plan §6): the member's own, the review queue, deletion requests, the Deleted list, and
+   * All articles (#42, Editors and Chief Editors), the only one that takes a status and answers the counts per status.
+   */
+  list(actor: ArticleActor & { kind: 'member' }, scope: ListScope, query: { limit?: number; cursor?: string; status?: ArticleStatus }) {
     const viewer = viewerOf(actor);
-    if (scope === 'queue' && !isEditor(viewer)) throw forbidden();
+    if ((scope === 'queue' || scope === 'all') && !isEditor(viewer)) throw forbidden();
     if ((scope === 'deletions' || scope === 'deleted') && !isChief(viewer)) throw forbidden();
+    if (query.status !== undefined && scope !== 'all') throw new HttpError(400, 'invalid_request', 'Only the all scope takes a status.');
     const level = maxLevel(viewer);
+    if (scope === 'all') {
+      const authorId = actor.member.id;
+      return {
+        ...this.page(actor, { kind: 'all', authorId, maxLevel: level, status: query.status ?? null }, query),
+        statuses: repo.allArticleStatusCounts(this.db, authorId, level),
+      };
+    }
     const repoScope: ArticleScope = scope === 'mine' ? { kind: 'mine', authorId: actor.member.id, maxLevel: level } : { kind: scope, maxLevel: level };
     return this.page(actor, repoScope, query);
   }

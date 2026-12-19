@@ -429,3 +429,60 @@ describe('audit (LOG-14)', () => {
     for (const secret of ['Crash landing', 'whole', 'A private note']) assert.ok(!text.includes(secret), `${secret} is not audited`);
   });
 });
+
+describe('All articles (#42)', () => {
+  it('lists every article but deleted ones and other members\' drafts, within the level, with the counts per status', async () => {
+    const f = await fixture({ reporter: 5, editor: 1, chief: 5 });
+    const reporterDraft = await draft(f, 'reporter', { title: 'Reporter draft' });
+    const chiefDraft = await draft(f, 'chief', { title: 'Chief draft' });
+    const approved = async (title: string) => {
+      const article = await submitted(f, 'reporter', { title });
+      return ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article)));
+    };
+    const live = await approved('Live');
+    const sent = await submitted(f, 'reporter', { title: 'Rejected', suggestedLevel: 1 });
+    const rejected = await ok(await call(f, 'editor', 'POST', `/api/member/articles/${sent.id}/reject`, { version: sent.version }));
+    const high = await submitted(f, 'reporter', { title: 'High', suggestedLevel: 3 });
+    const doomed = await approved('Deleted');
+    await ok(await call(f, 'chief', 'POST', `/api/member/articles/${doomed.id}/delete`, { version: doomed.version }));
+
+    const titles = (page: { items: Article[] }) => page.items.map((item) => item.title).sort();
+    const chief = (await call(f, 'chief', 'GET', '/api/member/articles?scope=all')).json();
+    assert.deepEqual(titles(chief), ['Chief draft', 'High', 'Live', 'Rejected'], 'the Chief Editor\'s own draft, never the Reporter\'s');
+    assert.deepEqual(chief.statuses, { draft: 1, submitted: 1, published: 1, rejected: 1 });
+    assert.equal(chief.items[0].title, 'High', 'last changed first');
+    const editor = (await call(f, 'editor', 'GET', '/api/member/articles?scope=all')).json();
+    assert.deepEqual(titles(editor), ['Live', 'Rejected'], 'nothing above the Editor\'s level');
+    assert.deepEqual(editor.statuses, { published: 1, rejected: 1 });
+    assert.equal(chief.items.some((item: Article) => item.id === reporterDraft.id), false);
+    assert.equal(editor.items.some((item: Article) => item.id === chiefDraft.id || item.id === high.id), false);
+
+    const actions = (page: { items: Article[] }, id: string) => page.items.find((item) => item.id === id)?.actions ?? [];
+    assert.ok(actions(chief, live.id).includes('edit'), 'Chief Editors edit others\' published articles');
+    assert.ok(actions(chief, rejected.id).includes('edit'), 'and their rejected ones');
+    assert.ok(actions(editor, live.id).includes('edit'), 'Editors edit published articles');
+    assert.equal(actions(editor, rejected.id).includes('edit'), false, 'but not rejected ones');
+
+    const filtered = (await call(f, 'chief', 'GET', '/api/member/articles?scope=all&status=rejected')).json();
+    assert.deepEqual(titles(filtered), ['Rejected']);
+    assert.deepEqual(filtered.statuses, chief.statuses, 'the counts ignore the filter');
+    const drafts = (await call(f, 'editor', 'GET', '/api/member/articles?scope=all&status=draft')).json();
+    assert.deepEqual(drafts.items, [], 'other members\' drafts stay out of the filter too');
+
+    const page = (await call(f, 'chief', 'GET', '/api/member/articles?scope=all&limit=3')).json();
+    const rest = (await call(f, 'chief', 'GET', `/api/member/articles?scope=all&limit=3&cursor=${page.nextCursor}`)).json();
+    assert.deepEqual([...page.items, ...rest.items].map((item: Article) => item.id), chief.items.map((item: Article) => item.id));
+  });
+
+  it('is for Editors and Chief Editors only, and takes a status with no other scope', async () => {
+    const f = await fixture();
+    for (const who of ['reporter', 'reader']) {
+      assert.equal((await call(f, who, 'GET', '/api/member/articles?scope=all')).statusCode, 403, who);
+    }
+    assert.equal((await f.test.app.inject({ method: 'GET', url: '/api/member/articles?scope=all' })).statusCode, 401);
+    assert.equal((await call(f, 'editor', 'GET', '/api/member/articles?scope=queue&status=published')).statusCode, 400);
+    assert.equal((await call(f, 'editor', 'GET', '/api/member/articles?scope=all&status=deleted')).statusCode, 400);
+    const mine = (await call(f, 'reporter', 'GET', '/api/member/articles')).json();
+    assert.equal('statuses' in mine, false, 'only All articles answers the counts');
+  });
+});

@@ -948,6 +948,7 @@ export type ArticleScope =
   | { kind: 'queue'; maxLevel: number }
   | { kind: 'deletions'; maxLevel: number }
   | { kind: 'deleted'; maxLevel: number }
+  | { kind: 'all'; authorId: string; maxLevel: number; status: ArticleStatus | null }
   | { kind: 'admin'; status: ArticleStatus | null };
 
 /** Where a list stopped: its sort key and the last article's ID (API-8). */
@@ -955,6 +956,9 @@ export interface ManagedArticlePosition { key: string; id: string }
 
 /** A submitted article, or a published one whose proposed edit waits for review. */
 const IN_QUEUE = "(a.status = 'submitted' OR (a.status = 'published' AND r.status = 'submitted'))";
+
+/** The All articles list (#42): every article within the level but deleted ones and other members' drafts. */
+const ALL_ARTICLES = `a.deleted_at IS NULL AND ${ARTICLE_LEVEL} <= @maxLevel AND (a.status <> 'draft' OR a.author_id = @authorId)`;
 
 const SCOPES: Record<ArticleScope['kind'], { where: string; key: string; order: 'ASC' | 'DESC' }> = {
   // The author's own articles within their level (plan §3: above it they are invisible), last changed first.
@@ -969,6 +973,8 @@ const SCOPES: Record<ArticleScope['kind'], { where: string; key: string; order: 
   deletions: { where: `a.deleted_at IS NULL AND ${ARTICLE_LEVEL} <= @maxLevel AND d.id IS NOT NULL`, key: 'd.created_at', order: 'ASC' },
   // The Deleted list, most recently deleted first.
   deleted: { where: `a.deleted_at IS NOT NULL AND ${ARTICLE_LEVEL} <= @maxLevel`, key: 'a.deleted_at', order: 'DESC' },
+  // All articles (#42, Editors and Chief Editors), last changed first, optionally one status.
+  all: { where: `${ALL_ARTICLES} AND (@status IS NULL OR a.status = @status)`, key: 'a.updated_at', order: 'DESC' },
   // The Admin's Articles tab: every article but drafts and deleted ones, last changed first.
   admin: { where: "a.deleted_at IS NULL AND a.status <> 'draft' AND (@status IS NULL OR a.status = @status)", key: 'a.updated_at', order: 'DESC' },
 };
@@ -1042,6 +1048,13 @@ export function changesRequestedCount(db: Db, authorId: string, maxLevel: number
 }
 
 /** The Admin's counts per status (drafts left out) and of deleted articles. */
+/** The All articles list's counts per status (#42): what the list holds without a status filter. */
+export function allArticleStatusCounts(db: Db, authorId: string, maxLevel: number): Record<string, number> {
+  const rows = db.prepare(`SELECT a.status AS status, count(*) AS count FROM articles a WHERE ${ALL_ARTICLES} GROUP BY 1`)
+    .all({ authorId, maxLevel }) as { status: string; count: number }[];
+  return Object.fromEntries(rows.map((row) => [row.status, row.count]));
+}
+
 export function adminArticleStatusCounts(db: Db): Record<string, number> {
   const rows = db.prepare(`SELECT CASE WHEN deleted_at IS NOT NULL THEN 'deleted' ELSE status END AS status, count(*) AS count
     FROM articles WHERE status <> 'draft' OR deleted_at IS NOT NULL GROUP BY 1`).all() as { status: string; count: number }[];

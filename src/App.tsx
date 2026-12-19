@@ -16,7 +16,7 @@ import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
 import { ArticlePage } from './components/ArticlePage';
 import { AuthorPage } from './components/AuthorPage';
-import { DeletedArticlesPage, DeletionRequestsPage, MyArticlesPage, ReviewPage } from './components/ArticleLists';
+import { AllArticlesPage, DeletedArticlesPage, DeletionRequestsPage, MyArticlesPage, ReviewPage } from './components/ArticleLists';
 import { CategoriesPage } from './components/CategoriesPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { BugIcon, SettingsIcon, UserIcon } from './components/Icons';
@@ -185,7 +185,7 @@ function App() {
   const onLoginPage = view.kind === 'page' && view.page === 'login';
   const writer = canWrite(member);
   const offsetMinutes = resolveTimeZone(settings.timeZone).offsetMinutes;
-  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted', 'images'].includes(view.page));
+  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted', 'all-articles', 'images'].includes(view.page));
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
     publicUrl: publicSettings.publicUrl,
@@ -321,6 +321,12 @@ function App() {
                 {countLabel(translations.reviewQueue, counts.review)}
               </NavLink>
             )}
+            {counts?.review !== null && counts?.review !== undefined && (
+              <NavLink href={pageHref('all-articles')} onNavigate={() => openPage('all-articles')}
+                aria-current={view.kind === 'page' && view.page === 'all-articles' ? 'page' : undefined}>
+                {translations.allArticles}
+              </NavLink>
+            )}
             {counts?.deletionRequests !== null && counts?.deletionRequests !== undefined && (
               <>
                 <NavLink href={pageHref('deletions')} onNavigate={() => openPage('deletions')}
@@ -382,6 +388,8 @@ function App() {
           <DeletionRequestsPage key="deletions" {...listProps} />
         ) : view.kind === 'page' && view.page === 'deleted' && listProps ? (
           <DeletedArticlesPage key="deleted" {...listProps} />
+        ) : view.kind === 'page' && view.page === 'all-articles' && listProps ? (
+          <AllArticlesPage key="all" {...listProps} />
         ) : view.kind === 'page' && view.page === 'images' && listProps ? (
           <MyImagesPage translations={translations} locale={settings.locale} offsetMinutes={offsetMinutes} />
         ) : view.kind === 'page' && view.page === 'categories' ? (
@@ -406,6 +414,8 @@ function App() {
               onHome={showHome}
               onOpenAuthor={openAuthor}
               publicUrl={publicSettings.publicUrl}
+              writer={writer}
+              onEdit={openWrite}
             />
           )
         ) : (
