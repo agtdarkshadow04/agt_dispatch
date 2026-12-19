@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import type { MemberSession } from '../lib/api';
 import { roleAtLeast } from '../lib/api';
 import { getCategories } from '../lib/articleApi';
 import type { Category, ManagedArticle, RevisionContent } from '../lib/articles';
-import { utcToday } from '../lib/articles';
+import { formatReleaseDate, utcToday } from '../lib/articles';
 import { ApiError } from '../lib/client';
 import type { FieldError } from '../lib/errors';
 import { errorText, fieldErrorText } from '../lib/errors';
@@ -18,7 +18,8 @@ import { imageMarkdown, insertBlock } from '../lib/uploads';
 import { ButtonDialog } from './ButtonDialog';
 import { ArticleHistory, latestNote } from './ArticleHistory';
 import { FormField } from './FormField';
-import { EyeIcon, EyeOffIcon, GuideIcon } from './Icons';
+import { EditorPanelDialog } from './EditorPanelDialog';
+import { ButtonShapeIcon, CoverImageIcon, EyeIcon, EyeOffIcon, GuideIcon, ImagePlusIcon, SaveIcon, SendIcon, SlidersIcon } from './Icons';
 import { ImageDialog } from './ImageDialog';
 import { Markdown, SafeImage } from './Markdown';
 import type { RichImageSettings } from './RichMarkdownEditor';
@@ -48,6 +49,10 @@ interface FormState {
 }
 
 const APPROVED = ['scheduled', 'published', 'unpublished'];
+/** The fields each of the editor bar's dialogs holds, to mark its icon and open it on an error. */
+const COVER_FIELDS = ['coverUploadId', 'coverUrl', 'coverAlt'];
+const DETAIL_FIELDS = ['releaseDate', 'location', 'categoryId', 'civilizationId', 'suggestedLevel', 'securityLevel', 'announce'];
+const PAGE_FIELDS = ['title', 'summary', 'body'];
 const AUTOSAVE_MS = 2500;
 
 function formOf(article: ManagedArticle | null, content?: RevisionContent): FormState {
@@ -115,6 +120,8 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   /** The Insert image dialog, for the text or for the cover (#9). */
   const [imageDialog, setImageDialog] = useState<'body' | 'cover' | null>(null);
   const [buttonDialog, setButtonDialog] = useState(false);
+  /** The editor bar's Cover image or Article details dialog. */
+  const [panel, setPanel] = useState<'cover' | 'details' | null>(null);
   /** The path of the cover upload, to show it: the stored cover's, or a new upload's. */
   const [coverPreview, setCoverPreview] = useState('');
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -137,10 +144,18 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
     categoryId: t.columnCategory, civilizationId: t.fieldCivilization, suggestedLevel: t.fieldSuggestedLevel,
     securityLevel: t.columnLevel, announce: t.fieldAnnounce, coverUploadId: t.coverImage, coverUrl: t.coverUrl, coverAlt: t.imageAlt,
   };
-  const showErrors = (errors: FieldError[]) =>
+  /**
+   * Shows field errors. After the writer's own Save or Submit (`reveal`), a dialog that holds the only fields in error
+   * opens, so they are never hidden; an autosave only marks its icon.
+   */
+  const showErrors = (errors: FieldError[], reveal = false) => {
     setFields(Object.fromEntries(errors.map((error) => [error.field, fieldErrorText(error, labels[error.field] ?? error.field, t)])));
-  const fail = (error: unknown) => {
-    if (error instanceof ApiError && error.fields?.length) showErrors(error.fields);
+    if (!reveal || errors.some((error) => PAGE_FIELDS.includes(error.field))) return;
+    if (errors.some((error) => DETAIL_FIELDS.includes(error.field))) setPanel('details');
+    else if (errors.some((error) => COVER_FIELDS.includes(error.field))) setPanel('cover');
+  };
+  const fail = (error: unknown, reveal = false) => {
+    if (error instanceof ApiError && error.fields?.length) showErrors(error.fields, reveal);
     else setFormError(errorText(error, t));
   };
 
@@ -218,7 +233,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
         if (!quiet) setMessage(draft ? t.draftSaved : t.changesSaved);
         return result.article;
       } catch (error) {
-        fail(error);
+        fail(error, !quiet);
         return null;
       }
     };
@@ -251,7 +266,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   /** FE-6: the server's rules first; it stays the authority. */
   const checked = (): boolean => {
     const result = validateArticleInput(fieldsOf(formRef.current));
-    if (!result.ok) { showErrors(result.errors); return false; }
+    if (!result.ok) { showErrors(result.errors, true); return false; }
     return true;
   };
 
@@ -276,7 +291,7 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
         await save(false);
       }
     } catch (error) {
-      fail(error);
+      fail(error, true);
     } finally {
       setBusy(false);
     }
@@ -376,6 +391,24 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
   const resubmit = article !== null && (article.status === 'changes_requested' || article.status === 'rejected');
   const heading = proposing ? t.proposeEditHeading : article ? t.editArticleHeading : t.writeHeading;
   const levelLabel = (level: number) => `${level} · ${t[`securityLevel.${level}` as keyof Translations]}`;
+  const saveLabel = isDraft ? t.saveDraft : t.saveChanges;
+  const submitLabel = proposing ? (article?.revision ? t.updateRevision : t.submitRevision) : canSubmit ? (resubmit ? t.resubmit : t.submitForReview) : t.saveChanges;
+  /** What the closed dialogs hold, under the text: the category, the release date, the level and whether a cover is set. */
+  const summary = [
+    proposing ? '' : categories.find((category) => category.id === form.categoryId)?.name ?? '',
+    form.releaseDate ? formatReleaseDate(form.releaseDate, locale) : '',
+    proposing ? '' : levelLabel(editorApproved ? form.securityLevel : form.suggestedLevel),
+    !proposing && (form.coverUploadId || form.coverUrl) ? t.coverSet : '',
+  ].filter(Boolean);
+  /** An editor bar icon that opens a dialog, marked while a field in it has an error. */
+  const panelButton = (name: 'cover' | 'details', label: string, icon: ReactNode, names: string[]) => {
+    const invalid = names.some((field) => fields[field]);
+    const accessible = invalid ? formatTranslation(t.editorNeedsAttention, { name: label }) : label;
+    return (
+      <button type="button" className={`button button-secondary button-icon${invalid ? ' has-error' : ''}`} title={accessible}
+        aria-label={accessible} aria-haspopup="dialog" onClick={() => setPanel(name)}>{icon}</button>
+    );
+  };
 
   return (
     <section className="write-page" aria-labelledby="write-title">
@@ -401,7 +434,8 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
 
           <section className="write-body" aria-labelledby="write-body-title">
             <h2 id="write-body-title">{t.fieldBody}</h2>
-            {/* The AGT Knowledge Base's editor bar (#48): the mode switch, then the insertions, the guide and the preview. */}
+            {/* The editor bar, as the AGT Knowledge Base's (#48): the mode switch, then icons for the insertions, the Cover image
+                and Article details dialogs, the guide, the preview, Save and Submit, each named by its tooltip and label. */}
             <div className="editor-toolbar">
               <div className="segmented-control" role="group" aria-label={t.editorMode}>
                 <button type="button" className={mode === 'plain' ? 'active' : undefined} aria-pressed={mode === 'plain'}
@@ -410,8 +444,12 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                   onClick={() => setMode('visual')}>{t.editorVisual}</button>
               </div>
               <div className="editor-toolbar-actions">
-                <button type="button" className="button button-secondary" onClick={() => setImageDialog('body')}>{t.insertImage}</button>
-                <button type="button" className="button button-secondary" onClick={() => setButtonDialog(true)}>{t.insertButton}</button>
+                <button type="button" className="button button-secondary button-icon" title={t.insertImage} aria-label={t.insertImage}
+                  onClick={() => setImageDialog('body')}><ImagePlusIcon /></button>
+                <button type="button" className="button button-secondary button-icon" title={t.insertButton} aria-label={t.insertButton}
+                  onClick={() => setButtonDialog(true)}><ButtonShapeIcon /></button>
+                {!proposing && panelButton('cover', t.coverImage, <CoverImageIcon />, COVER_FIELDS)}
+                {panelButton('details', t.articleDetails, <SlidersIcon />, DETAIL_FIELDS)}
                 <a className="button button-secondary button-icon" href={MARKDOWN_GUIDE_URL} target="_blank" rel="noopener noreferrer"
                   title={t.editorGuide} aria-label={t.editorGuide}><GuideIcon /></a>
                 <button type="button" className="button button-secondary button-icon" aria-pressed={showPreview}
@@ -419,6 +457,16 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
                   onClick={() => setShowPreview((shown) => !shown)}>
                   {showPreview ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
+                {canSubmit && (
+                  <button className="button button-secondary button-icon" type="button" title={saveLabel} aria-label={saveLabel}
+                    onClick={() => void save(false)}><SaveIcon /></button>
+                )}
+                {editable && (
+                  <button className={`button button-icon ${canSubmit || proposing ? 'button-primary' : 'button-secondary'}`} type="submit"
+                    title={submitLabel} aria-label={submitLabel}>
+                    {canSubmit || proposing ? <SendIcon /> : <SaveIcon />}
+                  </button>
+                )}
               </div>
             </div>
             <div className={showPreview ? 'editor-workspace with-preview' : 'editor-workspace'}>
@@ -452,39 +500,51 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
             </div>
           </section>
 
-          {!proposing && (
-            <fieldset className="write-cover">
-              <legend>{t.coverImage}</legend>
-              <p className="field-help">{t.coverHelp}</p>
-              {(form.coverUploadId ? coverPreview : form.coverUrl) && (
-                <div className="write-cover-preview">
-                  <SafeImage key={form.coverUploadId ? coverPreview : form.coverUrl} className="cover-image"
-                    src={form.coverUploadId ? coverPreview : form.coverUrl} alt={form.coverAlt} fallbackAlt={t.coverImage} />
-                </div>
-              )}
-              {fields.coverUploadId && <p className="field-error">{fields.coverUploadId}</p>}
-              <div className="form-actions write-cover-actions">
-                <button type="button" className="button button-secondary" onClick={() => setImageDialog('cover')}>
-                  {form.coverUploadId ? t.replaceCover : t.uploadCover}
-                </button>
-                {(form.coverUploadId || form.coverUrl) && (
-                  <button type="button" className="button button-secondary"
-                    onClick={() => { change({ coverUploadId: '', coverUrl: '', coverAlt: '' }); setCoverPreview(''); }}>
-                    {t.removeCover}
-                  </button>
-                )}
-              </div>
-              {!form.coverUploadId && (
-                <TextField label={t.coverUrl} type="url" inputMode="url" value={form.coverUrl} maxLength={ARTICLE_LIMITS.coverUrl.max}
-                  error={fields.coverUrl} help={t.coverUrlHelp} onChange={(event) => change({ coverUrl: event.target.value })} />
-              )}
-              {(form.coverUploadId || form.coverUrl) && (
-                <TextField label={t.imageAlt} value={form.coverAlt} maxLength={ARTICLE_LIMITS.coverAlt.max} required
-                  error={fields.coverAlt} help={t.imageAltHelp} onChange={(event) => change({ coverAlt: event.target.value })} />
-              )}
-            </fieldset>
+          {summary.length > 0 && <p className="write-details-summary">{summary.join(' · ')}</p>}
+          {proposing && article?.actions.includes('withdrawRevision') && (
+            <div className="form-actions">
+              <button className="button danger" type="button" onClick={() => void withdrawOwnRevision()}>{t.withdrawRevision}</button>
+            </div>
           )}
-
+        </fieldset>
+      </form>
+      {panel === 'cover' && (
+        <EditorPanelDialog id="cover-dialog" title={t.coverImage} doneLabel={t.editorDone} disabled={!editable || busy}
+          onClose={() => setPanel(null)}>
+          <div className="write-cover">
+            <p className="field-help">{t.coverHelp}</p>
+            {(form.coverUploadId ? coverPreview : form.coverUrl) && (
+              <div className="write-cover-preview">
+                <SafeImage key={form.coverUploadId ? coverPreview : form.coverUrl} className="cover-image"
+                  src={form.coverUploadId ? coverPreview : form.coverUrl} alt={form.coverAlt} fallbackAlt={t.coverImage} />
+              </div>
+            )}
+            {fields.coverUploadId && <p className="field-error">{fields.coverUploadId}</p>}
+            <div className="form-actions write-cover-actions">
+              <button type="button" className="button button-secondary" onClick={() => setImageDialog('cover')}>
+                {form.coverUploadId ? t.replaceCover : t.uploadCover}
+              </button>
+              {(form.coverUploadId || form.coverUrl) && (
+                <button type="button" className="button button-secondary"
+                  onClick={() => { change({ coverUploadId: '', coverUrl: '', coverAlt: '' }); setCoverPreview(''); }}>
+                  {t.removeCover}
+                </button>
+              )}
+            </div>
+            {!form.coverUploadId && (
+              <TextField label={t.coverUrl} type="url" inputMode="url" value={form.coverUrl} maxLength={ARTICLE_LIMITS.coverUrl.max}
+                error={fields.coverUrl} help={t.coverUrlHelp} onChange={(event) => change({ coverUrl: event.target.value })} />
+            )}
+            {(form.coverUploadId || form.coverUrl) && (
+              <TextField label={t.imageAlt} value={form.coverAlt} maxLength={ARTICLE_LIMITS.coverAlt.max} required
+                error={fields.coverAlt} help={t.imageAltHelp} onChange={(event) => change({ coverAlt: event.target.value })} />
+            )}
+          </div>
+        </EditorPanelDialog>
+      )}
+      {panel === 'details' && (
+        <EditorPanelDialog id="details-dialog" title={t.articleDetails} doneLabel={t.editorDone} disabled={!editable || busy}
+          onClose={() => setPanel(null)}>
           <div className="write-row">
             <TextField label={t.fieldReleaseDate} type="date" value={form.releaseDate} required error={fields.releaseDate}
               readOnly={proposing} help={t.releaseDateHelp} onChange={(event) => change({ releaseDate: event.target.value })} />
@@ -546,22 +606,8 @@ export function WritePage({ id, member, translations: t, locale, offsetMinutes, 
               </div>
             </div>
           )}
-
-          <div className="form-actions">
-            {proposing && article?.actions.includes('withdrawRevision') && (
-              <button className="button danger" type="button" onClick={() => void withdrawOwnRevision()}>{t.withdrawRevision}</button>
-            )}
-            {canSubmit && (
-              <button className="button button-secondary" type="button" onClick={() => void save(false)}>{isDraft ? t.saveDraft : t.saveChanges}</button>
-            )}
-            {editable && (
-              <button className="button button-primary" type="submit">
-                {proposing ? (article?.revision ? t.updateRevision : t.submitRevision) : canSubmit ? (resubmit ? t.resubmit : t.submitForReview) : t.saveChanges}
-              </button>
-            )}
-          </div>
-        </fieldset>
-      </form>
+        </EditorPanelDialog>
+      )}
       {imageDialog && (
         <ImageDialog translations={t} locale={locale} maxBytes={maxImageBytes}
           title={imageDialog === 'body' ? t.insertImage : t.uploadCover}

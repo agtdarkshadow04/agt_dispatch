@@ -100,8 +100,12 @@ test.describe('writing and review', () => {
     await expect(preview.getByRole('heading', { level: 3, name: 'E2E expedition report' })).toBeVisible();
     await expect(preview.getByRole('heading', { level: 2, name: 'Day one' })).toBeVisible();
     await expect(preview).toContainText('<script>alert(1)</script>');
-    // The Reporter offers levels up to their own only.
-    await expect(page.getByLabel('Suggested security level').locator('option')).toHaveCount(3);
+    // The Reporter offers levels up to their own only, in the Article details dialog.
+    await page.getByRole('button', { name: 'Article details' }).click();
+    const details = page.getByRole('dialog', { name: 'Article details' });
+    await expect(details.getByLabel('Suggested security level').locator('option')).toHaveCount(3);
+    await details.getByRole('button', { name: 'Done' }).click();
+    await expect(details).toBeHidden();
     await expectNoAxeViolations(page, 'the write page');
     await expectNoScroll(page, 'the write page');
 

@@ -124,6 +124,60 @@ test('the editor bar: the mode switch, the Markdown guide and the preview beside
   await expect(preview).toHaveCount(0);
 });
 
+test('the editor bar\'s icons: tooltips, the Article details dialog, its errors, and Save and Submit', async ({ page }) => {
+  await signInAs(page.request, reporter);
+  await page.goto('/?page=write');
+  const bar = page.locator('.editor-toolbar-actions');
+  // Every icon has a tooltip that matches its accessible name; the old text buttons and fields are gone from the page.
+  for (const name of ['Insert image', 'Insert button', 'Cover image', 'Article details', 'Markdown guide', 'Show preview', 'Save draft', 'Submit for review']) {
+    const control = bar.getByRole(name === 'Markdown guide' ? 'link' : 'button', { name, exact: true });
+    await expect(control).toHaveAttribute('title', name);
+    await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  }
+  await expect(page.getByLabel('Release date')).toHaveCount(0);
+  await expect(page.getByLabel('Cover image address')).toHaveCount(0);
+  await expect(page.locator('.write-form > fieldset > .form-actions')).toHaveCount(0);
+
+  await page.getByLabel('Title').fill(`E2E details ${RUN}`);
+  await page.getByRole('textbox', { name: 'Text' }).fill('Some text.');
+  const detailsButton = bar.getByRole('button', { name: 'Article details' });
+  await detailsButton.click();
+  const details = page.getByRole('dialog', { name: 'Article details' });
+  await expect(details).toBeFocused();
+  await expectNoAxeViolations(page, 'the Article details dialog');
+  // Enter in a field never submits the article: the dialog is outside the article's form.
+  await details.getByLabel('Location').fill('Euclid');
+  await details.getByLabel('Location').press('Enter');
+  await expect(details).toBeVisible();
+  await expect(page).toHaveURL(/\?page=write/);
+  await details.getByLabel('Release date').fill('');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(detailsButton).toBeFocused();
+
+  // Submitting with an error only the dialog shows opens it, and marks its icon.
+  await bar.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(details).toBeVisible();
+  await expect(details.getByText('Release date is required.')).toBeVisible();
+  await details.getByRole('button', { name: 'Done' }).click();
+  const marked = bar.getByRole('button', { name: 'Article details: check the marked fields' });
+  await expect(marked).toHaveClass(/has-error/);
+  await expect(marked).toHaveAttribute('title', 'Article details: check the marked fields');
+  await marked.click();
+  await details.getByLabel('Release date').fill('2999-01-01');
+  await details.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.write-details-summary')).toContainText('0 · ');
+
+  await bar.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Draft saved.' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Article details', exact: true })).not.toHaveClass(/has-error/);
+  // The bar wraps at every width instead of scrolling the page.
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoScroll(page, `the editor bar at ${width} px`);
+  }
+});
+
 test('visual mode: images at the caret, check lists, and headings 1–3 stored as ##–####', async ({ page, pageProblems }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=write');

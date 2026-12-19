@@ -32,6 +32,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- **The write page's controls in the editor bar**: **Insert image**, **Insert button**, **Save draft** (or **Save
+  changes**) and **Submit for review** are icon buttons in the text's bar, beside the guide and the preview, each
+  named by its tooltip and accessible name; Save uses the AGT Knowledge Base's save icon. The cover image and the
+  article's details (release date, location, category, civilization, suggested or final level, Announce on Discord)
+  moved into the **Cover image** and **Article details** dialogs, opened from two more icons; a line under the text
+  sums them up. Save or Submit opens the dialog that holds a mistake, and marks its icon until it is fixed.
 - **Heading names** ([#48](https://github.com/agtdarkshadow04/agt_dispatch/issues/48)): the visual editor's block
   menu names the headings Heading 1–3, as in the AGT Knowledge Base; they are still stored as `##` to `####`, below
   the article's title.

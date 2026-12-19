@@ -1455,19 +1455,46 @@ a.brand-lockup {
 .article-cover {
   margin: 0 0 1.25rem;
 }
-.write-cover {
+/* The editor bar's Cover image and Article details dialogs. */
+.editor-panel-modal {
+  max-width: 40rem;
+}
+.editor-panel-fields,
+.editor-panel-fields > fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.editor-panel-fields > fieldset {
   margin: 0;
-  padding: 0.9rem;
+  padding: 0;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 0;
+}
+.write-cover {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
-.write-cover legend {
-  padding: 0 0.4rem;
-  font-weight: 700;
+/* An editor bar icon whose dialog holds a field in error: a red ring and a dot, besides its accessible name. */
+.editor-toolbar-actions .button-icon.has-error {
+  position: relative;
+  border-color: var(--agt-red);
+}
+.editor-toolbar-actions .button-icon.has-error::after {
+  content: '';
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--agt-red);
+}
+.write-details-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 .write-cover p {
   margin: 0;
