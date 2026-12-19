@@ -90,15 +90,31 @@ test('a Reporter inserts an image and uploads a cover, and the published article
   await page.getByRole('button', { name: 'Show preview' }).click();
   await expect(page.locator('.write-preview').getByRole('img', { name: 'A [map] of Euclid' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Upload a cover image' }).click();
+  // The cover is in the editor bar's Cover image dialog; its upload dialog opens over it, and Escape closes only that.
+  const coverButton = page.getByRole('button', { name: 'Cover image', exact: true });
+  await coverButton.click();
+  const coverPanel = page.getByRole('dialog', { name: 'Cover image' });
+  await expect(coverPanel).toBeVisible();
+  await coverPanel.getByRole('button', { name: 'Upload a cover image' }).click();
   const coverDialog = page.getByRole('dialog', { name: 'Upload a cover image' });
+  await expect(coverDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(coverDialog).toBeHidden();
+  await expect(coverPanel).toBeVisible();
+  await expect(coverPanel.getByRole('button', { name: 'Upload a cover image' })).toBeFocused();
+  await coverPanel.getByRole('button', { name: 'Upload a cover image' }).click();
   await coverDialog.getByLabel('Image file').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG });
   await coverDialog.getByLabel('Image description').fill('The Euclid hub at dawn');
   await coverDialog.getByRole('button', { name: 'Upload a cover image' }).click();
   await expect(coverDialog).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'Cover image uploaded.' })).toBeVisible();
-  await expect(page.locator('.write-cover').getByRole('img', { name: 'The Euclid hub at dawn' })).toBeVisible();
-  await expect(page.getByLabel('Cover image address')).toHaveCount(0);
+  await expect(coverPanel.locator('.write-cover').getByRole('img', { name: 'The Euclid hub at dawn' })).toBeVisible();
+  await expect(coverPanel.getByLabel('Cover image address')).toHaveCount(0);
+  await expectNoAxeViolations(page, 'the Cover image dialog with a cover');
+  await coverPanel.getByRole('button', { name: 'Done' }).click();
+  await expect(coverPanel).toBeHidden();
+  await expect(coverButton).toBeFocused();
+  await expect(page.locator('.write-details-summary')).toContainText('Cover image set');
   await expectNoAxeViolations(page, 'the write page with a cover');
   await expectNoScroll(page, 'the write page with a cover');
 
