@@ -707,7 +707,13 @@ export const ManagedArticleSchema = Type.Object({
 }, { description: 'An article as its author, Editors, Chief Editors and the Admin see it, in any status.' });
 
 export const ManagedArticleResultSchema = Type.Object({ article: ManagedArticleSchema, notices: Type.Array(FieldErrorSchema) });
-export const ManagedArticlePageSchema = Type.Object({ items: Type.Array(ManagedArticleSchema), nextCursor: Nullable(Type.String()) });
+export const ManagedArticlePageSchema = Type.Object({
+  items: Type.Array(ManagedArticleSchema),
+  nextCursor: Nullable(Type.String()),
+  statuses: Type.Optional(Type.Record(Type.String(), Type.Integer(), {
+    description: 'Only with `scope=all` (#42): the articles of the list per status, whatever `status` filters.',
+  })),
+});
 
 export const ArticleCountsSchema = Type.Object({
   changesRequested: Type.Integer({ description: 'The caller\'s articles and proposed edits sent back to them.' }),
@@ -743,9 +749,16 @@ const listPaging = {
 };
 
 export const ManagedArticleListQuery = Type.Object({
-  scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted')], {
+  scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all')], {
     description: '`mine` (default): the caller\'s own; `queue`: waiting for review, oldest first (Editors); `deletions`: open '
-      + 'deletion requests (Chief Editors); `deleted`: the Deleted list (Chief Editors).',
+      + 'deletion requests (Chief Editors); `deleted`: the Deleted list (Chief Editors); `all`: every article but deleted ones '
+      + 'and other members\' drafts, last changed first (Editors, #42).',
+  })),
+  status: Type.Optional(Type.Union([
+    Type.Literal('draft'), Type.Literal('submitted'), Type.Literal('changes_requested'), Type.Literal('rejected'),
+    Type.Literal('scheduled'), Type.Literal('published'), Type.Literal('unpublished'),
+  ], {
+    description: 'Only with `scope=all`: the articles in this status.',
   })),
   ...listPaging,
 }, { additionalProperties: false });

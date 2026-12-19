@@ -448,8 +448,8 @@ retired category is no longer offered for new articles but stays on the articles
 ## Writing and review
 
 Writing and review happen on the public site. Reporters and above get **Write an article** and **My articles** under
-the header, Editors also **Review**, and Chief Editors **Deletion requests** and **Deleted**; the header counts what
-waits for each of them.
+the header, Editors also **Review** and **All articles**, and Chief Editors **Deletion requests** and **Deleted**; the
+header counts what waits for each of them.
 
 - **Writing** (`?page=write`): the title, summary, text (plain Markdown, or the **Visual** editor), release date,
   location, category, civilization and a suggested security level, with a live preview. Drafts are saved on the
@@ -485,6 +485,12 @@ waits for each of them.
   that nobody else changed the article in the meantime.
 - **The Admin** moderates every article but drafts on the dashboard's **Articles** tab, at every level, but never
   edits an article's text and never decides proposed edits.
+- **All articles** (`?page=all-articles`, Editors and Chief Editors): every article within your security level, last
+  changed first, except deleted articles and other members' drafts, with a status filter that counts each status.
+  Each card offers what you may do with that article, so Editors find others' scheduled, published and unpublished
+  articles to edit, and Chief Editors also submitted, changes-requested and rejected ones.
+- **Edit on the article page:** an article's page shows **Edit** to whoever may edit it, and **Propose an edit** to
+  its Reporter, as the writing lists' cards do.
 - **Markdown export:** **Download as Markdown** on an article's page and on every card of the writing lists saves the
   article as a `.md` file named `<release date>-<title>.md`: a YAML header with `title`, `summary` (when one was
   written), `releaseDate`, `location`, `category`, `civilization`, `level` (the final one, or the suggested one before

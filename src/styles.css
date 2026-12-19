@@ -567,7 +567,8 @@ a.brand-lockup {
   gap: 0.9rem;
 }
 
-.form-actions {
+.form-actions,
+.article-download {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
@@ -1682,4 +1683,9 @@ a.brand-lockup {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
   resize: vertical;
+}
+
+/* All articles' status filter (#42). */
+.list-toolbar {
+  max-width: 24rem;
 }

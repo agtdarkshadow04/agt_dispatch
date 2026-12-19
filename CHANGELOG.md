@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), as described in §21 of the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
 
+## [1.2.0] - Unreleased
+
+### Added
+
+- **All articles** ([#42](https://github.com/agtdarkshadow04/agt_dispatch/issues/42)): a writing page for Editors
+  and Chief Editors (`?page=all-articles`, `GET /api/member/articles?scope=all`) with every article within their
+  security level, last changed first, except deleted articles and other members' drafts, filtered by status with the
+  count of each (`status`, and `statuses` in the answer). Each card offers the actions the rules allow, so Chief
+  Editors reach other members' articles to edit them; the rules themselves are unchanged.
+- **Edit on the article page** ([#42](https://github.com/agtdarkshadow04/agt_dispatch/issues/42)): **Edit**, or
+  **Propose an edit** for its Reporter, on an article's page for whoever the rules allow, as on the writing lists.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
