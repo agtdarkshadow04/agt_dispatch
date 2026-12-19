@@ -22,6 +22,19 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   shows its row aligned as its first button says; without an alignment it stays centred, so existing articles look
   the same, and buttons inside a sentence ignore it. An unknown alignment shows a normal link. **Insert button** has
   an **Alignment** choice (Centre, Left, Right) with a preview, and writes no alignment for Centre.
+- **The editor's bar** ([#48](https://github.com/agtdarkshadow04/agt_dispatch/issues/48)), laid out as in the AGT
+  Knowledge Base: **Plain Markdown** and **Visual Markdown**, then **Insert image**, **Insert button**, a link to the
+  Markdown Guide and an eye button that shows or hides the preview, which sits beside the text on wide screens.
+- **Images and check lists in the visual editor** ([#48](https://github.com/agtdarkshadow04/agt_dispatch/issues/48)):
+  its toolbar inserts images through Dispatch's dialog, with the required description, at the caret, and the page's
+  **Insert image** no longer switches to plain Markdown; **Edit image** changes an image's description. Images cannot
+  be resized, so they stay plain Markdown. The toolbar adds check lists (`- [ ]`).
+
+### Changed
+
+- **Heading names** ([#48](https://github.com/agtdarkshadow04/agt_dispatch/issues/48)): the visual editor's block
+  menu names the headings Heading 1–3, as in the AGT Knowledge Base; they are still stored as `##` to `####`, below
+  the article's title.
 
 ## [1.1.0] - 2026-12-18
 

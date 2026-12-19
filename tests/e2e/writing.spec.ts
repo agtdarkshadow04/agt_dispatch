@@ -262,7 +262,7 @@ test.describe('writing and review', () => {
     await expectNoScroll(page, 'the visual editor');
     expect(pageProblems).toEqual([]);
 
-    // The block-type select: opens from the keyboard, offers headings 2–4 only, closes with Escape, focus returns.
+    // The block-type select: opens from the keyboard, offers three heading levels, closes with Escape, focus returns.
     const blockType = page.getByRole('combobox', { name: 'Block type' });
     const stylesBefore = await page.locator('style').count();
     await blockType.focus();
@@ -271,8 +271,9 @@ test.describe('writing and review', () => {
     await expect(listbox).toBeVisible();
     // While it is open: the <style> elements it added, which it removes again on close.
     const added = await page.locator('style').evaluateAll((elements, before) => elements.slice(before).map((element) => element.textContent ?? ''), stylesBefore);
-    await expect(listbox.getByRole('option', { name: 'Heading 2' })).toHaveCount(1);
-    await expect(listbox.getByRole('option', { name: 'Heading 1' })).toHaveCount(0);
+    // Headings 1–3 by name (#48), stored as ##–#### (the article title is the page's only heading 1).
+    for (const name of ['Heading 1', 'Heading 2', 'Heading 3']) await expect(listbox.getByRole('option', { name })).toHaveCount(1);
+    await expect(listbox.getByRole('option', { name: 'Heading 4' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(listbox).toBeHidden();
     await expect(blockType).toBeFocused();
