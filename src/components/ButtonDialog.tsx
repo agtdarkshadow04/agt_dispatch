@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { BUTTON_STYLES, BUTTON_TEXT_MAX, buttonInputErrors, buttonMarkdown } from '../lib/buttons';
-import type { ButtonStyle } from '../lib/buttons';
+import { BUTTON_ALIGNMENTS, BUTTON_STYLES, BUTTON_TEXT_MAX, buttonInputErrors, buttonMarkdown } from '../lib/buttons';
+import type { ButtonAlignment, ButtonStyle } from '../lib/buttons';
 import { fieldErrorText } from '../lib/errors';
 import type { Translations } from '../translations';
 import { TextField } from './TextField';
@@ -9,15 +9,15 @@ import { useDialog } from './useDialog';
 
 interface ButtonDialogProps {
   translations: Translations;
-  /** The Markdown of the button, `[Text](https://… "button:<style>")`, to put into the text. */
+  /** The Markdown of the button, `[Text](https://… "button:<style>")` or `"button:<style>:<alignment>"`, to put into the text. */
   onDone: (markdown: string) => void;
   onCancel: () => void;
 }
 
 /**
- * Insert button (#34): the button's text, its address and its style, checked in the browser with the URL rule every
- * link follows (FE-6, SEC-13), with a preview of the style. It writes an ordinary Markdown link whose title names the
- * style; the renderer shows it as a button.
+ * Insert button (#34): the button's text, its address, its style and its alignment (#47), checked in the browser with
+ * the URL rule every link follows (FE-6, SEC-13), with a preview of both. It writes an ordinary Markdown link whose
+ * title names the style and, unless centred, the alignment; the renderer shows it as a button.
  */
 export function ButtonDialog({ translations: t, onDone, onCancel }: ButtonDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -25,6 +25,7 @@ export function ButtonDialog({ translations: t, onDone, onCancel }: ButtonDialog
   const [text, setText] = useState('');
   const [url, setUrl] = useState('');
   const [style, setStyle] = useState<ButtonStyle>('primary');
+  const [align, setAlign] = useState<ButtonAlignment>('center');
   const [fields, setFields] = useState<{ text?: string; url?: string }>({});
   useDialog(dialogRef, textRef, onCancel);
 
@@ -36,7 +37,7 @@ export function ButtonDialog({ translations: t, onDone, onCancel }: ButtonDialog
       url: errors.url && fieldErrorText({ code: errors.url, message: '' }, t.buttonUrl, t),
     });
     if (errors.text || errors.url) return;
-    onDone(buttonMarkdown(text, url, style));
+    onDone(buttonMarkdown(text, url, style, align));
   }
 
   const previewClass = style === 'subtle' ? 'markdown-button markdown-button-subtle' : `markdown-button button button-${style}`;
@@ -63,7 +64,17 @@ export function ButtonDialog({ translations: t, onDone, onCancel }: ButtonDialog
               </label>
             ))}
           </fieldset>
-          <figure className="button-preview" aria-labelledby="button-preview-label">
+          <fieldset className="button-style-choices" aria-describedby="button-align-help">
+            <legend>{t.buttonAlignment}</legend>
+            {BUTTON_ALIGNMENTS.map((value) => (
+              <label key={value} className="check-field">
+                <input type="radio" name="button-align" value={value} checked={align === value} onChange={() => setAlign(value)} />
+                <span>{t[`buttonAlign.${value}`]}</span>
+              </label>
+            ))}
+            <small id="button-align-help" className="field-help button-align-help">{t.buttonAlignmentHelp}</small>
+          </fieldset>
+          <figure className={align === 'center' ? 'button-preview' : `button-preview button-preview-${align}`} aria-labelledby="button-preview-label">
             <figcaption id="button-preview-label" className="sr-only">{t.buttonPreview}</figcaption>
             <span className={previewClass}>{previewText}</span>
           </figure>

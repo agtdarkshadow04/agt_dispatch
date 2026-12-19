@@ -455,12 +455,14 @@ header counts what waits for each of them.
   location, category, civilization and a suggested security level, with a live preview. Drafts are saved on the
   server as you type, and only their author sees them. Nobody sets a level above their own.
 - **Buttons:** **Insert button** puts a link styled as a button into the text, at the caret, in plain or visual mode:
-  its text, an absolute `http:` or `https:` address, and a style, **Primary** (filled), **Secondary** (outlined) or
-  **Subtle** (quiet, text-like). It is an ordinary Markdown link whose title names the style,
-  `[Join the expedition](https://example.org/signup "button:primary")`, so you can also type it; any other title shows
-  a normal link. A button can sit inside a sentence; a paragraph of buttons only (with a blank line before and
-  after) shows them as a centred row. Buttons
-  open in a new tab, like every link.
+  its text, an absolute `http:` or `https:` address, a style, **Primary** (filled), **Secondary** (outlined) or
+  **Subtle** (quiet, text-like), and an alignment, **Centre**, **Left** or **Right**. It is an ordinary Markdown
+  link whose title names the style and, unless centred, the alignment,
+  `[Join the expedition](https://example.org/signup "button:primary")` or `"button:primary:left"` (`:center` and
+  `:right` too), so you can also type it; any other title, an unknown style or alignment included, shows a normal
+  link. A button can sit inside a sentence, where its alignment does nothing; a paragraph of buttons only (with a
+  blank line before and after) shows them as a row, aligned as its first button says. Buttons open in a new tab,
+  like every link.
 - **Submitting** puts the article in the review queue, oldest first. While it waits, its author may withdraw it to a
   draft.
 - **Review:** an Editor approves, requests changes or rejects, with a note the author sees. Approving sets the final

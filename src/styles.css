@@ -534,6 +534,10 @@ a.brand-lockup {
   border-radius: var(--radius-sm);
 }
 
+.button-align-help {
+  flex-basis: 100%;
+}
+
 .sign-in-methods legend,
 .button-style-choices legend {
   padding: 0 0.35rem;
@@ -1653,12 +1657,22 @@ a.brand-lockup {
   justify-content: center;
   gap: 0.75rem;
 }
+/* A row aligned by its first button's title (#47). */
+.markdown-body p.markdown-button-row-left,
+.button-preview.button-preview-left {
+  justify-content: flex-start;
+}
+.markdown-body p.markdown-button-row-right,
+.button-preview.button-preview-right {
+  justify-content: flex-end;
+}
 .button-preview {
   margin: 0;
   padding: 1rem;
+  display: flex;
+  justify-content: center;
   border: 1px dashed var(--line);
   border-radius: var(--radius-sm);
-  text-align: center;
 }
 /* Embed headlines (#36): the options side by side while they fit, and the code in a monospace box. */
 .embed-modal {
