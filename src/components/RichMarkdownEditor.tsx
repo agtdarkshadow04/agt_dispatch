@@ -10,6 +10,7 @@ import {
   headingsPlugin,
   imageDialogState$,
   imagePlugin,
+  importVisitors$,
   InsertImage,
   linkDialogPlugin,
   linkPlugin,
@@ -18,6 +19,7 @@ import {
   markdownShortcutPlugin,
   MDXEditor,
   quotePlugin,
+  realmPlugin,
   thematicBreakPlugin,
   saveImage$,
   toolbarPlugin,
@@ -25,7 +27,7 @@ import {
   useCellValue,
   usePublisher,
 } from '@mdxeditor/editor';
-import type { MDXEditorMethods } from '@mdxeditor/editor';
+import type { MdastImportVisitor, MDXEditorMethods } from '@mdxeditor/editor';
 import { editorTranslation } from '../lib/editorTranslation';
 import type { EditorMessages } from '../lib/editorTranslation';
 import { pastedMarkdown } from '../lib/markdownPaste';
@@ -56,6 +58,28 @@ const RichImageContext = createContext<RichImageSettings | null>(null);
  * `ImageDialog` uploads a new image at the caret, or edits the description of one already in the text. It renders into
  * `document.body`, so its form is never nested in the article form.
  */
+/**
+ * `imagePlugin()` also imports raw HTML `<img>` and JSX `<img />` as images: the HTML one by parsing the tag with
+ * `innerHTML` in the live page. Stored text is never treated as HTML (SEC-11, SEC-12), so this plugin, placed after
+ * `imagePlugin()`, removes both importers in its `init`, before the text is first imported (MDXEditor's core imports it
+ * in `postInit`). Such a text then stays unsupported, and the write page falls back to plain Markdown as before (#48).
+ */
+const HTML_IMAGE: Readonly<Record<string, unknown>> = { type: 'html', value: '<img src="">' };
+const JSX_IMAGES: readonly Readonly<Record<string, unknown>>[] = [
+  { type: 'mdxJsxFlowElement', name: 'img', attributes: [] },
+  { type: 'mdxJsxTextElement', name: 'img', attributes: [] },
+];
+function importsTagImages(visitor: MdastImportVisitor<never>): boolean {
+  const { testNode } = visitor;
+  if (typeof testNode !== 'function') return false;
+  return [HTML_IMAGE, ...JSX_IMAGES].some((node) => testNode(node as never, {} as never));
+}
+const noTagImagesPlugin = realmPlugin({
+  init(realm) {
+    realm.pub(importVisitors$, realm.getValue(importVisitors$).filter((visitor) => !importsTagImages(visitor as MdastImportVisitor<never>)));
+  },
+});
+
 function RichImageDialog() {
   const settings = useContext(RichImageContext);
   const state = useCellValue(imageDialogState$);
@@ -207,6 +231,7 @@ export function RichMarkdownEditor({ value, onChange, messages, labelledBy, onUn
           // #48: uploads only through Dispatch's ImageDialog, which requires a description; no resizing, which would
           // store the image as HTML.
           imagePlugin({ ImageDialog: RichImageDialog, disableImageResize: true }),
+          noTagImagesPlugin(),
           quotePlugin(),
           thematicBreakPlugin(),
           linkPlugin(),

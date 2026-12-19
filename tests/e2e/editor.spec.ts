@@ -197,6 +197,31 @@ test('visual mode: images at the caret, check lists, and headings 1–3 stored a
   pageProblems.length = 0;
 });
 
+test('a text with raw HTML images stays plain Markdown: nothing is parsed, loaded or rewritten', async ({ page }) => {
+  await signInAs(page.request, reporter);
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+  await page.goto('/?page=write');
+  await page.getByLabel('Title').fill(`E2E raw HTML ${RUN}`);
+  // A self-closing tag parses as JSX, a closed one as HTML (which MDXEditor's image importer reads with innerHTML);
+  // an unclosed one is already a parse error. Each must leave the text unsupported, as before #48.
+  const bodies = [
+    'Before.\n\n<img src="https://x.example/a.png" alt="x" width="10" />',
+    'An inline <img src="https://x.example/b.png" alt="x" /> tag.',
+    'Before.\n\n<img src="https://x.example/c.png" alt="x" width="10"></img>',
+  ];
+  for (const body of bodies) {
+    const text = page.getByRole('textbox', { name: 'Text' });
+    await text.fill(body);
+    await page.getByRole('button', { name: 'Visual Markdown' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'The visual editor cannot show part of this text' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Plain Markdown' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.rich-editor-content img')).toHaveCount(0);
+    await expect(text).toHaveValue(body);
+  }
+  expect(requests.filter((url) => url.includes('x.example'))).toEqual([]);
+});
+
 test('visual mode edits an image\'s description in place, and stays within the page at every width', async ({ page }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=write');
