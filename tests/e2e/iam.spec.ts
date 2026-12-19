@@ -39,6 +39,10 @@ test('AGT sign-in: the choice of account, a sign-in, a refused tier, the Admin\'
     const page = await memberContext.newPage();
     await page.goto('/?page=login');
     await expect(page.getByRole('group', { name: 'Account type' })).toBeVisible();
+    // The legend keeps the shared small-caps legend style (#47 once split its selector list).
+    const legend = page.getByRole('group', { name: 'Account type' }).locator('legend');
+    await expect(legend).toHaveCSS('text-transform', 'uppercase');
+    await expect(legend).toHaveCSS('font-size', '10.4px');
     await expect(page.getByRole('radio', { name: 'Local account' })).toBeChecked();
     await page.getByRole('radio', { name: 'AGT account' }).check();
     // The limit counts characters, not UTF-16 units: 42 emoji are kept whole, 43 are refused before AGT IAM is asked.
