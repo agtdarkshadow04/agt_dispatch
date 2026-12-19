@@ -1070,18 +1070,10 @@ a.brand-lockup {
 .write-body {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
   min-width: 0;
 }
 
-.write-body-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem 1rem;
-}
-
-.write-body-bar h2,
+.write-body > h2,
 .write-preview h2,
 .article-history h2,
 .article-history h3,
@@ -1095,32 +1087,115 @@ a.brand-lockup {
   text-transform: uppercase;
 }
 
-.write-body-bar h2 {
-  margin-right: auto;
+.write-body > h2 {
+  margin-bottom: 0.6rem;
+}
+
+/* The editor bar, switch and workspace (#48), as in the AGT Knowledge Base: the bar sits on the workspace, the
+   preview beside the text while both fit. */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.65rem;
+  border: 1px solid rgba(255, 5, 0, 0.2);
+  border-bottom: none;
+  border-radius: 0.7rem 0.7rem 0 0;
+  background: #141414;
+}
+
+.editor-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.editor-toolbar-actions .button-icon .icon {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 
 .segmented-control {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.2rem;
+  border: 1px solid rgba(255, 5, 0, 0.3);
+  border-radius: 0.55rem;
+  background: #090909;
 }
 
-.segmented-control .button.active {
-  border-color: var(--agt-red);
+.segmented-control button {
+  min-height: 2rem;
+  min-width: 0;
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 0.38rem;
+  color: #a39b92;
+  background: transparent;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.segmented-control button.active {
   color: #fff;
-  background: rgba(255, 5, 0, 0.14);
+  background: var(--agt-red-orange);
 }
 
-.write-workspace {
+.segmented-control button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.editor-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  border: 1px solid rgba(255, 5, 0, 0.2);
+  border-radius: 0 0 0.7rem 0.7rem;
+  background: #0d0d0d;
+}
+
+.editor-input-panel,
+.editor-workspace .preview-panel {
+  min-width: 0;
+  padding: 1rem;
+}
+
+.editor-workspace .preview-panel {
+  border: 0;
+  border-top: 1px solid rgba(255, 5, 0, 0.2);
+  border-radius: 0 0 0.7rem 0.7rem;
+  background: #121212;
 }
 
 @media (min-width: 1000px) {
-  .write-workspace.with-preview {
+  .editor-workspace.with-preview {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
+  }
+  .editor-workspace.with-preview .preview-panel {
+    border-top: 0;
+    border-left: 1px solid rgba(255, 5, 0, 0.2);
+    border-radius: 0 0 0.7rem 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .editor-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .segmented-control {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1156,11 +1231,6 @@ a.brand-lockup {
 }
 
 .write-preview {
-  padding: 1rem 1.15rem;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
   overflow-wrap: anywhere;
 }
 
@@ -1237,6 +1307,11 @@ a.brand-lockup {
 .rich-editor-content h3,
 .rich-editor-content h4 {
   color: var(--agt-orange);
+}
+
+.rich-editor-content img {
+  max-width: 100%;
+  height: auto;
 }
 
 .rich-editor-content a {
