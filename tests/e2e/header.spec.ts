@@ -155,6 +155,23 @@ test('the former pages\' links open their dialog, which closes to the front page
   await expect(page).toHaveURL(/\?page=categories$/);
 });
 
+test('Back closes a header dialog along with the page it was opened on', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Search' }).click();
+  await expect(page).toHaveURL(/\?page=search$/);
+  for (const [button, dialog] of [['Statistics', 'Statistics'], [/^Moderation/, 'Moderation']] as const) {
+    await page.getByRole('banner').getByRole('button', { name: button }).click();
+    await expect(page.getByRole('dialog', { name: dialog })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/\?page=search$/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+});
+
 test('the header stays on one row at 300 px with the 2× text size', async ({ page }) => {
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, JSON.stringify({ fontScale: '2x', locale: 'en', timeZone: 'Auto' }));

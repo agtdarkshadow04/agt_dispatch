@@ -76,7 +76,7 @@ function App() {
 
   // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
   useEffect(() => {
-    const follow = () => { setHandoff(''); nextWriteKey(); setView(viewFromSearch(window.location.search)); };
+    const follow = () => { setHandoff(''); nextWriteKey(); setHeaderDialog(null); setView(viewFromSearch(window.location.search)); };
     window.addEventListener('popstate', follow);
     return () => window.removeEventListener('popstate', follow);
   }, [nextWriteKey]);
