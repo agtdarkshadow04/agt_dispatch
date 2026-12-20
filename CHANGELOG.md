@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), as described in §21 of the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
 
+## [1.2.1] - Unreleased
+
+### Fixed
+
+- **Categories:** after **Move up** or **Move down**, keyboard focus could be lost instead of staying on the moved
+  category's button. The buttons are disabled while the move is saved, and focus went back before they were enabled
+  again. It now goes back once they are (A11Y-3).
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
