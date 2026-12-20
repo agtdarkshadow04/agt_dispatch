@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, WIDTHS, expect, hasHorizontalScroll, test } from './fixtures';
-import { daysAgo, seedArticles } from './seed';
+import { daysAgo, deleteArticles, seedArticles } from './seed';
 
 // Reading (#7, docs/PLAN.md §3, §6): the front page with the pinned article, the recent table and Older articles;
 // an article's page; visibility by security level; and category management for Chief Editors (§5.3). Every view is
@@ -26,13 +26,23 @@ async function expectNoScroll(page: Page, label: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-/** Creates a local member through the Admin's API. */
-async function createMember(browser: Browser, username: string, role: string, securityLevel: number) {
+/** Creates a local member through the Admin's API and returns their ID. */
+async function createMember(browser: Browser, username: string, role: string, securityLevel: number): Promise<string> {
   const context = await browser.newContext({ storageState: ADMIN_STATE });
   const response = await context.request.post('/api/admin/members', {
     headers: CSRF, data: { username, displayName: username.replace('.', ' '), role, securityLevel, password: PASSWORD },
   });
   expect(response.status(), await response.text()).toBe(201);
+  const { member } = await response.json() as { member: { id: string } };
+  await context.close();
+  return member.id;
+}
+
+/** Deletes a member through the Admin's API. */
+async function deleteMember(browser: Browser, id: string) {
+  const context = await browser.newContext({ storageState: ADMIN_STATE });
+  const response = await context.request.delete(`/api/admin/members/${id}`, { headers: CSRF });
+  expect(response.status(), await response.text()).toBe(204);
   await context.close();
 }
 
@@ -42,6 +52,10 @@ async function signIn(request: APIRequestContext, username: string) {
 }
 
 let ids: Record<string, string> = {};
+// Everything this file creates, removed again after it. When a test fails, Playwright starts a new worker and runs
+// beforeAll again for the tests left, so beforeAll must find none of its own articles or members still there.
+let seeded: string[] = [];
+let members: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
   const [pinned, recent, older, restricted, draft, markdown] = seedArticles([
@@ -59,12 +73,20 @@ test.beforeAll(async ({ browser }) => {
       body: '## Section heading\n\nA [safe link](https://example.com/page) and <script>alert(1)</script> as text.\n\n| A | B |\n| - | - |\n| 1 | 2 |',
     },
   ]);
+  seeded.push(pinned, recent, older, restricted, draft, markdown);
   // Enough older articles for two pages of news.pageSize (25).
-  seedArticles(Array.from({ length: 26 }, (_, index) => ({ title: `E2E older archive ${index + 1}`, releaseDate: daysAgo(101 + index) })));
-  seedArticles([{ title: 'E2E restricted archive', releaseDate: daysAgo(99), level: 3 }]);
+  seeded.push(...seedArticles(Array.from({ length: 26 }, (_, index) => ({ title: `E2E older archive ${index + 1}`, releaseDate: daysAgo(101 + index) }))));
+  seeded.push(...seedArticles([{ title: 'E2E restricted archive', releaseDate: daysAgo(99), level: 3 }]));
   ids = { pinned, recent, older, restricted, draft, markdown };
-  await createMember(browser, 'level3.reader', 'Reader', 3);
-  await createMember(browser, 'chief.editor', 'Chief Editor', 0);
+  members.push(await createMember(browser, 'level3.reader', 'Reader', 3));
+  members.push(await createMember(browser, 'chief.editor', 'Chief Editor', 0));
+});
+
+test.afterAll(async ({ browser }) => {
+  deleteArticles(seeded);
+  for (const id of members) await deleteMember(browser, id);
+  seeded = [];
+  members = [];
 });
 
 test.describe('reading', () => {
