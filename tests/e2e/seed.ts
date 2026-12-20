@@ -41,7 +41,11 @@ export function seedArticles(articles: TestArticle[]): string[] {
       VALUES (@id, @status, @authorId, @authorName, @title, @summary, @body, @releaseDate, @location, @category, @civilization,
         @level, @securityLevel, @pinned, 0, @publishedAt, 1, @coverUrl, @coverAlt, @now, @now)`);
     const search = db.prepare('INSERT INTO articles_fts (article_id, title, summary, body, location) VALUES (?, ?, ?, ?, ?)');
+    // Only one article is ever pinned (the articles_pinned index): a pinned test article replaces the one before it,
+    // as the Pin action does.
+    const unpin = db.prepare('UPDATE articles SET pinned = 0 WHERE pinned = 1');
     return db.transaction(() => articles.map((article) => {
+      if (article.pinned) unpin.run();
       const id = randomUUID();
       const published = (article.status ?? 'published') === 'published';
       const row = {

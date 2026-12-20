@@ -41,7 +41,20 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [editError, setEditError] = useState('');
   const [busy, setBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // After a move, the moved category's button to focus once the list is enabled again: while the request runs every
+  // move button is disabled, which drops their focus, and a disabled button cannot take it back.
+  const pendingFocus = useRef<{ id: string; by: -1 | 1 } | null>(null);
   const label = translations.categoryName;
+
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (busy || !pending) return;
+    pendingFocus.current = null;
+    // Keep focus on the moved category's button in its new place, or the other one at the ends.
+    const button = (direction: 'up' | 'down') => document.getElementById(`move-${direction}-${pending.id}`) as HTMLButtonElement | null;
+    const target = button(pending.by < 0 ? 'up' : 'down');
+    (target && !target.disabled ? target : button(pending.by < 0 ? 'down' : 'up'))?.focus();
+  }, [busy, categories]);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -185,11 +198,7 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
       try {
         setCategories(await reorderCategories(ids));
         setStatus(formatTranslation(translations.categoryMoved, { name: moved.name, position: index + by + 1 }));
-        // Keep focus on the moved category's button in its new place, or the other one at the ends.
-        requestAnimationFrame(() => {
-          const target = document.getElementById(`move-${by < 0 ? 'up' : 'down'}-${moved.id}`) as HTMLButtonElement | null;
-          (target && !target.disabled ? target : document.getElementById(`move-${by < 0 ? 'down' : 'up'}-${moved.id}`))?.focus();
-        });
+        pendingFocus.current = { id: moved.id, by };
       } catch (caught) {
         await failed(caught, setError);
       }
