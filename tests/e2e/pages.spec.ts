@@ -70,7 +70,7 @@ test.describe('public page', () => {
   test('the header brand takes the reader home from every view', async ({ page }) => {
     const latest = page.getByRole('heading', { level: 2, name: 'Latest news' });
     const brand = page.getByRole('banner').getByRole('link', { name: /Alliance of Galactic Travellers.*home page$/ });
-    for (const path of ['/?page=search', '/?page=stats', '/?page=login']) {
+    for (const path of ['/?page=search', '/?page=login']) {
       await page.goto(path);
       await expect(latest).toBeHidden();
       await expect(brand).toHaveAttribute('href', '/');
@@ -78,7 +78,7 @@ test.describe('public page', () => {
       await expect(latest).toBeVisible();
       await expect(page).toHaveURL(/\/$/);
     }
-    await page.goto('/?page=stats');
+    await page.goto('/?page=search');
     await brand.focus();
     await page.keyboard.press('Enter');
     await expect(latest).toBeVisible();

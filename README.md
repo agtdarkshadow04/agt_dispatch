@@ -442,14 +442,17 @@ or is not available, exactly as for an article that does not exist. Drafts and a
 here.
 
 **Categories:** a new installation has Announcements, Events, Community News and Game News. Chief Editors manage them
-with **Manage categories** on the front page (`/?page=categories`): add, rename, reorder, and retire or restore. A
+in the **Categories** tab of the header's **Moderation** dialog (`/?page=categories` opens it): add, rename, reorder,
+and retire or restore. A
 retired category is no longer offered for new articles but stays on the articles that have it.
 
 ## Writing and review
 
-Writing and review happen on the public site. Reporters and above get **Write an article** and **My articles** under
-the header, Editors also **Review** and **All articles**, and Chief Editors **Deletion requests** and **Deleted**; the
-header counts what waits for each of them.
+Writing and review happen on the public site. The header has a **Write an article** button for Reporters and above
+and a **Moderation** button for Editors and above, which opens the Moderation dialog: its **Review** tab for Editors,
+and **Deletion requests** and **Categories** for Chief Editors (`?page=review`, `?page=deletions` and
+`?page=categories` open it at that tab). The button and each tab count what waits. Under the header, Reporters and
+above get **My articles**, Editors also **All articles**, and Chief Editors **Deleted**.
 
 - **Writing** (`?page=write`): the title, summary, text, release date, location, category, civilization and a
   suggested security level. Drafts are saved on the server as you type, and only their author sees them. Nobody sets
@@ -542,14 +545,15 @@ Reporters and above add images to articles: an image in the text, or a **cover i
 
 ## Discovery
 
-The **Reading** bar under the header leads to the front page, **Search** and **Statistics**.
+The header's logo leads to the front page, and its **Statistics** button opens the Statistics dialog; the
+**Reading** bar under the header leads to **Search**.
 
 - **Search** (`?page=search`) finds articles by words (each word matches the start of a word in the title, summary,
   text or location; all must match), a range of release dates, a category and a civilization. The search stays in the
   address bar, so a search can be bookmarked or shared.
 - **Author pages** (`?author=<member id>`): every byline links to its author's page, with every article of theirs the
-  reader may read. **Statistics** (`?page=stats`) counts articles per month, category, civilization and author; each
-  row opens the articles it counts.
+  reader may read. **Statistics** (a dialog; `?page=stats` opens it) counts articles per month, category,
+  civilization and author; each row closes the dialog and opens the articles it counts.
 - **Share links:** under each public (level-0) article, links to share it on X, Reddit, Facebook or Bluesky, and
   **Copy link**. They are plain links that open those sites' share forms in a new tab; Dispatch contacts none of
   them and loads none of their scripts. The address is built on `site.publicUrl`, or on the address the page was
@@ -595,7 +599,7 @@ anyone. The webhook URLs are never logged, stored, backed up or returned.
 
 An article's byline can name a civilization. The article form offers only the civilizations the Admin selected; a new
 installation starts with the 44 current AGT affiliates selected.
-Chief Editors add a civilization the directory lacks on the **Manage categories** page (`?page=categories`): it is
+Chief Editors add a civilization the directory lacks in the Moderation dialog's **Categories** tab (`?page=categories`): it is
 offered at once and marked **Added by hand** on the Admin's tab. A name the list already has, ignoring case, is
 refused; when the list has it but does not offer it, the message asks the Chief Editor to have the Admin select it.
 A mistyped entry is deleted under **Civilizations added by hand** on the same page, or with **Delete** on the Admin's

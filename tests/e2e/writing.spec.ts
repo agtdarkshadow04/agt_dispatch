@@ -73,21 +73,32 @@ test.describe('writing and review', () => {
     await expect(page.getByText('Sign in as a Reporter, Editor or Chief Editor to write and review articles.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Writing' })).toHaveCount(0);
 
-    await signInAs(page, 'writing.reader');
     await page.goto('/?page=review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Moderation' })).toBeVisible();
+    await expect(page.getByText('Sign in as an Editor or Chief Editor to moderate articles.')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await signInAs(page, 'writing.reader');
+    await page.goto('/?page=write');
     await expect(page.getByText('Your role cannot write articles. Ask the administrator if you should be a Reporter.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Writing' })).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Write an article' })).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
+    await page.goto('/?page=review');
+    await expect(page.getByText('You do not have permission to do this.')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expectNoAxeViolations(page, 'the writing pages for a Reader');
   });
 
   test('a Reporter writes with a preview and a saved draft, an Editor sends it back, and approves it once revised', async ({ page }) => {
     await signInAs(page, 'writing.reporter');
     await page.goto('/');
-    const nav = page.getByRole('navigation', { name: 'Writing' });
-    await expect(nav.getByRole('link', { name: 'Review' })).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Write an article' }).click();
+    const header = page.getByRole('banner');
+    // A Reporter writes but does not moderate (#55).
+    await expect(header.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
+    await header.getByRole('link', { name: 'Write an article' }).click();
     await expect(page).toHaveURL(/\?page=write$/);
-    await expect(nav.getByRole('link', { name: 'Write an article' })).toHaveAttribute('aria-current', 'page');
+    await expect(header.getByRole('link', { name: 'Write an article' })).toHaveAttribute('aria-current', 'page');
 
     // The shared rules are checked before anything is sent.
     await page.getByRole('button', { name: 'Submit for review' }).click();
@@ -121,8 +132,14 @@ test.describe('writing and review', () => {
 
     // The Editor asks for changes, with a note the dialog requires.
     await signInAs(page, 'writing.editor');
-    await page.goto('/?page=review');
-    await expect(page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: /^Review \(\d+\)$/ })).toBeVisible();
+    await page.goto('/');
+    // The header's Moderation button counts what waits, and opens the dialog at the review queue (#55).
+    await page.getByRole('banner').getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
+    const moderation = page.getByRole('dialog', { name: 'Moderation' });
+    await expect(moderation.getByRole('tab', { name: /^Review \(\d+\)$/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(moderation.getByRole('tab', { name: /^Review/ })).toBeFocused();
+    await expect(moderation.getByRole('tab')).toHaveCount(1);
+    await expect(page).toHaveURL(/\/$/);
     const queued = card(page, 'E2E expedition report');
     await expect(queued).toContainText('By Writing Reporter');
     await expectNoAxeViolations(page, 'the review queue');
@@ -227,8 +244,14 @@ test.describe('writing and review', () => {
     await signInAs(page, 'writing.chief');
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Writing' });
-    await nav.getByRole('link', { name: /^Deletion requests \(\d+\)$/ }).click();
-    await expect(page).toHaveURL(/\?page=deletions$/);
+    await page.getByRole('banner').getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
+    const moderation = page.getByRole('dialog', { name: 'Moderation' });
+    await expect(moderation.getByRole('tab')).toHaveText([/^Review/, /^Deletion requests/, 'Categories']);
+    // The tabs follow the ARIA pattern: the arrow keys move and select (#55).
+    await page.keyboard.press('ArrowRight');
+    const deletionsTab = moderation.getByRole('tab', { name: /^Deletion requests \(\d+\)$/ });
+    await expect(deletionsTab).toBeFocused();
+    await expect(deletionsTab).toHaveAttribute('aria-selected', 'true');
     const requested = card(page, 'E2E retired outpost');
     await expect(requested).toContainText('Deletion requested by Writing Reporter: Out of date.');
     await expectNoAxeViolations(page, 'the deletion requests');
@@ -239,6 +262,8 @@ test.describe('writing and review', () => {
     await confirm.getByRole('button', { name: 'Delete as requested' }).click();
     await expect(requested).toHaveCount(0);
 
+    await page.keyboard.press('Escape');
+    await expect(moderation).toHaveCount(0);
     await nav.getByRole('link', { name: 'Deleted articles' }).click();
     const deleted = card(page, 'E2E retired outpost');
     await expect(deleted.locator('.article-badges').getByText('Deleted', { exact: true })).toBeVisible();
@@ -318,7 +343,7 @@ test.describe('writing and review', () => {
     await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
     const firstId = new URL(page.url()).searchParams.get('id')!;
 
-    const writeLink = page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: 'Write an article' });
+    const writeLink = page.getByRole('banner').getByRole('link', { name: 'Write an article' });
     await expect(writeLink).not.toHaveAttribute('aria-current', 'page');
     await writeLink.click();
     await expect(page).toHaveURL(/\?page=write$/);
@@ -369,7 +394,7 @@ test.describe('writing and review', () => {
     posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/member/articles'));
     await page.getByRole('button', { name: 'Save draft' }).click();
     await posted;
-    await nav.getByRole('link', { name: 'Write an article' }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'Write an article' }).click();
     await expect(page.getByLabel('Title')).toHaveValue('');
     done = created();
     releases.shift()!();

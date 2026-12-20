@@ -1,3 +1,5 @@
+import { roleAtLeast } from './api';
+import type { MemberRole } from './api';
 import { SEARCH_FILTER_KEYS, emptySearch } from './articleSearch';
 import type { SearchFilters } from './articleSearch';
 
@@ -69,4 +71,27 @@ export function viewHref(view: View): string {
   if (view.kind === 'author') return authorHref(view.id);
   if (view.kind === 'page') return pageHref(view.page);
   return '/';
+}
+
+/** The Moderation dialog's tabs (#55, plan §15.2), in their order. */
+export const MODERATION_TABS = ['review', 'deletions', 'categories'] as const;
+export type ModerationTab = (typeof MODERATION_TABS)[number];
+
+/** The tabs a role gets: the review queue from Editor up, deletion requests and categories for Chief Editors. */
+export function moderationTabs(role: MemberRole): ModerationTab[] {
+  if (roleAtLeast(role, 'Chief Editor')) return [...MODERATION_TABS];
+  return roleAtLeast(role, 'Editor') ? ['review'] : [];
+}
+
+/** The header dialogs (#55): the Moderation dialog at one of its tabs, or Statistics. */
+export type HeaderDialog = { kind: 'moderation'; tab: ModerationTab } | { kind: 'stats' };
+
+/**
+ * The dialog a former page's link opens (#55, FE-4): `?page=review`, `?page=deletions` and `?page=categories` open the
+ * Moderation dialog at that tab, `?page=stats` the Statistics dialog; any other view opens none.
+ */
+export function dialogOfView(view: View): HeaderDialog | null {
+  if (view.kind !== 'page') return null;
+  if (view.page === 'stats') return { kind: 'stats' };
+  return (MODERATION_TABS as readonly string[]).includes(view.page) ? { kind: 'moderation', tab: view.page as ModerationTab } : null;
 }

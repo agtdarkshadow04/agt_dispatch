@@ -215,10 +215,13 @@ test.describe('categories', () => {
   test('a Chief Editor adds, renames, reorders, retires and restores categories', async ({ page }) => {
     await signIn(page.request, 'chief.editor');
     await page.goto('/');
-    await page.getByRole('link', { name: 'Manage categories' }).click();
-    await expect(page).toHaveURL(/\?page=categories$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Categories' })).toBeFocused();
-    const list = page.getByRole('list');
+    // Categories is a tab of the header's Moderation dialog (#55).
+    await page.getByRole('banner').getByRole('button', { name: /^Moderation/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Moderation' });
+    await dialog.getByRole('tab', { name: 'Categories' }).click();
+    await expect(dialog.getByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/$/);
+    const list = dialog.getByRole('tabpanel').getByRole('list');
     await expect(list.getByRole('listitem')).toHaveCount(4);
     await expectNoAxeViolations(page, 'the categories page');
     await expectNoScroll(page, 'the categories page');
@@ -265,7 +268,9 @@ test.describe('categories', () => {
 
   test('a Chief Editor adds a civilization the directory lacks, offered at once, and deletes a mistyped one', async ({ browser, page }) => {
     await signIn(page.request, 'chief.editor');
+    // The former page's link opens the dialog at its tab (FE-4).
     await page.goto('/?page=categories');
+    await expect(page.getByRole('dialog', { name: 'Moderation' }).getByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
     const name = page.getByRole('textbox', { name: 'Civilization name' });
     const add = page.getByRole('button', { name: 'Add civilization' });
     await add.click();
@@ -326,8 +331,9 @@ test.describe('categories', () => {
     await signIn(page.request, 'level3.reader');
     await page.goto('/');
     await expect(page.getByRole('table', { name: 'Latest news' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Manage categories' })).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
     await page.goto('/?page=categories');
-    await expect(page.getByRole('alert')).toHaveText('You do not have permission to do this.');
+    await expect(page.getByText('You do not have permission to do this.')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });

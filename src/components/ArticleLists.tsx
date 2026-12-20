@@ -36,6 +36,8 @@ interface ListProps {
   initialMessage?: string;
   /** `site.publicUrl`, for the absolute image links of Markdown downloads (#33). */
   publicUrl: string | null;
+  /** In a tab of the Moderation dialog (#55): the tab names the list, so no `h1`, no focus move, and `h3` cards. */
+  embedded?: boolean;
 }
 
 /** Every action a list offers: a status change, a decision on a proposed edit, approval or discarding a draft. */
@@ -84,7 +86,7 @@ function stays(scope: ListScope, article: ManagedArticle, status: ArticleStatus 
  * Editors and Chief Editors: every article within their level but deleted ones and other members' drafts, last changed
  * first, with a status filter and its counts).
  */
-function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListProps) {
+function ArticleList({ scope, member, translations: t, onEdit, embedded = false, ...rest }: ListProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const importRef = useRef<HTMLButtonElement>(null);
   const [importing, setImporting] = useState(false);
@@ -104,8 +106,8 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
     }
   }, []);
   useEffect(() => {
-    headingRef.current?.focus();
-  }, [scope]);
+    if (!embedded) headingRef.current?.focus();
+  }, [scope, embedded]);
   const headings: Record<ListScope, { title: string; intro: string; empty: string }> = {
     mine: { title: t.myArticles, intro: t.myArticlesIntro, empty: t.noMyArticles },
     queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
@@ -117,8 +119,8 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
   const total = statuses ? Object.values(statuses).reduce((sum, count) => sum + count, 0) : 0;
   const heading = headings[scope];
   return (
-    <section className="article-lists" aria-labelledby="article-list-title">
-      <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>
+    <section className="article-lists" aria-labelledby={embedded ? undefined : 'article-list-title'}>
+      {!embedded && <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>}
       <p>{heading.intro}</p>
       {scope === 'mine' && (
         <>
@@ -157,7 +159,7 @@ function ArticleList({ scope, member, translations: t, onEdit, ...rest }: ListPr
         </div>
       )}
       <ManagedArticles key={`${reload}:${status}`} view={scope} source={source} stays={(article) => stays(scope, article, status)}
-        maxLevel={member.securityLevel} translations={t} onEdit={onEdit} empty={heading.empty} {...rest}
+        maxLevel={member.securityLevel} translations={t} onEdit={onEdit} empty={heading.empty} cardHeadingLevel={embedded ? 3 : 2} {...rest}
         onChanged={() => {
           rest.onChanged();
           if (scope === 'all') void refreshStatuses();
