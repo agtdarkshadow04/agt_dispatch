@@ -177,9 +177,12 @@ test('a Reporter submits two drafts at once, exports one as .md and two as a ZIP
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
 
-  // Pages the role lacks stay closed.
+  // Pages the role lacks stay closed: the page names the scope and refuses it.
   await page.goto('/?page=deleted');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deleted articles' })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveText('You do not have permission to do this.');
+  await expect(page.getByRole('heading', { level: 1, name: 'Deleted articles' })).toBeVisible();
+  await expect(scopeSwitch(page)).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
 });
 
 test('a Chief Editor deletes two published articles at once and restores them from Deleted', async ({ page }) => {
