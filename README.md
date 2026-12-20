@@ -436,6 +436,30 @@ body when it has none), the category, the location and the byline with the autho
 also see each article's security level. **Show older articles** loads the rest, `news.pageSize` (default 25) at a
 time.
 
+The front page is the **Published** view of the **article list**. Above it, a toolbar stays at the top of the window
+while you scroll:
+
+- **The scope switch:** **Published** for everyone; **My articles** (`?page=my-articles`) for Reporters and above,
+  with the number of articles waiting for your changes; **All articles** (`?page=all-articles`) for Editors and Chief
+  Editors; **Deleted** (`?page=deleted`) for Chief Editors. The scope you last chose opens again the next time you
+  open Dispatch.
+- **Search** (Published only) shows or hides the search form above the list; whether it is open is remembered too.
+- **Import Markdown files** for Reporters and above (see [Writing and review](#writing-and-review)).
+
+Every scope shows the same table: a checkbox, the date, the title with its status and level, the category and the
+author; below 760 px each row becomes a card. The column headings sort the list (the date newest first, the others
+A to Z; choose a heading again to turn the order round). The front page and **Show older articles** always stay newest
+first; any other sort, or a search, lists every readable article, the pinned one first.
+
+Signed-in members select articles with the checkboxes (the heading's checkbox selects or clears the page), and the
+toolbar shows what they may do with the selection:
+
+- **One article:** **Edit** (or **Propose an edit**), each action you may take on it, and **Export**, which saves it
+  as a `.md` file; its row opens to show its history, its latest note and its details.
+- **Several articles:** each action with the number of selected articles it applies to (**Submit**, **Withdraw**,
+  **Unpublish**, **Publish again**, **Delete**, **Restore**), after a confirmation, one article at a time; a summary
+  then says how many succeeded and how many had changed meanwhile or failed. **Export** saves them as one ZIP.
+
 Each article has its own page, `/?article=<id>`, with both dates, the location, the category and the body. An article
 above the reader's security level is invisible: it is left out of every list, and its page says that it does not exist
 or is not available, exactly as for an article that does not exist. Drafts and articles in review are never shown
@@ -451,8 +475,8 @@ retired category is no longer offered for new articles but stays on the articles
 Writing and review happen on the public site. The header has a **Write an article** button for Reporters and above
 and a **Moderation** button for Editors and above, which opens the Moderation dialog: its **Review** tab for Editors,
 and **Deletion requests** and **Categories** for Chief Editors (`?page=review`, `?page=deletions` and
-`?page=categories` open it at that tab). The button and each tab count what waits. Under the header, Reporters and
-above get **My articles**, Editors also **All articles**, and Chief Editors **Deleted**.
+`?page=categories` open it at that tab). The button and each tab count what waits. Members find their own and other
+articles through the scope switch of the [article list](#reading): **My articles**, **All articles** and **Deleted**.
 
 - **Writing** (`?page=write`): the title, summary, text, release date, location, category, civilization and a
   suggested security level. Drafts are saved on the server as you type, and only their author sees them. Nobody sets
@@ -505,20 +529,21 @@ above get **My articles**, Editors also **All articles**, and Chief Editors **De
   edits an article's text and never decides proposed edits.
 - **All articles** (`?page=all-articles`, Editors and Chief Editors): every article within your security level, last
   changed first, except deleted articles and other members' drafts, with a status filter that counts each status.
-  Each card offers what you may do with that article, so Editors find others' scheduled, published and unpublished
+  A selected article offers what you may do with it, so Editors find others' scheduled, published and unpublished
   articles to edit, and Chief Editors also submitted, changes-requested and rejected ones.
 - **Edit on the article page:** an article's page shows **Edit** to whoever may edit it, and **Propose an edit** to
-  its Reporter, as the writing lists' cards do.
-- **Markdown export:** **Download as Markdown** on an article's page and on every card of the writing lists saves the
-  article as a `.md` file named `<release date>-<title>.md`: a YAML header with `title`, `summary` (when one was
+  its Reporter, as the article list does for a selected article.
+- **Markdown export:** **Download as Markdown** on an article's page, and **Export** with one article selected in the
+  article list, save the article as a `.md` file named `<release date>-<title>.md`: a YAML header with `title`, `summary` (when one was
   written), `releaseDate`, `location`, `category`, `civilization`, `level` (the final one, or the suggested one before
   approval), `cover` and `coverAlt`, `author` and `published`, then the text exactly as written. Images uploaded to
   Dispatch are linked by their full address on `site.publicUrl` (or the address the page was opened at), so the file
-  still shows them elsewhere. **Export as Markdown (ZIP)** on **My articles** downloads all of your own articles,
-  drafts included, as one such file each, and for Editors and Chief Editors also every published article they can
-  read; on the dashboard's **Articles** tab it downloads every article but drafts and deleted ones. An export never
+  still shows them elsewhere. **Export** with several articles selected downloads them as one ZIP, one such file
+  each: your own articles, drafts included, and published articles you can read (at most four pages of the list at
+  a time). **Export as Markdown (ZIP)** on the dashboard's **Articles** tab downloads every article but drafts and
+  deleted ones. An export never
   holds an article you could not read already, and the audit log records each one with the number of articles.
-- **Markdown import:** **Import Markdown files** on **My articles** takes one or more `.md` files, or a whole folder
+- **Markdown import:** **Import Markdown files** in the article list's toolbar takes one or more `.md` files, or a whole folder
   (such as an unzipped export), at most 200 at a time and 1 MiB each. Your browser reads them; the server never
   receives a file. A preview lists each file with what it becomes and what was changed or left out, and nothing is
   saved until you choose **Import as drafts**. Each file becomes a new draft of yours, which you then submit as usual:
@@ -546,9 +571,9 @@ Reporters and above add images to articles: an image in the text, or a **cover i
 ## Discovery
 
 The header's logo leads to the front page, and its **Statistics** button opens the Statistics dialog; the
-**Reading** bar under the header leads to **Search**.
+**Search** button in the article list's toolbar opens the search form.
 
-- **Search** (`?page=search`) finds articles by words (each word matches the start of a word in the title, summary,
+- **Search** (the form above the Published list; `?page=search` opens it) finds articles by words (each word matches the start of a word in the title, summary,
   text or location; all must match), a range of release dates, a category and a civilization. The search stays in the
   address bar, so a search can be bookmarked or shared.
 - **Author pages** (`?author=<member id>`): every byline links to its author's page, with every article of theirs the

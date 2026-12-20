@@ -119,39 +119,46 @@ test('a reader downloads an article as Markdown with absolute image links', asyn
   expect(markdown).toContain(`---\n\nThe survey is done.\n\n![The map](${BASE}${imageUrl})`);
 });
 
-test('a Reporter downloads a draft and exports their own articles as a ZIP', async ({ page }) => {
+// Since #55 members export from the article list: one selected article downloads as `.md`, several as a ZIP.
+const row = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
+const exportButton = (page: Page) => page.locator('.selection-actions').getByRole('button', { name: /^Export/ });
+
+test('a Reporter exports a draft as Markdown and their own articles as a ZIP', async ({ page }) => {
   await signInAs(page.request, reporter);
   await page.goto('/?page=my-articles');
-  const card = page.getByRole('article', { name: draft });
-  await expect(card).toBeVisible();
-  await expect(page.getByText('A ZIP of Markdown files: your own articles, drafts included.')).toBeVisible();
+  await expect(row(page, draft)).toBeVisible();
   await expectNoAxeViolations(page, 'My articles');
   await expectNoScroll(page, 'My articles');
 
-  const [single] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Download as Markdown' }).click()]);
+  await row(page, draft).check();
+  const [single] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
+  expect(single.suggestedFilename()).toBe(`${today}-e2e-export-draft-${RUN}.md`);
   const markdown = await text(single);
   expect(markdown).toContain(`title: E2E export draft ${RUN}\n`);
   // A draft has no final level yet: the suggested one, and no publication date.
   expect(markdown).toContain('level: 0\n');
   expect(markdown).not.toContain('published:');
 
-  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export as Markdown (ZIP)' }).click()]);
+  await row(page, published).check();
+  await expect(exportButton(page)).toHaveText('Export (2)');
+  const [zip] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
   expect(zip.suggestedFilename()).toMatch(/^dispatch-articles-\d{4}-\d{2}-\d{2}\.zip$/);
   await expect(page.getByRole('status').filter({ hasText: 'The export was downloaded.' })).toBeVisible();
   const names = await zipNames(zip);
-  expect(names).toContain(`${today}-e2e-export-draft-${RUN}.md`);
-  expect(names).toContain(`${releaseDate}-e2e-export-published-${RUN}.md`);
+  expect(names.sort()).toEqual([`${releaseDate}-e2e-export-published-${RUN}.md`, `${today}-e2e-export-draft-${RUN}.md`].sort());
 });
 
-test('an Editor\'s export names the published articles they can read too', async ({ page }) => {
+test('an Editor exports a published article they can read, but never another member\'s draft', async ({ page }) => {
   await signInAs(page.request, editor);
-  await page.goto('/?page=my-articles');
-  await expect(page.getByText('A ZIP of Markdown files: your own articles, drafts included, and every published article you can read.')).toBeVisible();
-  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export as Markdown (ZIP)' }).click()]);
-  const names = await zipNames(zip);
-  expect(names).toContain(`${releaseDate}-e2e-export-published-${RUN}.md`);
-  // Never another member's draft.
-  expect(names).not.toContain(`${today}-e2e-export-draft-${RUN}.md`);
+  await page.goto(`/?page=search&q=${RUN}`);
+  await row(page, published).check();
+  const [single] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
+  expect(single.suggestedFilename()).toBe(`${releaseDate}-e2e-export-published-${RUN}.md`);
+  expect(await text(single)).toContain(`![The map](${BASE}${imageUrl})`);
+  // Never another member's draft: it is in no list the Editor has.
+  await page.goto('/?page=all-articles');
+  await expect(row(page, published)).toBeVisible();
+  await expect(row(page, draft)).toHaveCount(0);
 });
 
 test('the Admin exports every article but drafts from the Articles tab', async ({ browser }) => {

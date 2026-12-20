@@ -6,6 +6,8 @@ import type {
   Article, ArticleCover, ArticleEvent, ArticleListItem, ArticleStatus, Category, DeletionRequest, ManagedArticle, ManagedCategory, RevisionContent,
 } from '../src/lib/articles';
 import type { RevisionStatus } from '../src/lib/articleRules';
+import { DEFAULT_SORT } from '../src/lib/articleSort';
+import type { ArticleSort, ListSort } from '../src/lib/articleSort';
 import { uploadPath } from '../src/lib/uploads';
 import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
 import type { UploadExtension, UploadMimeType } from '../src/lib/uploads';
@@ -515,22 +517,46 @@ function filterConditions(filters: ArticleFilters): { where: string[]; params: R
   return { where, params };
 }
 
+/** The columns a list sorts by (#55, plan §15.3): the allowlist that maps `sort` to SQL, never the request's text. */
+const SORT_KEYS: Record<ArticleSort, string> = {
+  date: 'a.release_date',
+  title: 'a.title COLLATE NOCASE',
+  category: 'c.name COLLATE NOCASE',
+  author: 'a.author_name COLLATE NOCASE',
+};
+
+/** Where a sorted page of search results stopped (API-8): the last article's pinned flag, sort key and ID. */
+export interface SortedPosition { pinned: number; key: string; id: string }
+
 /**
- * A page of the readable articles that match `filters`, newest release date first with the ID as the unique
- * tie-breaker (API-8), the pinned one included, and how many match in all.
+ * A page of the readable articles that match `filters`, and how many match in all. With `pinnedFirst` (the default),
+ * the pinned article comes first (#55: it stays at the top of Published whatever the sort), then the rest by `sort` in `order` (newest release date
+ * first by default), with the ID as the unique tie-breaker in the same direction (API-8).
  */
-export function searchArticles(db: Db, options: { level: number; filters: ArticleFilters; after: ArticlePosition | null; limit: number }):
-  { items: ArticleListItem[]; next: ArticlePosition | null; total: number } {
-  const { level, filters, after, limit } = options;
+export function searchArticles(db: Db, options: {
+  level: number; filters: ArticleFilters; after: SortedPosition | null; limit: number; sort?: ListSort; pinnedFirst?: boolean;
+}): { items: ArticleListItem[]; next: SortedPosition | null; total: number } {
+  const { level, filters, after, limit, sort = DEFAULT_SORT, pinnedFirst = true } = options;
+  const pinned = pinnedFirst ? 'a.pinned' : '0';
   const { where, params } = filterConditions(filters);
   const condition = [READABLE, ...where].join(' AND ');
   const total = (db.prepare(`SELECT count(*) AS n FROM articles a WHERE ${condition}`).get({ ...params, level }) as { n: number }).n;
-  const page = after ? ' AND (a.release_date < @afterDate OR (a.release_date = @afterDate AND a.id < @afterId))' : '';
-  const rows = db.prepare(`${ARTICLE_SELECT} WHERE ${condition}${page} ORDER BY a.release_date DESC, a.id DESC LIMIT @take`)
-    .all({ ...params, level, take: limit + 1, ...(after ? { afterDate: after.releaseDate, afterId: after.id } : {}) }) as ArticleRow[];
-  const items = rows.slice(0, limit).map(toListItem);
+  const key = SORT_KEYS[sort.sort];
+  const direction = sort.order === 'asc' ? 'ASC' : 'DESC';
+  const beyond = sort.order === 'asc' ? '>' : '<';
+  const page = after
+    ? ` AND (${pinned} < @afterPinned OR (${pinned} = @afterPinned AND (${key} ${beyond} @afterKey OR (${key} = @afterKey AND a.id ${beyond} @afterId))))`
+    : '';
+  const rows = db.prepare(`${ARTICLE_SELECT.replace(' FROM articles a', `, ${key} AS sort_key, ${pinned} AS sort_pinned FROM articles a`)} WHERE ${condition}${page}
+    ORDER BY sort_pinned DESC, ${key} ${direction}, a.id ${direction} LIMIT @take`)
+    .all({ ...params, level, take: limit + 1, ...(after ? { afterPinned: after.pinned, afterKey: after.key, afterId: after.id } : {}) }) as (ArticleRow & { sort_key: string; sort_pinned: number })[];
+  const items = rows.slice(0, limit);
   const last = items.at(-1);
-  return { items, next: rows.length > limit && last ? { releaseDate: last.releaseDate, id: last.id } : null, total };
+  return {
+    items: items.map(toListItem),
+    next: rows.length > limit && last ? { pinned: last.sort_pinned, key: last.sort_key, id: last.id } : null,
+    total,
+  };
 }
 
 /**
@@ -989,9 +1015,15 @@ function bind(sql: string, values: Record<string, unknown>): Record<string, unkn
   return Object.fromEntries(Object.entries(values).filter(([name]) => new RegExp(`@${name}\\b`).test(sql)));
 }
 
-export function listManagedArticles(db: Db, scope: ArticleScope, options: { limit: number; after: ManagedArticlePosition | null }):
+/**
+ * A page of a scope's articles: in the scope's own order, or with `sort` (#55) by that column, the ID breaking ties in
+ * the same direction (API-8).
+ */
+export function listManagedArticles(db: Db, scope: ArticleScope, options: { limit: number; after: ManagedArticlePosition | null; sort?: ListSort | null }):
   { items: ArticleRecord[]; next: ManagedArticlePosition | null } {
-  const { where, key, order } = SCOPES[scope.kind];
+  const { where } = SCOPES[scope.kind];
+  const key = options.sort ? SORT_KEYS[options.sort.sort] : SCOPES[scope.kind].key;
+  const order = options.sort ? (options.sort.order === 'asc' ? 'ASC' : 'DESC') : SCOPES[scope.kind].order;
   const after = options.after
     ? `AND (${key} ${order === 'DESC' ? '<' : '>'} @afterKey OR (${key} = @afterKey AND a.id ${order === 'DESC' ? '<' : '>'} @afterId))`
     : '';
@@ -1008,14 +1040,19 @@ export function listManagedArticles(db: Db, scope: ArticleScope, options: { limi
 /**
  * The articles a Markdown export holds (#33), oldest release first. A member: their own articles within their level,
  * drafts included (the `mine` list), and with `published`, every article they can read (`READABLE`). The Admin: every
- * article but drafts and deleted ones (the Articles tab). Deleted articles are never exported.
+ * article but drafts and deleted ones (the Articles tab). Deleted articles are never exported. With `ids` (#55), only
+ * those of them; an ID outside the scope is left out like an unknown one.
  */
-export function exportArticleRecords(db: Db, scope: { kind: 'member'; authorId: string; maxLevel: number; published: boolean } | { kind: 'admin' }): ArticleRecord[] {
-  const where = scope.kind === 'admin'
+export function exportArticleRecords(db: Db, scope: ({ kind: 'member'; authorId: string; maxLevel: number; published: boolean } | { kind: 'admin' }) & { ids?: string[] }): ArticleRecord[] {
+  const base = scope.kind === 'admin'
     ? "a.deleted_at IS NULL AND a.status <> 'draft'"
     : `a.deleted_at IS NULL AND ((a.author_id = @authorId AND ${ARTICLE_LEVEL} <= @maxLevel)
         OR (@published = 1 AND ${READABLE.replace('@level', '@maxLevel')}))`;
-  const values = scope.kind === 'admin' ? {} : { authorId: scope.authorId, maxLevel: scope.maxLevel, published: scope.published ? 1 : 0 };
+  const where = scope.ids ? `${base} AND a.id IN (SELECT value FROM json_each(@ids))` : base;
+  const values = {
+    ...(scope.kind === 'admin' ? {} : { authorId: scope.authorId, maxLevel: scope.maxLevel, published: scope.published ? 1 : 0 }),
+    ...(scope.ids ? { ids: JSON.stringify(scope.ids) } : {}),
+  };
   const sql = `${RECORD_SELECT} ${RECORD_FROM} WHERE ${where} ORDER BY a.release_date, a.created_at, a.id`;
   return (db.prepare(sql).all(bind(sql, values)) as ArticleRecordRow[]).map(toRecord);
 }

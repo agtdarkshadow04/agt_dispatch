@@ -62,11 +62,12 @@ test.beforeAll(async ({ browser }) => {
 test.describe('discovery', () => {
   test('search finds articles by words and dates, keeps them in the address and checks the filters first', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('navigation', { name: 'Reading' }).getByRole('link', { name: 'Search' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Search' })).toBeFocused();
+    // Search is a button in the article list's toolbar (#55) that shows the form above the list.
+    await page.locator('button[aria-controls="article-search-panel"]').click();
+    await expect(page.getByRole('searchbox', { name: 'Words' })).toBeVisible();
 
     await page.getByRole('searchbox', { name: 'Words' }).fill('zephyr');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page).toHaveURL(/\?page=search&q=zephyr$/);
     const results = page.getByRole('table', { name: 'Results' });
     await expect(page.getByText('Articles found: 3')).toBeVisible();
@@ -80,7 +81,7 @@ test.describe('discovery', () => {
     // A range of release dates.
     await page.getByLabel('From').fill('3001-01-01');
     await page.getByLabel('To').fill('3001-01-31');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page).toHaveURL(/from=3001-01-01&to=3001-01-31/);
     await expect(page.getByText('Articles found: 1')).toBeVisible();
     await expect(results.getByRole('link')).toHaveCount(2); // the title and the author
@@ -88,7 +89,7 @@ test.describe('discovery', () => {
 
     // A last date before the first is refused before anything is sent (FE-6).
     await page.getByLabel('To').fill('3000-12-31');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText('To is outside the allowed range.')).toBeVisible();
     await expect(page).toHaveURL(/to=3001-01-31/);
 
@@ -110,7 +111,7 @@ test.describe('discovery', () => {
 
     // Fixed and searched, then Back to the unusable filters: nothing of the search that ran stays on screen.
     await page.getByLabel('From').fill('3001-01-01');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Results' })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/from=nope$/);
@@ -122,7 +123,7 @@ test.describe('discovery', () => {
   test('a civilization from the search choices, and a member reading at level 3', async ({ page }) => {
     await page.goto('/?page=search&q=zephyrine');
     await page.getByLabel('Civilization').selectOption({ label: 'AGT Bureau of Zoological Research' });
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('search').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page).toHaveURL(/civilization=[0-9a-f-]{36}/);
     await expect(page.getByText('Articles found: 1')).toBeVisible();
 

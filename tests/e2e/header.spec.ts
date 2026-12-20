@@ -158,8 +158,8 @@ test('the former pages\' links open their dialog, which closes to the front page
 test('Back closes a header dialog along with the page it was opened on', async ({ page }) => {
   await signIn(page);
   await page.goto('/');
-  await page.getByRole('link', { name: 'Search' }).click();
-  await expect(page).toHaveURL(/\?page=search$/);
+  await page.getByRole('group', { name: 'Articles to show' }).getByRole('link', { name: /^My articles/ }).click();
+  await expect(page).toHaveURL(/\?page=my-articles$/);
   for (const [button, dialog] of [['Statistics', 'Statistics'], [/^Moderation/, 'Moderation']] as const) {
     await page.getByRole('banner').getByRole('button', { name: button }).click();
     await expect(page.getByRole('dialog', { name: dialog })).toBeVisible();
@@ -167,7 +167,7 @@ test('Back closes a header dialog along with the page it was opened on', async (
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
     await page.goForward();
-    await expect(page).toHaveURL(/\?page=search$/);
+    await expect(page).toHaveURL(/\?page=my-articles$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
 });

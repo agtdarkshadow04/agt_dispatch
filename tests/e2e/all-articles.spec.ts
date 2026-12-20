@@ -82,12 +82,18 @@ test.beforeAll(async ({ browser, playwright }) => {
   await request.dispose();
 });
 
-const card = (page: Page, title: string) => page.getByRole('article', { name: title });
+// Since #55 the article list is a table: a row is found by its checkbox, and its actions are in the toolbar while it
+// is the only one selected.
+const row = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
+async function actionsOf(page: Page, title: string) {
+  await row(page, title).check();
+  return page.locator('.selection-actions');
+}
 
 test('a Chief Editor edits other members\' published and rejected articles from All articles and the article page', async ({ page }) => {
   await signInAs(page.request, chief);
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: 'All articles' }).click();
+  await page.getByRole('group', { name: 'Articles to show' }).getByRole('link', { name: 'All articles' }).click();
   await expect(page).toHaveURL(/\?page=all-articles$/);
   await expect(page.getByRole('heading', { level: 1, name: 'All articles' })).toBeVisible();
   const status = page.getByLabel('Status');
@@ -95,11 +101,11 @@ test('a Chief Editor edits other members\' published and rejected articles from 
   await expectNoAxeViolations(page, 'All articles');
   await expectNoScroll(page, 'All articles');
 
-  // The filter keeps the list to one status, and each card offers what the rules allow.
+  // The filter keeps the list to one status, and a selected article offers what the rules allow.
   await status.selectOption('rejected');
-  await expect(card(page, rejected)).toBeVisible();
-  await expect(card(page, published)).toHaveCount(0);
-  await card(page, rejected).getByRole('link', { name: /^Edit\b/ }).click();
+  await expect(row(page, rejected)).toBeVisible();
+  await expect(row(page, published)).toHaveCount(0);
+  await (await actionsOf(page, rejected)).getByRole('link', { name: /^Edit\b/ }).click();
   await expect(page).toHaveURL(new RegExp(`\\?page=write&id=${rejectedId}$`));
   await expect(page.getByRole('heading', { level: 1, name: 'Edit article' })).toBeVisible();
   await page.getByLabel('Title').fill(`${rejected} edited`);
@@ -108,7 +114,7 @@ test('a Chief Editor edits other members\' published and rejected articles from 
 
   await page.goto('/?page=all-articles');
   await page.getByLabel('Status').selectOption('published');
-  await expect(card(page, published).getByRole('link', { name: /^Edit\b/ })).toBeVisible();
+  await expect((await actionsOf(page, published)).getByRole('link', { name: /^Edit\b/ })).toBeVisible();
 
   // The article's own page offers Edit too.
   await page.goto(`/?article=${publishedId}`);
@@ -128,8 +134,9 @@ test('Editors get Edit only where the rules allow it, Reporters Propose an edit,
   await signInAs(page.request, editor);
   await page.goto('/?page=all-articles');
   await page.getByLabel('Status').selectOption('rejected');
-  const refused = card(page, `${rejected} edited`);
-  await expect(refused).toBeVisible();
+  await expect(row(page, `${rejected} edited`)).toBeVisible();
+  const refused = await actionsOf(page, `${rejected} edited`);
+  await expect(page.locator('.selection-count')).toHaveText('1 selected');
   await expect(refused.getByRole('link', { name: /^Edit/ })).toHaveCount(0);
   await page.goto(`/?article=${publishedId}`);
   await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
@@ -138,7 +145,8 @@ test('Editors get Edit only where the rules allow it, Reporters Propose an edit,
   await page.goto(`/?article=${publishedId}`);
   await expect(page.getByRole('link', { name: 'Propose an edit' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: 'All articles' })).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.getByRole('group', { name: 'Articles to show' }).getByRole('link', { name: 'All articles' })).toHaveCount(0);
   await page.goto('/?page=all-articles');
   await expect(page.getByRole('alert')).toBeVisible();
 

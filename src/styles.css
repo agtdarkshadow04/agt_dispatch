@@ -1023,29 +1023,6 @@ a.brand-lockup {
   color: #ff6b5e;
 }
 
-.reading-nav,
-.writing-nav {
-  margin-bottom: 1.5rem;
-  padding-bottom: 0.75rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.reading-nav a,
-.writing-nav a {
-  color: var(--agt-orange);
-  font-weight: 700;
-}
-
-.reading-nav a[aria-current='page'],
-.writing-nav a[aria-current='page'] {
-  color: #fff;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-}
-
 .write-page,
 .article-lists {
   display: flex;
@@ -1849,6 +1826,150 @@ a.brand-lockup {
 }
 
 /* All articles' status filter (#42). */
+/*
+ * The article list's toolbar (#55, plan §15.3): the scope switch, Search, Import, All articles' status filter, then
+ * the selection's count and actions. It stays in view while the list scrolls, so the actions are always at hand.
+ */
 .list-toolbar {
-  max-width: 24rem;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 0;
+  background: var(--bg);
+}
+.list-toolbar .text-field {
+  margin: 0;
+  min-width: 12rem;
+}
+.scope-switch {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.scope-link {
+  padding: 0.55rem 0.9rem;
+  color: var(--agt-orange);
+  font-weight: 700;
+}
+.scope-link + .scope-link {
+  border-left: 1px solid var(--line);
+}
+.scope-link[aria-current='page'] {
+  background: var(--agt-red-orange);
+  color: #fff;
+}
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.selection-count:empty {
+  display: none;
+}
+.selection-count {
+  color: var(--muted);
+  font-weight: 700;
+}
+.search-panel {
+  margin-bottom: 1rem;
+}
+.article-table .select-cell {
+  width: 2.5rem;
+}
+.row-checkbox {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--agt-orange);
+}
+.pinned-checkbox {
+  float: right;
+}
+.article-table tr.selected-row td {
+  background: rgba(255, 255, 255, 0.04);
+}
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.sort-button:hover,
+.sort-button:focus-visible {
+  color: #fff;
+}
+.article-table th[aria-sort] .sort-button {
+  color: #fff;
+}
+.sort-arrow {
+  font-size: 0.75rem;
+}
+.article-title-cell .status-pill {
+  margin-right: 0.4rem;
+}
+.article-title-cell .article-badges {
+  margin: 0.4rem 0 0;
+}
+.details-row .article-details {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* Cards below 760 px keep their checkboxes (plan §15.3); the checkbox needs no column name. */
+@media (max-width: 760px) {
+  .article-table td.select-cell::before {
+    content: none;
+  }
+  .article-table .select-cell {
+    width: auto;
+  }
+  .details-row td::before {
+    content: none;
+  }
+  /* The header's checkbox and sort buttons stay visible as a row of controls above the cards. */
+  .article-table.head-controls thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    display: block;
+  }
+  .article-table.head-controls thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0 0 0.5rem;
+  }
+  .article-table.head-controls thead th {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .article-table.head-controls thead th:not(.select-cell):not(:has(.sort-button)) {
+    display: none;
+  }
+}
+
+/* A link styled as a button (Edit in the article list's toolbar and on an article's page) looks like the buttons
+   beside it. */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }

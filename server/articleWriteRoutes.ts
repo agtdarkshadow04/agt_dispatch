@@ -10,6 +10,7 @@ import { roleAtLeast } from '../src/lib/api';
 import { ArticleService } from './articleWorkflow';
 import type { ArticleActor } from './articleWorkflow';
 import { setAudit } from './audit';
+import { sortOf } from './discoveryRoutes';
 import type { AppContext } from './context';
 import { SECURITY, errorResponses } from './openapi';
 import { HttpError } from './http';
@@ -108,11 +109,11 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
     config: { writesData: false },
     schema: {
       operationId: 'listManagedArticles', tags: ['writing'], security: SECURITY.memberRead,
-      summary: 'Lists the caller\'s own articles, or the review queue, the deletion requests, the Deleted list or all articles, at or below the caller\'s level.',
+      summary: 'Lists the caller\'s own articles, or the review queue, the deletion requests, the Deleted list or all articles, at or below the caller\'s level, in the scope\'s order or the sort asked for.',
       querystring: ManagedArticleListQuery,
       response: { 200: ManagedArticlePageSchema, ...errorResponses },
     },
-  }, async (request) => service().list(memberActor(request), request.query.scope ?? 'mine', request.query));
+  }, async (request) => service().list(memberActor(request), request.query.scope ?? 'mine', { ...request.query, sort: sortOf(request.query) }));
 
   app.get('/api/member/articles/counts', {
     config: { writesData: false },

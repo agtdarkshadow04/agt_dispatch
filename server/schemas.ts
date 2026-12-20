@@ -572,13 +572,24 @@ export const ArticlePageSchema = Type.Object({ items: Type.Array(ArticleListItem
 
 const searchText = (description: string, maxLength = 64) => Type.Optional(Type.String({ maxLength, description }));
 
+/** #55: a list's sort column and direction (plan §15.3); `order` defaults to newest first for dates, A to Z otherwise. */
+const listSort = {
+  sort: Type.Optional(Type.Union([Type.Literal('date'), Type.Literal('title'), Type.Literal('category'), Type.Literal('author')], {
+    description: 'The column to sort by: the release date, the title, the category or the author\'s name (ignoring case).',
+  })),
+  order: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')], {
+    description: 'The direction; defaults to `desc` for `date` and `asc` for the others. Only with `sort`.',
+  })),
+};
+
 export const ArticleSearchQuery = Type.Object({
   q: searchText('Words over the title, summary, body and location; each is matched as the start of a word, and all must match. At most 200 characters.', 400),
   from: searchText('The first release date, YYYY-MM-DD.'),
   to: searchText('The last release date, YYYY-MM-DD, not before `from`.'),
   category: searchText('A category ID.'),
   civilization: searchText('A civilization ID.'),
-  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`.' })),
+  ...listSort,
+  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`, with the same `sort` and `order`.' })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
 }, { additionalProperties: false });
 
@@ -748,6 +759,14 @@ const listPaging = {
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to 25.' })),
 };
 
+/** #55: the article list's Export of the selected articles. */
+export const ExportQuery = Type.Object({
+  ids: Type.Optional(Type.String({
+    minLength: 36, maxLength: 37 * 400,
+    description: 'Article IDs separated by commas, at most `news.pageSize` × 4: only these are exported, of those the caller may export; others are left out like unknown ones.',
+  })),
+}, { additionalProperties: false });
+
 export const ManagedArticleListQuery = Type.Object({
   scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all')], {
     description: '`mine` (default): the caller\'s own; `queue`: waiting for review, oldest first (Editors); `deletions`: open '
@@ -760,6 +779,7 @@ export const ManagedArticleListQuery = Type.Object({
   ], {
     description: 'Only with `scope=all`: the articles in this status.',
   })),
+  ...listSort,
   ...listPaging,
 }, { additionalProperties: false });
 

@@ -409,8 +409,8 @@ which is the article list's Published scope. Left to right, the buttons are:
 
 All six icons fit on one row at 300 px with UI-17's sizes, so there is no overflow menu; at the 2× text size they
 wrap onto a second row. The Front page, Statistics, Write, Review and Deletion requests links and the Manage
-categories link are removed in PR 1. Search, My articles, All articles and Deleted stay under the header until the
-article list (PR 2) replaces them.
+categories link are removed in PR 1. The Search, My articles, All articles and Deleted links under the header went
+in PR 2: the article list's toolbar replaces them.
 
 ### 15.2 Dialogs
 
@@ -440,44 +440,62 @@ One list replaces the front page, Search, My articles, All articles and Deleted,
   | **My articles** | Members | The member's own articles |
   | **All articles** | Editors and above | Every article, with its status filter (#42) |
   | **Deleted** | Chief Editors | Deleted articles |
-- **Toolbar:** the scope switch, then a **Search** button. It opens the search fields (words, dates, category,
-  civilization), which are closed by default and open when a search is active. Then **Import** (members), then the
-  actions for the selected articles.
+- **Toolbar:** the scope switch, then a **Search** button (Published only: search covers published articles). It
+  opens the search fields (words, dates, category, civilization), which are closed by default and open when a search
+  is active. Then **Import** (writers), All articles' status filter, then the actions for the selected articles. The
+  toolbar stays at the top of the window while the list scrolls, so the actions are always at hand.
+- **Published:** with the default sort and no search it is the front page as before: the pinned article, Latest news
+  and **Older articles**. A search or another sort lists every published article the reader may read through the
+  search route, the pinned one first, with the total and **Show more articles**.
 - **Selection:** members get a checkbox on each row and a checkbox in the header that selects the page's rows; a
   live region (`role="status"`) says how many are selected. Visitors get no checkboxes.
 - **Actions:** only those the member's role and the scope allow:
 
   | Action | Articles |
   | --- | --- |
-  | Edit, Request deletion | One only |
-  | Submit, Withdraw, Unpublish, Republish, Delete, Restore | One or more |
-  | Export | One or more: a single article downloads as `.md`, several as a ZIP |
+  | Every action the article allows (Edit, Approve, Request deletion, …), and its details under its row | One only (My articles, All articles, Deleted) |
+  | Submit, Withdraw, Unpublish, Republish, Delete, Restore | Several (My articles, All articles, Deleted) |
+  | Export | One or more, in every scope: a single article downloads as `.md`, several as a ZIP |
 
   Each action shows how many of the selected articles it applies to. A bulk change asks first in a confirmation
   dialog that names those counts, then sends one request per article, each with that article's `version`, as the
   per-article routes do today. Each request is audited on its own. The result says what worked and what did not,
-  for example "4 deleted, 1 changed by someone else".
-- **Rows:** a row opens the article. Below 760 px the table turns into cards, which keep their checkboxes.
-- **Sorting:** the Date, Title, Category and Author column headers sort the list, each way, with `aria-sort` on the
-  sorted column. The default stays newest first. Pinned articles stay at the top of Published whatever the sort. The
+  for example "4 deleted, 1 changed by someone else", and the list loads again. Export counts only the articles the
+  member may export (their own, unless deleted, and published ones).
+- **Rows:** a row's title opens the article: its page when it is published, else the editor when the member may
+  edit it or propose an edit. A row's details (when it last changed, the note sent back, the deletion request, a
+  proposed edit's diff, the history) show under it while it is the only one selected. Below 760 px the table turns
+  into cards, which keep their checkboxes.
+- **Sorting:** the Date, Article (title), Category and Author column headers sort the list, each way, with
+  `aria-sort` on the sorted column; a header starts newest first for dates and A to Z otherwise. Published starts
+  newest first; My articles, All articles and Deleted start in their own order (last changed or deleted first) with
+  no sorted column until a header is chosen. Pinned articles stay at the top of Published whatever the sort. The
   server sorts, through an allowlist of sort fields, and the API-8 cursors carry the sort, so paging stays stable.
+  The sort is not part of the address: a new scope or a reload starts with the default.
 - **Remembered choices:** the reader's last scope and whether the search panel was open are kept in the
   `agt_dispatch_settings` object (`src/lib/settings.ts`, FE-3) as plain values (`listScope`, `searchOpen`), so a
-  later settings export carries them as they are. A link's scope or search always wins over them. A
-  remembered scope the member may no longer use, after a role change or signing out, falls back to Published.
+  later settings export carries them as they are. The scope is remembered when the reader picks it in the scope
+  switch, and opens again when the app is opened at `/`; a link's scope or search always wins over it, and the logo
+  always opens Published. A remembered scope the member may no longer use, after a role change or signing out,
+  falls back to Published.
 - **Links:** `/`, `?page=search&…`, `?page=my-articles`, `?page=all-articles` and `?page=deleted` keep working and
   open the list with that scope or search (FE-4).
 
 ### 15.4 Server changes
 
-The list routes (`GET /api/articles/front-page`, `/older`, `/search` and `GET /api/member/articles`) take an optional
-`sort` (`date`, `title`, `category`, `author`) and `order` (`asc`, `desc`), each a new optional parameter (VER-4).
+`GET /api/articles/search` and `GET /api/member/articles` take an optional `sort` (`date`, `title`, `category`,
+`author`) and `order` (`asc`, `desc`), each a new optional parameter (VER-4). `order` defaults to `desc` for `date`
+and `asc` for the others, and alone it is a `400`. Title, category and author sort ignoring case; the ID breaks ties.
+The cursors carry the sort, and a cursor of another sort is a `400`. Search lists the pinned article first, whatever
+the sort (author pages do not). The front page and `/older` stay newest first: a sorted Published list uses search.
 
-`GET /api/member/articles/export` takes an optional `ids` (UUIDs, at most `news.pageSize` × 4). Without it, it
-exports what it does today. With it, it exports those articles, but only the ones the caller may export now; an
-ID they may not export is left out, exactly like an unknown one. A new route,
-`GET /api/member/articles/{id}/export`, downloads one article's `.md`, with the same rules and audited as a
-download. Bulk actions need no new route: they use the existing per-article routes.
+`GET /api/member/articles/export` takes an optional `ids` (UUIDs separated by commas, at most `news.pageSize` × 4).
+Without it, it exports what it does today. With it, it exports those articles, but only the ones the caller may
+export: their own (drafts included, never deleted ones) and every published article they can read, for every role,
+as Download as Markdown on an article's page already allows. An ID they may not export is left out, exactly like an
+unknown one. A new route, `GET /api/member/articles/{id}/export`, downloads one article's `.md`, with the same rules
+(`404` otherwise) and audited as a download. Bulk actions need no new route: they use the existing per-article
+routes.
 
 ### 15.5 Pull requests
 

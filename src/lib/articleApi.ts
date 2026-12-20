@@ -3,6 +3,7 @@ import { SEARCH_FILTER_KEYS } from './articleSearch';
 import type { SearchFilters } from './articleSearch';
 import type { Article, ArticlePage, Category, FrontPage, ManagedCategory } from './articles';
 import { apiRequest } from './client';
+import type { ListSort } from './articleSort';
 
 export const getFrontPage = (signal?: AbortSignal) => apiRequest<FrontPage>('/api/articles/front-page', { signal });
 
@@ -69,10 +70,11 @@ export interface ArticleStats {
   authors: { rows: StatRow[]; distinct: number };
 }
 
-/** Searches with the filters (already checked, FE-6), from `cursor` when given (API-8). */
-export function searchArticles(filters: SearchFilters, cursor: string | null, signal?: AbortSignal) {
+/** Searches with the filters (already checked, FE-6) in `sort`'s order (#55), from `cursor` when given (API-8). */
+export function searchArticles(filters: SearchFilters, cursor: string | null, signal?: AbortSignal, sort?: ListSort | null) {
   const params = new URLSearchParams();
   for (const key of SEARCH_FILTER_KEYS) if (filters[key].trim()) params.set(key, filters[key].trim());
+  if (sort) { params.set('sort', sort.sort); params.set('order', sort.order); }
   if (cursor) params.set('cursor', cursor);
   return apiRequest<SearchPage>(`/api/articles/search?${params}`, { signal });
 }

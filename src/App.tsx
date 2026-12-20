@@ -5,7 +5,9 @@ import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
 import type { ArticleCounts } from './lib/articles';
 import { getArticleCounts } from './lib/writingApi';
-import { dialogOfView, moderationTabs, pageHref, searchHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
+import { dialogOfView, moderationTabs, pageHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
+import { restoredScope, scopeHref, scopeOfView, scopeView, scopesFor } from './lib/articleList';
+import type { ListScopeName } from './lib/articleList';
 import type { HeaderDialog, ModerationTab, PageName, View } from './lib/pages';
 import { emptySearch } from './lib/articleSearch';
 import type { SearchFilters } from './lib/articleSearch';
@@ -15,16 +17,14 @@ import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
 import { ArticlePage } from './components/ArticlePage';
 import { AuthorPage } from './components/AuthorPage';
-import { AllArticlesPage, DeletedArticlesPage, MyArticlesPage } from './components/ArticleLists';
+import { ArticlesPane } from './components/ArticlesPane';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { BugIcon, ChartIcon, PenIcon, SettingsIcon, ShieldCheckIcon, UserIcon } from './components/Icons';
-import { FrontPage } from './components/FrontPage';
 import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { ModerationDialog } from './components/ModerationDialog';
 import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
-import { SearchPage } from './components/SearchPage';
 import { SignInPage } from './components/SignInPage';
 import { EmbedDialog } from './components/EmbedDialog';
 import { StatsDialog } from './components/StatsDialog';
@@ -70,8 +70,9 @@ function App() {
   const [writeKey, setWriteKey] = useState(0);
   const writeKeyRef = useRef(0);
   const nextWriteKey = useCallback(() => { writeKeyRef.current += 1; setWriteKey(writeKeyRef.current); }, []);
-  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const returnedHome = useRef(false);
+  /** Whether the app was opened at `/`: then the remembered scope opens (plan §15.3); a link's scope always wins. */
+  const openedAtHome = useRef(window.location.search === '');
   const translations = getTranslations(settings.locale);
 
   // No router (STACK-2): the query string names the view (FE-4); history navigation follows the URL.
@@ -121,7 +122,7 @@ function App() {
   useEffect(() => {
     if (view.kind === 'home' && returnedHome.current) {
       returnedHome.current = false;
-      pageHeadingRef.current?.focus();
+      document.getElementById('list-heading')?.focus();
     }
   }, [view]);
 
@@ -135,6 +136,24 @@ function App() {
     });
     return () => controller.abort();
   }, []);
+
+  // The remembered scope (#55), once it is known whether the reader may use it; only when the app opened at `/`.
+  useEffect(() => {
+    if (member === undefined || !openedAtHome.current) return;
+    openedAtHome.current = false;
+    const scope = restoredScope(settings.listScope ?? 'published', member?.role ?? null);
+    if (scope !== 'published' && view.kind === 'home') {
+      window.history.replaceState(null, '', scopeHref(scope));
+      setView(scopeView(scope));
+    }
+  }, [member]);
+
+  /** The scope switch: the list's address changes, and the choice is remembered (plan §15.3). */
+  const openScope = useCallback((scope: ListScopeName) => {
+    setHandoff('');
+    setSettings((current) => ({ ...current, listScope: scope }));
+    navigate(scopeView(scope));
+  }, [navigate]);
 
   async function signOutEverywhere() {
     setConfirmSignOutEverywhere(false);
@@ -187,11 +206,15 @@ function App() {
   const writer = canWrite(member);
   const offsetMinutes = resolveTimeZone(settings.timeZone).offsetMinutes;
   const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
-  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'deleted', 'all-articles', 'images'].includes(view.page));
+  const writingPage = view.kind === 'write' || (view.kind === 'page' && view.page === 'images');
   // The header dialogs (#55, plan §15.2). A former page's link (`?page=review`, `deletions`, `categories`, `stats`)
   // opens its dialog over the front page while the address keeps it; closing it goes to `/`.
   const modTabs = member ? moderationTabs(member.role) : [];
   const linkDialog = dialogOfView(view);
+  // A former page's link shows its dialog over the Published list.
+  const listScope = scopeOfView(view) ?? (linkDialog ? 'published' : null);
+  const memberScope = listScope !== null && listScope !== 'published';
+  const scopeDenied = memberScope && !scopesFor(member?.role ?? null).includes(listScope);
   const linkAllowed = linkDialog?.kind === 'stats' || (linkDialog?.kind === 'moderation' && modTabs.includes(linkDialog.tab));
   const dialog = linkDialog && linkAllowed ? linkDialog : headerDialog;
   const closeDialog = () => {
@@ -365,32 +388,6 @@ function App() {
       <main id="main-content" className="main-content">
         <div role="status" className="member-status">{status && <p className="success-note">{status}</p>}</div>
         {statusError && <p className="error-note" role="alert">{statusError}</p>}
-        {!onLoginPage && (
-          <nav className="reading-nav" aria-label={translations.readingNav}>
-            <NavLink href={searchHref(emptySearch())} onNavigate={() => openSearch(emptySearch())}
-              aria-current={view.kind === 'search' ? 'page' : undefined}>{translations.searchHeading}</NavLink>
-          </nav>
-        )}
-        {writer && member && !onLoginPage && (
-          <nav className="writing-nav" aria-label={translations.writingNav}>
-            <NavLink href={pageHref('my-articles')} onNavigate={() => openPage('my-articles')}
-              aria-current={view.kind === 'page' && view.page === 'my-articles' ? 'page' : undefined}>
-              {countLabel(translations.myArticles, counts?.changesRequested)}
-            </NavLink>
-            {counts?.review !== null && counts?.review !== undefined && (
-              <NavLink href={pageHref('all-articles')} onNavigate={() => openPage('all-articles')}
-                aria-current={view.kind === 'page' && view.page === 'all-articles' ? 'page' : undefined}>
-                {translations.allArticles}
-              </NavLink>
-            )}
-            {counts?.deletionRequests !== null && counts?.deletionRequests !== undefined && (
-              <NavLink href={pageHref('deleted')} onNavigate={() => openPage('deleted')}
-                aria-current={view.kind === 'page' && view.page === 'deleted' ? 'page' : undefined}>
-                {translations.deletedArticles}
-              </NavLink>
-            )}
-          </nav>
-        )}
         {onLoginPage ? (
           <SignInPage
             translations={translations}
@@ -403,8 +400,16 @@ function App() {
               setStatus(formatTranslation(translations.signedInAs, { name: signedIn.displayName }));
             }}
           />
-        ) : (writingPage || linkDialog?.kind === 'moderation') && member === undefined ? (
+        ) : (writingPage || memberScope || linkDialog?.kind === 'moderation') && member === undefined ? (
           <p className="loading-note" role="status">{translations.loadingArticles}</p>
+        ) : scopeDenied ? (
+          <section className="state-panel" aria-labelledby="scope-denied">
+            <h1 id="scope-denied" tabIndex={-1}>
+              {listScope === 'mine' ? translations.myArticles : listScope === 'all' ? translations.allArticles : translations.deletedArticles}
+            </h1>
+            {member ? <p role="alert">{translations['error.forbidden']}</p> : <p>{translations.writingSignIn}</p>}
+            {!member && <p><NavLink href={pageHref('login')} onNavigate={openSignIn}>{translations.signIn}</NavLink></p>}
+          </section>
         ) : writingPage && (!writer || !listProps) ? (
           <section className="state-panel" aria-labelledby="writing-denied">
             <h1 id="writing-denied" tabIndex={-1}>{translations.writingUnavailableHeading}</h1>
@@ -436,16 +441,8 @@ function App() {
             onDone={(message) => { navigate({ kind: 'page', page: 'my-articles' }); setHandoff(message); }}
             maxImageBytes={publicSettings.uploads.maxImageBytes}
           />
-        ) : view.kind === 'page' && view.page === 'my-articles' && listProps ? (
-          <MyArticlesPage key="mine" {...listProps} />
-        ) : view.kind === 'page' && view.page === 'deleted' && listProps ? (
-          <DeletedArticlesPage key="deleted" {...listProps} />
-        ) : view.kind === 'page' && view.page === 'all-articles' && listProps ? (
-          <AllArticlesPage key="all" {...listProps} />
         ) : view.kind === 'page' && view.page === 'images' && listProps ? (
           <MyImagesPage translations={translations} locale={settings.locale} offsetMinutes={offsetMinutes} />
-        ) : view.kind === 'search' ? (
-          readerKey !== 'pending' && <SearchPage {...readingProps} filters={view.filters} readerKey={readerKey} onSearch={openSearch} />
         ) : view.kind === 'author' ? (
           readerKey !== 'pending' && <AuthorPage key={view.id} {...readingProps} id={view.id} readerKey={readerKey} onHome={showHome} />
         ) : view.kind === 'article' ? (
@@ -464,19 +461,26 @@ function App() {
               onEdit={openWrite}
             />
           )
+        ) : listScope && readerKey !== 'pending' ? (
+          <ArticlesPane
+            {...readingProps}
+            scope={listScope}
+            filters={view.kind === 'search' ? view.filters : emptySearch()}
+            member={member ?? null}
+            readerKey={readerKey}
+            counts={counts}
+            offsetMinutes={offsetMinutes}
+            publicUrl={publicSettings.publicUrl}
+            searchOpen={settings.searchOpen ?? false}
+            onSearchOpen={(open) => setSettings((current) => ({ ...current, searchOpen: open }))}
+            onScope={openScope}
+            onSearch={openSearch}
+            onEdit={openWrite}
+            onChanged={refreshCounts}
+            initialMessage={handoff}
+          />
         ) : (
-          <>
-            <section className="intro" aria-labelledby="page-heading">
-              <h1 id="page-heading" ref={pageHeadingRef} tabIndex={-1}>{translations.pageHeading}</h1>
-              <p>{translations.pageIntro}</p>
-            </section>
-
-            {readerKey === 'pending'
-              ? <p className="loading-note" role="status">{translations.loadingArticles}</p>
-              : (
-                <FrontPage readerKey={readerKey} {...readingProps} />
-              )}
-          </>
+          <p className="loading-note" role="status">{translations.loadingArticles}</p>
         )}
       </main>
 

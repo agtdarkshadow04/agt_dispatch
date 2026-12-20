@@ -485,4 +485,27 @@ describe('All articles (#42)', () => {
     const mine = (await call(f, 'reporter', 'GET', '/api/member/articles')).json();
     assert.equal('statuses' in mine, false, 'only All articles answers the counts');
   });
+  it('sorts each scope by title, date, category or author, pages with the sort in its cursors and stays within the scope (#55)', async () => {
+    const f = await fixture({ reporter: 5 });
+    for (const [title, releaseDate] of [['delta', '2026-01-04'], ['Alpha', '2026-01-02'], ['charlie', '2026-01-01'], ['Bravo', '2026-01-03']]) {
+      await draft(f, 'reporter', { title, releaseDate });
+    }
+    await draft(f, 'other', { title: 'Aardvark' });
+    const list = async (query: string) => (await call(f, 'reporter', 'GET', `/api/member/articles?${query}`)).json();
+    const titles = (page: { items: Article[] }) => page.items.map((item) => item.title);
+    assert.deepEqual(titles(await list('sort=title')), ['Alpha', 'Bravo', 'charlie', 'delta']);
+    assert.deepEqual(titles(await list('sort=title&order=desc')), ['delta', 'charlie', 'Bravo', 'Alpha']);
+    assert.deepEqual(titles(await list('sort=date')), ['delta', 'Bravo', 'Alpha', 'charlie']);
+    assert.deepEqual(titles(await list('sort=date&order=asc')), ['charlie', 'Alpha', 'Bravo', 'delta']);
+    const first = await list('sort=title&order=desc&limit=3');
+    assert.deepEqual(titles(first), ['delta', 'charlie', 'Bravo']);
+    assert.deepEqual(titles(await list(`sort=title&order=desc&limit=3&cursor=${first.nextCursor}`)), ['Alpha']);
+    for (const query of [`sort=title&cursor=${first.nextCursor}`, `cursor=${first.nextCursor}`, 'order=asc', 'sort=views']) {
+      assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles?${query}`)).statusCode, 400, query);
+    }
+    const unsorted = await list('limit=3');
+    assert.equal((await call(f, 'reporter', 'GET', `/api/member/articles?sort=date&cursor=${unsorted.nextCursor}`)).statusCode, 400);
+    const chief = (await call(f, 'chief', 'GET', '/api/member/articles?scope=all&sort=author')).json();
+    assert.deepEqual(chief.items, [], 'other members\' drafts stay out of a sorted list');
+  });
 });

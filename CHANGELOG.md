@@ -8,7 +8,37 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [1.3.0] - Unreleased
 
+### Added
+
+- **Sorting** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): `GET /api/articles/search` and
+  `GET /api/member/articles` take `sort` (`date`, `title`, `category`, `author`) and `order` (`asc`, `desc`); title,
+  category and author sort ignoring case. Their cursors carry the sort, so a cursor of another sort is refused with
+  `400 invalid_request`, as is `order` without `sort` (API-8).
+- **Exporting chosen articles** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)):
+  `GET /api/member/articles/export` takes `ids`, the articles to export, separated by commas (at most
+  `news.pageSize` × 4); it then exports those of them the member may export: their own, drafts included, and the
+  published articles they can read, whatever their role. `GET /api/member/articles/{id}/export` downloads one article
+  as a Markdown file, with the same rules, audited as a download.
+
 ### Changed
+
+- **The article list** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the front page, search,
+  My articles, All articles and Deleted are one list with a scope switch: **Published** for everyone, **My
+  articles** for writers, **All articles** for Editors and **Deleted** for Chief Editors. Its toolbar has the scope
+  switch, a **Search** button that opens the search fields (closed by default, open while a search is active),
+  **Import**, and the actions for the selected articles. Members select articles with checkboxes: one selected
+  article offers all its actions and shows its details under its row; several offer **Submit**, **Withdraw**,
+  **Unpublish**, **Republish**, **Delete** and **Restore**, each with how many of them it applies to, ask first, and
+  say what worked ("4 deleted, 1 changed by someone else"). **Export** downloads one article as `.md` and several as
+  a ZIP. The Date, Article, Category and Author headers sort the list each way (`aria-sort`); the pinned article stays
+  first in Published. Below 760 px the rows are cards with their checkboxes. The last scope and whether the search
+  fields were open are remembered in the display settings (`listScope`, `searchOpen`). The **Search**, **My
+  articles**, **All articles** and **Deleted articles** links under the header are gone; `?page=search`,
+  `?page=my-articles`, `?page=all-articles` and `?page=deleted` still open the list at that scope (FE-4).
+- **Search** lists the pinned article first ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)), as
+  the front page does.
+- **My articles** no longer has **Write an article** (the header's Write button opens the editor) or **Export as
+  Markdown (ZIP)**, which **Export** of the selected articles replaces.
 
 - **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has a **Write an
   article** button for Reporters and above, a **Moderation** button for Editors and above, with a count of what waits
