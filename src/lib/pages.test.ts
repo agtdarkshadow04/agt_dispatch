@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { emptySearch } from './articleSearch';
-import { articleHref, authorHref, pageFromSearch, pageHref, searchHref, viewFromSearch, viewHref, writeHref } from './pages';
+import {
+  articleHref, authorHref, dialogOfView, moderationTabs, pageFromSearch, pageHref, searchHref, viewFromSearch, viewHref, writeHref,
+} from './pages';
 
 describe('pages (FE-4)', () => {
   it('reads and writes ?page=login and ?page=categories', () => {
@@ -46,5 +48,22 @@ describe('pages (FE-4)', () => {
     assert.equal(authorHref(id), `?author=${id}`);
     assert.deepEqual(viewFromSearch(`?author=${id}`), { kind: 'author', id });
     assert.equal(viewHref({ kind: 'author', id }), `?author=${id}`);
+  });
+
+  it('opens the header dialogs from the former pages\' links (#55)', () => {
+    assert.deepEqual(dialogOfView(viewFromSearch('?page=review')), { kind: 'moderation', tab: 'review' });
+    assert.deepEqual(dialogOfView(viewFromSearch('?page=deletions')), { kind: 'moderation', tab: 'deletions' });
+    assert.deepEqual(dialogOfView(viewFromSearch('?page=categories')), { kind: 'moderation', tab: 'categories' });
+    assert.deepEqual(dialogOfView(viewFromSearch('?page=stats')), { kind: 'stats' });
+    for (const search of ['', '?page=my-articles', '?page=write', '?page=search&q=x', '?article=x']) {
+      assert.equal(dialogOfView(viewFromSearch(search)), null, search);
+    }
+  });
+
+  it('gives each role its Moderation tabs (#55)', () => {
+    assert.deepEqual(moderationTabs('Reader'), []);
+    assert.deepEqual(moderationTabs('Reporter'), []);
+    assert.deepEqual(moderationTabs('Editor'), ['review']);
+    assert.deepEqual(moderationTabs('Chief Editor'), ['review', 'deletions', 'categories']);
   });
 });

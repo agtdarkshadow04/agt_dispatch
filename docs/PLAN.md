@@ -407,8 +407,10 @@ which is the article list's Published scope. Left to right, the buttons are:
 | **Statistics** | Everyone | The Statistics dialog (§15.2) |
 | **Account**, **Bug report**, **Settings** | Everyone (Account: Sign in for visitors) | As UI-17 says; the account button keeps the name and role |
 
-All six icons fit at 300 px with UI-17's sizes, so there is no overflow menu. The reading and writing navigation
-rows, the Front page link and the Manage categories link are removed.
+All six icons fit on one row at 300 px with UI-17's sizes, so there is no overflow menu; at the 2× text size they
+wrap onto a second row. The Front page, Statistics, Write, Review and Deletion requests links and the Manage
+categories link are removed in PR 1. Search, My articles, All articles and Deleted stay under the header until the
+article list (PR 2) replaces them.
 
 ### 15.2 Dialogs
 
@@ -417,10 +419,11 @@ rows, the Front page link and the Manage categories link are removed.
   - **Deletion requests** (Chief Editors);
   - **Categories** (Chief Editors), the former Manage categories page.
 
-  Each queue tab shows its own count (`GET /api/member/articles/counts`, PR 2), so an Editor sees which queue waits,
-  not only the header button's total.
+  Each queue tab shows its own count (the header counts, `GET /api/member/articles/counts`), so an Editor sees which
+  queue waits, not only the header button's total.
 
-  A queue item closes the dialog and opens the article, where the review actions already are.
+  Each tab holds its former page's list with the same actions (the article page has no review actions); **Edit**
+  closes the dialog and opens the editor page.
 - **Statistics:** the former Statistics page. A count closes the dialog and opens the article list filtered to it.
 - **Links:** `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` keep working and open the
   matching dialog or tab (FE-4).
@@ -459,7 +462,8 @@ One list replaces the front page, Search, My articles, All articles and Deleted,
   sorted column. The default stays newest first. Pinned articles stay at the top of Published whatever the sort. The
   server sorts, through an allowlist of sort fields, and the API-8 cursors carry the sort, so paging stays stable.
 - **Remembered choices:** the reader's last scope and whether the search panel was open are kept in the
-  `agt_dispatch_settings` object (`src/lib/settings.ts`, FE-3). A link's scope or search always wins over them. A
+  `agt_dispatch_settings` object (`src/lib/settings.ts`, FE-3) as plain values (`listScope`, `searchOpen`), so a
+  later settings export carries them as they are. A link's scope or search always wins over them. A
   remembered scope the member may no longer use, after a role change or signing out, falls back to Published.
 - **Links:** `/`, `?page=search&…`, `?page=my-articles`, `?page=all-articles` and `?page=deleted` keep working and
   open the list with that scope or search (FE-4).
@@ -479,9 +483,11 @@ download. Bulk actions need no new route: they use the existing per-article rout
 
 | PR | Contents |
 | --- | --- |
-| 1. Header and dialogs | §15.1 and §15.2, including the removed navigation, with browser tests at every width |
-| 2. Article list | §15.3 and §15.4, with server tests for the export rules, the sort allowlist and sorted cursors, and browser tests for scopes, selection, bulk actions, export, sorting, the remembered choices and the old links; the Moderation tabs' own counts (§15.2) |
-| 3. Spec 9.0.0 | Once the spec is released: the new pinned spec and base stylesheet, the UI-17 classes, Bug report after Account, the UI-17 browser test (SPEC-3) |
+| 1. Header and dialogs | §15.1 and §15.2, including the removed links and the Moderation tabs' counts, with browser tests at every width |
+| 2. Article list | §15.3 and §15.4, with server tests for the export rules, the sort allowlist and sorted cursors, and browser tests for scopes, selection, bulk actions, export, sorting, the remembered choices and the old links |
+
+The move to spec 9.0.0 (the pinned spec and base stylesheet, the UI-17 classes, Bug report after Account, and its
+other features) is separate work for 1.4.0, one PR per feature (SPEC-3).
 
 Later, each as its own issue: a feed per category or civilization, Ctrl+S and a word count in the editor, a table of
 contents with heading links, image captions, and related articles.

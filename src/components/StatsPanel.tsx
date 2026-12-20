@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { emptySearch } from '../lib/articleSearch';
 import type { SearchFilters } from '../lib/articleSearch';
 import { getArticleStats } from '../lib/articleApi';
@@ -16,7 +16,7 @@ type StatsState = { kind: 'loading' } | { kind: 'error'; error: unknown } | { ki
 /** One row: a label, where it links (the articles it counts), and the count. */
 interface Row { key: string; label: string; count: number; href: string | null; open?: () => void }
 
-interface StatsPageProps {
+interface StatsPanelProps {
   readerKey: string;
   translations: Translations;
   locale: string;
@@ -29,7 +29,7 @@ function StatTable({ id, heading, column, rows, note, t }: { id: string; heading
   const max = Math.max(1, ...rows.map((row) => row.count));
   return (
     <section className="stats-section" aria-labelledby={id}>
-      <h2 id={id}>{heading}</h2>
+      <h3 id={id}>{heading}</h3>
       {note && <p className="field-help">{note}</p>}
       {rows.length === 0 ? <p className="empty-note">{t.statsNone}</p> : (
         <table className="stats-table" aria-labelledby={id}>
@@ -54,14 +54,11 @@ function StatTable({ id, heading, column, rows, note, t }: { id: string; heading
 }
 
 /**
- * `?page=stats` (#10, plan §6): the articles the reader may read per release month, category, civilization and author,
+ * The Statistics dialog's content (#10, plan §6; a dialog since #55, `?page=stats` opens it): the articles the reader may read per release month, category, civilization and author,
  * as tables; each row links to the articles it counts (a search, or the author's page).
  */
-export function StatsPage({ readerKey, translations: t, locale, onSearch, onOpenAuthor }: StatsPageProps) {
+export function StatsPanel({ readerKey, translations: t, locale, onSearch, onOpenAuthor }: StatsPanelProps) {
   const [state, setState] = useState<StatsState>({ kind: 'loading' });
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => { headingRef.current?.focus(); }, []);
   useEffect(() => {
     const controller = new AbortController();
     setState({ kind: 'loading' });
@@ -79,9 +76,8 @@ export function StatsPage({ readerKey, translations: t, locale, onSearch, onOpen
     (distinct > shown ? formatTranslation(t.statsTopNote, { shown, count: distinct }) : undefined);
 
   return (
-    <section className="stats-page" aria-labelledby="stats-heading">
+    <div className="stats-page">
       <section className="intro">
-        <h1 id="stats-heading" ref={headingRef} tabIndex={-1}>{t.statsHeading}</h1>
         <p>{t.statsIntro}</p>
         {state.kind === 'ready' && <p className="stats-total">{formatTranslation(t.statsTotal, { count: state.stats.total })}</p>}
       </section>
@@ -113,6 +109,6 @@ export function StatsPage({ readerKey, translations: t, locale, onSearch, onOpen
             })} />
         </div>
       )}
-    </section>
+    </div>
   );
 }

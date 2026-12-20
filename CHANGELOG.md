@@ -6,7 +6,24 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), as described in §21 of the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
 
-## [1.2.1] - Unreleased
+## [1.3.0] - Unreleased
+
+### Changed
+
+- **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has a **Write an
+  article** button for Reporters and above, a **Moderation** button for Editors and above, with a count of what waits
+  for the member, and a **Statistics** button for everyone, before the support link, the account button and Settings.
+  At narrow widths and large text sizes the buttons wrap onto a second row instead of widening the page (UI-12).
+- **Moderation dialog** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the review queue, the
+  deletion requests and category management are tabs of one dialog: **Review** for Editors, **Deletion requests**
+  and **Categories** for Chief Editors, each with its count. The tabs work with the arrow keys, Home and End
+  (A11Y-2).
+- **Statistics dialog** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): statistics open in a
+  dialog; a count's link closes it and opens the articles it counts.
+- The **Front page**, **Statistics**, **Write an article**, **Review** and **Deletion requests** links under the
+  header, and **Manage categories** on the front page, are gone: the logo leads home, and the header buttons replace
+  the rest. `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` still work and open the matching
+  dialog over the front page (FE-4); a member whose role does not allow a tab gets a page that says so.
 
 ### Fixed
 

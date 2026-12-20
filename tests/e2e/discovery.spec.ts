@@ -160,23 +160,26 @@ test.describe('discovery', () => {
 
   test('statistics count what the reader may read and link to the articles they count', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('navigation', { name: 'Reading' }).getByRole('link', { name: 'Statistics' }).click();
-    await expect(page).toHaveURL(/\?page=stats$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Statistics' })).toBeFocused();
-    const months = page.getByRole('table', { name: 'By month' });
+    // Statistics is a header button and a dialog (#55); its close button takes focus.
+    await page.getByRole('banner').getByRole('button', { name: 'Statistics' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Statistics' });
+    await expect(dialog.getByRole('button', { name: 'Close statistics' })).toBeFocused();
+    const months = dialog.getByRole('table', { name: 'By month' });
     await expect(months.getByRole('row', { name: /January 3001/ })).toBeVisible();
-    const authors = page.getByRole('table', { name: 'By author' });
+    const authors = dialog.getByRole('table', { name: 'By author' });
     await expect(authors.getByRole('row', { name: /Zephyr Reporter 2/ })).toBeVisible();
     await expect(authors.getByRole('row', { name: /Gone Writer/ }).getByRole('link')).toHaveCount(0);
     await expectNoAxeViolations(page, 'statistics');
     await expectNoScroll(page, 'statistics');
 
     await months.getByRole('link', { name: 'January 3001' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(/\?page=search&from=3001-01-01&to=3001-01-31$/);
     await expect(page.getByRole('table', { name: 'Results' }).getByRole('link', { name: 'Zephyrine early survey' })).toBeVisible();
 
+    // The former page's link opens the dialog (FE-4).
     await page.goto('/?page=stats');
-    await page.getByRole('table', { name: 'By author' }).getByRole('link', { name: 'Zephyr Reporter' }).click();
+    await page.getByRole('dialog', { name: 'Statistics' }).getByRole('table', { name: 'By author' }).getByRole('link', { name: 'Zephyr Reporter' }).click();
     await expect(page).toHaveURL(new RegExp(`\\?author=${authorId}$`));
   });
 

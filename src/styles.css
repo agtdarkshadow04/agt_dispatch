@@ -102,6 +102,31 @@ a.brand-lockup {
   transform: rotate(360deg) scale(1.15);
 }
 
+/* The Write button's own page is marked like a current link (#55). */
+.icon-link[aria-current='page'] {
+  color: #fff;
+}
+
+/* The Moderation button's count of what waits (#55): the accessible name carries it, so the badge is hidden. */
+.badge-button {
+  position: relative;
+}
+
+.header-badge {
+  position: absolute;
+  top: -0.55rem;
+  right: -0.7rem;
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  color: #000;
+  background: var(--agt-orange);
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
 .state-panel {
   margin-bottom: 1.5rem;
   padding: clamp(1.5rem, 4vw, 2.5rem);
@@ -417,6 +442,25 @@ a.brand-lockup {
   flex: 0 0 auto;
   display: block;
 }
+/* The Moderation and Statistics dialogs' title icons stand still: only Settings spins (#55). */
+.settings-modal-icon.static-icon {
+  animation: none;
+}
+
+/* The Moderation dialog's tabs (#55, plan §15.2). */
+.moderation-tabs {
+  padding: 0.75rem 1.25rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.moderation-tabs [aria-selected='true'] {
+  border-color: var(--agt-red);
+  color: #fff;
+  background: rgba(255, 5, 0, 0.18);
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -441,6 +485,9 @@ a.brand-lockup {
   }
 
   .header-actions {
+    /* Six buttons at the 2× text size wrap onto a second row rather than widen the page (#55, UI-12). */
+    max-width: 100%;
+    flex-wrap: wrap;
     gap: 0.9rem;
   }
 

@@ -255,3 +255,35 @@ export function SendIcon({ className }: Omit<IconProps, 'children'>) {
     </Icon>
   );
 }
+
+/** The header's Write button (#55): a pen over a line. */
+export function PenIcon({ className }: Omit<IconProps, 'children'>) {
+  return (
+    <Icon className={className}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </Icon>
+  );
+}
+
+/** The header's Moderation button (#55): a shield with a check. */
+export function ShieldCheckIcon({ className }: Omit<IconProps, 'children'>) {
+  return (
+    <Icon className={className}>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </Icon>
+  );
+}
+
+/** The header's Statistics button (#55): three bars. */
+export function ChartIcon({ className }: Omit<IconProps, 'children'>) {
+  return (
+    <Icon className={className}>
+      <path d="M3 3v18h18" />
+      <path d="M8 17v-5" />
+      <path d="M13 17V8" />
+      <path d="M18 17v-9" />
+    </Icon>
+  );
+}

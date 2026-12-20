@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { roleAtLeast } from './lib/api';
 import type { MemberSession, PublicSettings } from './lib/api';
 import { ApiError, apiRequest } from './lib/client';
 import { errorText } from './lib/errors';
 import { getMemberSession, memberSignOut } from './lib/memberApi';
 import type { ArticleCounts } from './lib/articles';
 import { getArticleCounts } from './lib/writingApi';
-import { pageHref, searchHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
-import type { PageName, View } from './lib/pages';
+import { dialogOfView, moderationTabs, pageHref, searchHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
+import type { HeaderDialog, ModerationTab, PageName, View } from './lib/pages';
 import { emptySearch } from './lib/articleSearch';
 import type { SearchFilters } from './lib/articleSearch';
 import { loadSettings, resolveTimeZone, saveSettings } from './lib/settings';
@@ -16,19 +15,19 @@ import { formatTranslation, getTranslations } from './translations';
 import { AccountDialog } from './components/AccountDialog';
 import { ArticlePage } from './components/ArticlePage';
 import { AuthorPage } from './components/AuthorPage';
-import { AllArticlesPage, DeletedArticlesPage, DeletionRequestsPage, MyArticlesPage, ReviewPage } from './components/ArticleLists';
-import { CategoriesPage } from './components/CategoriesPage';
+import { AllArticlesPage, DeletedArticlesPage, MyArticlesPage } from './components/ArticleLists';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { BugIcon, SettingsIcon, UserIcon } from './components/Icons';
+import { BugIcon, ChartIcon, PenIcon, SettingsIcon, ShieldCheckIcon, UserIcon } from './components/Icons';
 import { FrontPage } from './components/FrontPage';
 import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
+import { ModerationDialog } from './components/ModerationDialog';
 import { NavLink } from './components/NavLink';
 import { SettingsModal } from './components/SettingsModal';
 import { SearchPage } from './components/SearchPage';
 import { SignInPage } from './components/SignInPage';
 import { EmbedDialog } from './components/EmbedDialog';
-import { StatsPage } from './components/StatsPage';
+import { StatsDialog } from './components/StatsDialog';
 import { WritePage, canWrite } from './components/WritePage';
 import { MAX_IMAGE_BYTES } from './lib/uploads';
 
@@ -55,6 +54,8 @@ function App() {
   const [member, setMember] = useState<MemberSession | null | undefined>(undefined);
   const [showAccount, setShowAccount] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
+  /** The Moderation or Statistics dialog opened from the header (#55); a former page's link opens one through `view`. */
+  const [headerDialog, setHeaderDialog] = useState<HeaderDialog | null>(null);
   const [confirmSignOutEverywhere, setConfirmSignOutEverywhere] = useState(false);
   const [status, setStatus] = useState('');
   const [statusError, setStatusError] = useState('');
@@ -83,6 +84,7 @@ function App() {
   const navigate = useCallback((next: View) => {
     window.history.pushState(null, '', viewHref(next));
     nextWriteKey();
+    setHeaderDialog(null);
     setView(next);
     setStatus('');
     setStatusError('');
@@ -181,11 +183,34 @@ function App() {
   const supportUrl = linkOrNull(publicSettings.supportUrl);
   /** Who reads: the front page and articles load again when it changes (sign-in, sign-out, plan §3). */
   const readerKey = member ? `${member.id}:${member.securityLevel}` : member === null ? 'visitor' : 'pending';
-  const chiefEditor = member ? roleAtLeast(member.role, 'Chief Editor') : false;
   const onLoginPage = view.kind === 'page' && view.page === 'login';
   const writer = canWrite(member);
   const offsetMinutes = resolveTimeZone(settings.timeZone).offsetMinutes;
-  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'review', 'deletions', 'deleted', 'all-articles', 'images'].includes(view.page));
+  const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
+  const writingPage = view.kind === 'write' || (view.kind === 'page' && ['my-articles', 'deleted', 'all-articles', 'images'].includes(view.page));
+  // The header dialogs (#55, plan §15.2). A former page's link (`?page=review`, `deletions`, `categories`, `stats`)
+  // opens its dialog over the front page while the address keeps it; closing it goes to `/`.
+  const modTabs = member ? moderationTabs(member.role) : [];
+  const linkDialog = dialogOfView(view);
+  const linkAllowed = linkDialog?.kind === 'stats' || (linkDialog?.kind === 'moderation' && modTabs.includes(linkDialog.tab));
+  const dialog = linkDialog && linkAllowed ? linkDialog : headerDialog;
+  const closeDialog = () => {
+    setHeaderDialog(null);
+    if (linkDialog) {
+      window.history.replaceState(null, '', '/');
+      setView({ kind: 'home' });
+    }
+  };
+  const showTab = (tab: ModerationTab) => {
+    if (linkDialog) {
+      window.history.replaceState(null, '', pageHref(tab));
+      setView({ kind: 'page', page: tab });
+    } else {
+      setHeaderDialog({ kind: 'moderation', tab });
+    }
+  };
+  const moderationCount = (counts?.review ?? 0) + (counts?.deletionRequests ?? 0);
+  const moderationLabel = countLabel(translations.moderation, moderationCount);
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
     publicUrl: publicSettings.publicUrl,
@@ -210,7 +235,6 @@ function App() {
   ].filter((link): link is { href: string; label: string } => link.href !== null)
     .map((link) => ({ ...link, external: true }))
     .concat(hasFeed ? [{ href: '/api/articles.atom', label: translations.atomFeed, external: false }] : []);
-  const countLabel = (label: string, count: number | null | undefined) => (count ? formatTranslation(translations.countedLink, { label, count }) : label);
 
   return (
     <div className="app-shell">
@@ -230,6 +254,50 @@ function App() {
           </NavLink>
 
           <div className="header-actions">
+            {writer && (
+              <a
+                className="icon-link"
+                href={writeHref(null)}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  openWrite(null);
+                }}
+                aria-label={translations.writeArticle}
+                aria-current={view.kind === 'write' && view.id === null ? 'page' : undefined}
+                title={translations.writeArticle}
+              >
+                <PenIcon />
+              </a>
+            )}
+            {modTabs.length > 0 && (
+              <button
+                className="icon-link badge-button"
+                type="button"
+                onClick={() => setHeaderDialog({ kind: 'moderation', tab: modTabs[0] })}
+                aria-haspopup="dialog"
+                aria-expanded={dialog?.kind === 'moderation'}
+                aria-controls="moderation-dialog"
+                title={moderationLabel}
+              >
+                <ShieldCheckIcon />
+                {/* The name is this text, not an aria-label, so the visible count is part of it (WCAG 2.5.3). */}
+                <span className="sr-only">{moderationLabel}</span>
+                {moderationCount > 0 && <span className="header-badge" aria-hidden="true">{moderationCount}</span>}
+              </button>
+            )}
+            <button
+              className="icon-link"
+              type="button"
+              onClick={() => setHeaderDialog({ kind: 'stats' })}
+              aria-label={translations.statsHeading}
+              aria-haspopup="dialog"
+              aria-expanded={dialog?.kind === 'stats'}
+              aria-controls="stats-dialog"
+              title={translations.statsHeading}
+            >
+              <ChartIcon />
+            </button>
             {supportUrl && (
               <a
                 className="icon-link"
@@ -299,28 +367,16 @@ function App() {
         {statusError && <p className="error-note" role="alert">{statusError}</p>}
         {!onLoginPage && (
           <nav className="reading-nav" aria-label={translations.readingNav}>
-            <NavLink href="/" onNavigate={showHome} aria-current={view.kind === 'home' ? 'page' : undefined}>{translations.frontPageLink}</NavLink>
             <NavLink href={searchHref(emptySearch())} onNavigate={() => openSearch(emptySearch())}
               aria-current={view.kind === 'search' ? 'page' : undefined}>{translations.searchHeading}</NavLink>
-            <NavLink href={pageHref('stats')} onNavigate={() => openPage('stats')}
-              aria-current={view.kind === 'page' && view.page === 'stats' ? 'page' : undefined}>{translations.statsHeading}</NavLink>
           </nav>
         )}
         {writer && member && !onLoginPage && (
           <nav className="writing-nav" aria-label={translations.writingNav}>
-            <NavLink href={writeHref(null)} onNavigate={() => openWrite(null)} aria-current={view.kind === 'write' && view.id === null ? 'page' : undefined}>
-              {translations.writeArticle}
-            </NavLink>
             <NavLink href={pageHref('my-articles')} onNavigate={() => openPage('my-articles')}
               aria-current={view.kind === 'page' && view.page === 'my-articles' ? 'page' : undefined}>
               {countLabel(translations.myArticles, counts?.changesRequested)}
             </NavLink>
-            {counts?.review !== null && counts?.review !== undefined && (
-              <NavLink href={pageHref('review')} onNavigate={() => openPage('review')}
-                aria-current={view.kind === 'page' && view.page === 'review' ? 'page' : undefined}>
-                {countLabel(translations.reviewQueue, counts.review)}
-              </NavLink>
-            )}
             {counts?.review !== null && counts?.review !== undefined && (
               <NavLink href={pageHref('all-articles')} onNavigate={() => openPage('all-articles')}
                 aria-current={view.kind === 'page' && view.page === 'all-articles' ? 'page' : undefined}>
@@ -328,16 +384,10 @@ function App() {
               </NavLink>
             )}
             {counts?.deletionRequests !== null && counts?.deletionRequests !== undefined && (
-              <>
-                <NavLink href={pageHref('deletions')} onNavigate={() => openPage('deletions')}
-                  aria-current={view.kind === 'page' && view.page === 'deletions' ? 'page' : undefined}>
-                  {countLabel(translations.deletionRequests, counts.deletionRequests)}
-                </NavLink>
-                <NavLink href={pageHref('deleted')} onNavigate={() => openPage('deleted')}
-                  aria-current={view.kind === 'page' && view.page === 'deleted' ? 'page' : undefined}>
-                  {translations.deletedArticles}
-                </NavLink>
-              </>
+              <NavLink href={pageHref('deleted')} onNavigate={() => openPage('deleted')}
+                aria-current={view.kind === 'page' && view.page === 'deleted' ? 'page' : undefined}>
+                {translations.deletedArticles}
+              </NavLink>
             )}
           </nav>
         )}
@@ -353,12 +403,18 @@ function App() {
               setStatus(formatTranslation(translations.signedInAs, { name: signedIn.displayName }));
             }}
           />
-        ) : writingPage && member === undefined ? (
+        ) : (writingPage || linkDialog?.kind === 'moderation') && member === undefined ? (
           <p className="loading-note" role="status">{translations.loadingArticles}</p>
         ) : writingPage && (!writer || !listProps) ? (
           <section className="state-panel" aria-labelledby="writing-denied">
             <h1 id="writing-denied" tabIndex={-1}>{translations.writingUnavailableHeading}</h1>
             <p>{member ? translations.writingNotAllowed : translations.writingSignIn}</p>
+            {!member && <p><NavLink href={pageHref('login')} onNavigate={openSignIn}>{translations.signIn}</NavLink></p>}
+          </section>
+        ) : linkDialog?.kind === 'moderation' && !linkAllowed ? (
+          <section className="state-panel" aria-labelledby="moderation-denied">
+            <h1 id="moderation-denied" tabIndex={-1}>{translations.moderation}</h1>
+            <p>{member ? translations['error.forbidden'] : translations.moderationSignIn}</p>
             {!member && <p><NavLink href={pageHref('login')} onNavigate={openSignIn}>{translations.signIn}</NavLink></p>}
           </section>
         ) : view.kind === 'write' && member ? (
@@ -382,26 +438,16 @@ function App() {
           />
         ) : view.kind === 'page' && view.page === 'my-articles' && listProps ? (
           <MyArticlesPage key="mine" {...listProps} />
-        ) : view.kind === 'page' && view.page === 'review' && listProps ? (
-          <ReviewPage key="queue" {...listProps} />
-        ) : view.kind === 'page' && view.page === 'deletions' && listProps ? (
-          <DeletionRequestsPage key="deletions" {...listProps} />
         ) : view.kind === 'page' && view.page === 'deleted' && listProps ? (
           <DeletedArticlesPage key="deleted" {...listProps} />
         ) : view.kind === 'page' && view.page === 'all-articles' && listProps ? (
           <AllArticlesPage key="all" {...listProps} />
         ) : view.kind === 'page' && view.page === 'images' && listProps ? (
           <MyImagesPage translations={translations} locale={settings.locale} offsetMinutes={offsetMinutes} />
-        ) : view.kind === 'page' && view.page === 'categories' ? (
-          <CategoriesPage translations={translations} onHome={showHome} />
         ) : view.kind === 'search' ? (
           readerKey !== 'pending' && <SearchPage {...readingProps} filters={view.filters} readerKey={readerKey} onSearch={openSearch} />
         ) : view.kind === 'author' ? (
           readerKey !== 'pending' && <AuthorPage key={view.id} {...readingProps} id={view.id} readerKey={readerKey} onHome={showHome} />
-        ) : view.kind === 'page' && view.page === 'stats' ? (
-          readerKey !== 'pending' && (
-            <StatsPage readerKey={readerKey} translations={translations} locale={settings.locale} onSearch={openSearch} onOpenAuthor={openAuthor} />
-          )
         ) : view.kind === 'article' ? (
           readerKey !== 'pending' && (
             <ArticlePage
@@ -423,13 +469,6 @@ function App() {
             <section className="intro" aria-labelledby="page-heading">
               <h1 id="page-heading" ref={pageHeadingRef} tabIndex={-1}>{translations.pageHeading}</h1>
               <p>{translations.pageIntro}</p>
-              {chiefEditor && (
-                <p className="member-links">
-                  <NavLink href={pageHref('categories')} onNavigate={() => navigate({ kind: 'page', page: 'categories' })}>
-                    {translations.manageCategories}
-                  </NavLink>
-                </p>
-              )}
             </section>
 
             {readerKey === 'pending'
@@ -465,6 +504,27 @@ function App() {
           </p>
         </div>
       </footer>
+
+      {dialog?.kind === 'moderation' && member && (
+        <ModerationDialog
+          member={member}
+          tab={dialog.tab}
+          onTab={showTab}
+          counts={counts}
+          translations={translations}
+          locale={settings.locale}
+          offsetMinutes={offsetMinutes}
+          publicUrl={publicSettings.publicUrl}
+          onEdit={openWrite}
+          onChanged={refreshCounts}
+          onClose={closeDialog}
+        />
+      )}
+
+      {dialog?.kind === 'stats' && readerKey !== 'pending' && (
+        <StatsDialog readerKey={readerKey} translations={translations} locale={settings.locale} onSearch={openSearch}
+          onOpenAuthor={openAuthor} onClose={closeDialog} />
+      )}
 
       {showEmbed && (
         <EmbedDialog translations={translations} locale={settings.locale} publicUrl={publicSettings.publicUrl}

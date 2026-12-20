@@ -11,20 +11,18 @@ import { categoryNameError, civilizationNameError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
 import { ConfirmDialog } from './ConfirmDialog';
-import { NavLink } from './NavLink';
 import { TextField } from './TextField';
 
-interface CategoriesPageProps {
+interface CategoriesPanelProps {
   translations: Translations;
-  onHome: () => void;
 }
 
 /**
- * Category management for Chief Editors (`?page=categories`, plan §5.3): add, rename, reorder, retire and restore;
+ * Category management for Chief Editors (plan §5.3; the Moderation dialog's Categories tab since #55, which `?page=categories` opens): add, rename, reorder, retire and restore;
  * adding a civilization the directory lacks, offered at once, and deleting one added by hand that no article names. The
  * server decides who may (`403 forbidden`); every category change carries the category's version (`409 conflict`).
  */
-export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
+export function CategoriesPanel({ translations }: CategoriesPanelProps) {
   const [categories, setCategories] = useState<ManagedCategory[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [status, setStatus] = useState('');
@@ -40,7 +38,6 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   const [editName, setEditName] = useState('');
   const [editError, setEditError] = useState('');
   const [busy, setBusy] = useState(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   // After a move, the moved category's button to focus once the list is enabled again: while the request runs every
   // move button is disabled, which drops their focus, and a disabled button cannot take it back.
   const pendingFocus = useRef<{ id: string; by: -1 | 1 } | null>(null);
@@ -57,7 +54,6 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   }, [busy, categories]);
 
   useEffect(() => {
-    headingRef.current?.focus();
     const controller = new AbortController();
     getManagedCategories(controller.signal).then(setCategories).catch((caught: unknown) => {
       if (!controller.signal.aborted) setLoadError(errorText(caught, translations));
@@ -206,12 +202,8 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
   }
 
   return (
-    <section className="categories-page" aria-labelledby="categories-heading">
-      <p><NavLink href="/" onNavigate={onHome} className="back-link">{translations.backToFrontPage}</NavLink></p>
-      <div className="intro">
-        <h1 id="categories-heading" ref={headingRef} tabIndex={-1}>{translations.categoriesHeading}</h1>
-        <p>{translations.categoriesIntro}</p>
-      </div>
+    <div className="categories-page">
+      <p>{translations.categoriesIntro}</p>
       <div role="status">{status && <p className="success-note">{status}</p>}</div>
       {error && <p className="error-note" role="alert">{error}</p>}
       {loadError && <p className="error-note" role="alert">{loadError}</p>}
@@ -269,7 +261,7 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
           </ol>
 
           <form className="category-add" onSubmit={add} noValidate>
-            <h2>{translations.newCategory}</h2>
+            <h3>{translations.newCategory}</h3>
             <TextField
               label={label}
               value={newName}
@@ -283,7 +275,7 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
           </form>
 
           <form className="category-add" onSubmit={addCivilization} noValidate>
-            <h2>{translations.newCivilization}</h2>
+            <h3>{translations.newCivilization}</h3>
             <p>{translations.civilizationAddIntro}</p>
             <TextField
               label={translations.civilizationNameLabel}
@@ -299,7 +291,7 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
 
           {manual && (
             <section className="category-add" aria-labelledby="manual-civilizations-heading">
-              <h2 id="manual-civilizations-heading" ref={manualHeadingRef} tabIndex={-1}>{translations.manualCivilizationsHeading}</h2>
+              <h3 id="manual-civilizations-heading" ref={manualHeadingRef} tabIndex={-1}>{translations.manualCivilizationsHeading}</h3>
               <p>{translations.manualCivilizationsIntro}</p>
               {manual.length === 0 ? <p className="empty-note">{translations.manualCivilizationsEmpty}</p> : (
                 <ul className="category-list">
@@ -335,6 +327,6 @@ export function CategoriesPage({ translations, onHome }: CategoriesPageProps) {
           onCancel={() => setDeleting(null)}
         />
       )}
-    </section>
+    </div>
   );
 }
