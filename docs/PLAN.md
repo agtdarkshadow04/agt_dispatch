@@ -417,6 +417,9 @@ rows, the Front page link and the Manage categories link are removed.
   - **Deletion requests** (Chief Editors);
   - **Categories** (Chief Editors), the former Manage categories page.
 
+  Each queue tab shows its own count (`GET /api/member/articles/counts`, PR 2), so an Editor sees which queue waits,
+  not only the header button's total.
+
   A queue item closes the dialog and opens the article, where the review actions already are.
 - **Statistics:** the former Statistics page. A count closes the dialog and opens the article list filtered to it.
 - **Links:** `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` keep working and open the
@@ -452,23 +455,33 @@ One list replaces the front page, Search, My articles, All articles and Deleted,
   per-article routes do today. Each request is audited on its own. The result says what worked and what did not,
   for example "4 deleted, 1 changed by someone else".
 - **Rows:** a row opens the article. Below 760 px the table turns into cards, which keep their checkboxes.
+- **Sorting:** the Date, Title, Category and Author column headers sort the list, each way, with `aria-sort` on the
+  sorted column. The default stays newest first. Pinned articles stay at the top of Published whatever the sort. The
+  server sorts, through an allowlist of sort fields, and the API-8 cursors carry the sort, so paging stays stable.
+- **Remembered choices:** the reader's last scope and whether the search panel was open are kept in the
+  `agt_dispatch_settings` object (`src/lib/settings.ts`, FE-3). A link's scope or search always wins over them. A
+  remembered scope the member may no longer use, after a role change or signing out, falls back to Published.
 - **Links:** `/`, `?page=search&…`, `?page=my-articles`, `?page=all-articles` and `?page=deleted` keep working and
   open the list with that scope or search (FE-4).
 
 ### 15.4 Server changes
 
+The list routes (`GET /api/articles/front-page`, `/older`, `/search` and `GET /api/member/articles`) take an optional
+`sort` (`date`, `title`, `category`, `author`) and `order` (`asc`, `desc`), each a new optional parameter (VER-4).
+
 `GET /api/member/articles/export` takes an optional `ids` (UUIDs, at most `news.pageSize` × 4). Without it, it
 exports what it does today. With it, it exports those articles, but only the ones the caller may export now; an
 ID they may not export is left out, exactly like an unknown one. A new route,
 `GET /api/member/articles/{id}/export`, downloads one article's `.md`, with the same rules and audited as a
-download. Nothing else changes on the server: bulk actions use the existing per-article routes.
+download. Bulk actions need no new route: they use the existing per-article routes.
 
 ### 15.5 Pull requests
 
 | PR | Contents |
 | --- | --- |
 | 1. Header and dialogs | §15.1 and §15.2, including the removed navigation, with browser tests at every width |
-| 2. Article list | §15.3 and §15.4, with server tests for the export rules and browser tests for scopes, selection, bulk actions, export and the old links |
+| 2. Article list | §15.3 and §15.4, with server tests for the export rules, the sort allowlist and sorted cursors, and browser tests for scopes, selection, bulk actions, export, sorting, the remembered choices and the old links; the Moderation tabs' own counts (§15.2) |
 | 3. Spec 9.0.0 | Once the spec is released: the new pinned spec and base stylesheet, the UI-17 classes, Bug report after Account, the UI-17 browser test (SPEC-3) |
 
-The remaining issues are discussed before any of these PRs opens.
+Later, each as its own issue: a feed per category or civilization, Ctrl+S and a word count in the editor, a table of
+contents with heading links, image captions, and related articles.
