@@ -221,6 +221,9 @@ load them from their hosts (SEC-14).
 | **Atom feed** | `/api/articles.atom` | The latest level-0 articles (RFC 4287), absolute links on `site.publicUrl`; `404` without it (as HTF's feed) |
 | Writing pages | `?page=write`, `?page=my-articles`, `?page=review`, `?page=deletions`, `?page=deleted` | The form with preview, the author's list, the Editors' queue, the Chief Editors' deletion requests and deleted articles |
 
+1.3.0 replaces the front page and the list pages with one article list, and the queues and statistics with dialogs;
+every link above keeps working (§15).
+
 **Share links** on every level-0 article open X, Reddit, Facebook or Bluesky with the title and URL filled in, plus
 **Copy link**. The URL is built on `site.publicUrl`, which `GET /api/settings/public` returns as `publicUrl` (CFG-10),
 or on `location.origin` when it is not set. They are plain `<a target="_blank" rel="noopener noreferrer">` links built
@@ -385,3 +388,87 @@ Steps 7–10 can run in parallel once their dependencies are done.
 ## 14. Open questions
 
 None blocking. Raise new questions in the sub-issue they belong to.
+
+## 15. 1.3.0: layout (#55)
+
+Agreed with the maintainer in #55. The app's navigation rows, the Front page link and the list pages give way to
+header buttons, two dialogs and one article list. It ships as **1.3.0** (VER-4): no route, link or field goes away,
+and the export route only gains a parameter.
+
+### 15.1 Header (spec UI-17)
+
+The header follows UI-17 from spec 9.0.0 (agtdarkshadow04/agt_webapp_specification#103). The brand lockup links home,
+which is the article list's Published scope. Left to right, the buttons are:
+
+| Button | Who | Opens |
+| --- | --- | --- |
+| **Write** | Reporters and above | The editor page (`?page=write`); it stays a page, not a dialog |
+| **Moderation** | Editors and above; a badge counts what waits for the member | The Moderation dialog (§15.2) |
+| **Statistics** | Everyone | The Statistics dialog (§15.2) |
+| **Account**, **Bug report**, **Settings** | Everyone (Account: Sign in for visitors) | As UI-17 says; the account button keeps the name and role |
+
+All six icons fit at 300 px with UI-17's sizes, so there is no overflow menu. The reading and writing navigation
+rows, the Front page link and the Manage categories link are removed.
+
+### 15.2 Dialogs
+
+- **Moderation** (`useDialog`, A11Y-2) has a tab for each queue the member's role allows:
+  - **Review queue** (Editors);
+  - **Deletion requests** (Chief Editors);
+  - **Categories** (Chief Editors), the former Manage categories page.
+
+  A queue item closes the dialog and opens the article, where the review actions already are.
+- **Statistics:** the former Statistics page. A count closes the dialog and opens the article list filtered to it.
+- **Links:** `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` keep working and open the
+  matching dialog or tab (FE-4).
+
+### 15.3 The article list
+
+One list replaces the front page, Search, My articles, All articles and Deleted, for visitors and members alike.
+
+- **Scopes:**
+
+  | Scope | Who | Lists |
+  | --- | --- | --- |
+  | **Published** (the default) | Everyone | The front page's articles, pinned article first, paged with **Older articles** |
+  | **My articles** | Members | The member's own articles |
+  | **All articles** | Editors and above | Every article, with its status filter (#42) |
+  | **Deleted** | Chief Editors | Deleted articles |
+- **Toolbar:** the scope switch, then a **Search** button. It opens the search fields (words, dates, category,
+  civilization), which are closed by default and open when a search is active. Then **Import** (members), then the
+  actions for the selected articles.
+- **Selection:** members get a checkbox on each row and a checkbox in the header that selects the page's rows; a
+  live region (`role="status"`) says how many are selected. Visitors get no checkboxes.
+- **Actions:** only those the member's role and the scope allow:
+
+  | Action | Articles |
+  | --- | --- |
+  | Edit, Request deletion | One only |
+  | Submit, Withdraw, Unpublish, Republish, Delete, Restore | One or more |
+  | Export | One or more: a single article downloads as `.md`, several as a ZIP |
+
+  Each action shows how many of the selected articles it applies to. A bulk change asks first in a confirmation
+  dialog that names those counts, then sends one request per article, each with that article's `version`, as the
+  per-article routes do today. Each request is audited on its own. The result says what worked and what did not,
+  for example "4 deleted, 1 changed by someone else".
+- **Rows:** a row opens the article. Below 760 px the table turns into cards, which keep their checkboxes.
+- **Links:** `/`, `?page=search&…`, `?page=my-articles`, `?page=all-articles` and `?page=deleted` keep working and
+  open the list with that scope or search (FE-4).
+
+### 15.4 Server changes
+
+`GET /api/member/articles/export` takes an optional `ids` (UUIDs, at most `news.pageSize` × 4). Without it, it
+exports what it does today. With it, it exports those articles, but only the ones the caller may export now; an
+ID they may not export is left out, exactly like an unknown one. A new route,
+`GET /api/member/articles/{id}/export`, downloads one article's `.md`, with the same rules and audited as a
+download. Nothing else changes on the server: bulk actions use the existing per-article routes.
+
+### 15.5 Pull requests
+
+| PR | Contents |
+| --- | --- |
+| 1. Header and dialogs | §15.1 and §15.2, including the removed navigation, with browser tests at every width |
+| 2. Article list | §15.3 and §15.4, with server tests for the export rules and browser tests for scopes, selection, bulk actions, export and the old links |
+| 3. Spec 9.0.0 | Once the spec is released: the new pinned spec and base stylesheet, the UI-17 classes, Bug report after Account, the UI-17 browser test (SPEC-3) |
+
+The remaining issues are discussed before any of these PRs opens.
