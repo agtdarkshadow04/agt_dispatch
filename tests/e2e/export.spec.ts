@@ -119,9 +119,9 @@ test('a reader downloads an article as Markdown with absolute image links', asyn
   expect(markdown).toContain(`---\n\nThe survey is done.\n\n![The map](${BASE}${imageUrl})`);
 });
 
-// Since #55 members export from the article list: one selected article downloads as `.md`, several as a ZIP.
+// Since #55 members export from the article list: selected articles' Export downloads one as `.md`, several as a ZIP.
 const row = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
-const exportButton = (page: Page) => page.locator('.selection-actions').getByRole('button', { name: /^Export/ });
+const exportButton = (page: Page) => page.locator('.action-bar').getByRole('button', { name: /^Export/ });
 
 test('a Reporter exports a draft as Markdown and their own articles as a ZIP', async ({ page }) => {
   await signInAs(page.request, reporter);
@@ -140,7 +140,7 @@ test('a Reporter exports a draft as Markdown and their own articles as a ZIP', a
   expect(markdown).not.toContain('published:');
 
   await row(page, published).check();
-  await expect(exportButton(page)).toHaveText('Export (2)');
+  await expect(exportButton(page)).toHaveAccessibleName('Export (2)');
   const [zip] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
   expect(zip.suggestedFilename()).toMatch(/^dispatch-articles-\d{4}-\d{2}-\d{2}\.zip$/);
   await expect(page.getByRole('status').filter({ hasText: 'The export was downloaded.' })).toBeVisible();

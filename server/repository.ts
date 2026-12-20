@@ -1038,6 +1038,67 @@ export function listManagedArticles(db: Db, scope: ArticleScope, options: { limi
 }
 
 /**
+ * The statuses of the article list's Status filter (#55, plan §15.3), each with its condition. `proposed` is a published
+ * article whose proposed edit waits for review, `deletion_requested` one with an open deletion request; only `deleted`
+ * lists deleted articles. The map is the allowlist: a request's text never reaches the SQL.
+ */
+export const LIST_STATUS_CONDITIONS = {
+  draft: "a.deleted_at IS NULL AND a.status = 'draft'",
+  submitted: "a.deleted_at IS NULL AND a.status = 'submitted'",
+  changes_requested: "a.deleted_at IS NULL AND a.status = 'changes_requested'",
+  rejected: "a.deleted_at IS NULL AND a.status = 'rejected'",
+  scheduled: "a.deleted_at IS NULL AND a.status = 'scheduled'",
+  published: "a.deleted_at IS NULL AND a.status = 'published'",
+  unpublished: "a.deleted_at IS NULL AND a.status = 'unpublished'",
+  proposed: "a.deleted_at IS NULL AND a.status = 'published' AND r.status = 'submitted'",
+  deletion_requested: 'a.deleted_at IS NULL AND d.id IS NOT NULL',
+  deleted: 'a.deleted_at IS NOT NULL',
+} as const;
+export type ListStatus = keyof typeof LIST_STATUS_CONDITIONS;
+
+/**
+ * A page of the article list (#55, plan §15.3) and how many articles match in all. A member sees, within their level:
+ * their own articles; every article but other members' drafts from Editor up; deleted ones as Chief Editors, and only
+ * when `statuses` asks for them; and the published articles they can read. `statuses` (any of them), `mine` and the
+ * search `filters` narrow it. Pinned articles first, then by `sort`, the ID breaking ties (API-8).
+ */
+export function listArticleRecords(db: Db, options: {
+  memberId: string; maxLevel: number; editor: boolean; chief: boolean; statuses: ListStatus[]; mine: boolean;
+  filters: ArticleFilters; sort: ListSort; after: SortedPosition | null; limit: number;
+}): { items: ArticleRecord[]; next: SortedPosition | null; total: number } {
+  const { filters, sort, after, limit } = options;
+  const visible = `${ARTICLE_LEVEL} <= @maxLevel AND ((a.deleted_at IS NULL AND (a.author_id = @memberId
+    OR a.status = 'published' OR (@editor = 1 AND a.status <> 'draft'))) OR (@chief = 1 AND a.deleted_at IS NOT NULL))`;
+  const status = options.statuses.length > 0
+    ? `(${options.statuses.map((name) => `(${LIST_STATUS_CONDITIONS[name]})`).join(' OR ')})`
+    : 'a.deleted_at IS NULL';
+  const { where, params } = filterConditions(filters);
+  const condition = [visible, status, ...(options.mine ? ['a.author_id = @memberId'] : []), ...where].join(' AND ');
+  const values = { ...params, memberId: options.memberId, maxLevel: options.maxLevel, editor: options.editor ? 1 : 0, chief: options.chief ? 1 : 0 };
+  const countSql = `SELECT count(*) AS n ${RECORD_FROM} WHERE ${condition}`;
+  const total = (db.prepare(countSql).get(bind(countSql, values)) as { n: number }).n;
+  const key = SORT_KEYS[sort.sort];
+  const pinned = '(a.pinned = 1 AND a.deleted_at IS NULL)';
+  const direction = sort.order === 'asc' ? 'ASC' : 'DESC';
+  const beyond = sort.order === 'asc' ? '>' : '<';
+  const page = after
+    ? ` AND (${pinned} < @afterPinned OR (${pinned} = @afterPinned AND (${key} ${beyond} @afterKey OR (${key} = @afterKey AND a.id ${beyond} @afterId))))`
+    : '';
+  const sql = `${RECORD_SELECT}, ${key} AS sort_key, ${pinned} AS sort_pinned ${RECORD_FROM} WHERE ${condition}${page}
+    ORDER BY sort_pinned DESC, sort_key ${direction}, a.id ${direction} LIMIT @take`;
+  const rows = db.prepare(sql).all(bind(sql, {
+    ...values, take: limit + 1, ...(after ? { afterPinned: after.pinned, afterKey: after.key, afterId: after.id } : {}),
+  })) as (ArticleRecordRow & { sort_key: string; sort_pinned: number })[];
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items: items.map(toRecord),
+    next: rows.length > limit && last ? { pinned: last.sort_pinned, key: last.sort_key, id: last.id } : null,
+    total,
+  };
+}
+
+/**
  * The articles a Markdown export holds (#33), oldest release first. A member: their own articles within their level,
  * drafts included (the `mine` list), and with `published`, every article they can read (`READABLE`). The Admin: every
  * article but drafts and deleted ones (the Articles tab). Deleted articles are never exported. With `ids` (#55), only

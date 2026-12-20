@@ -1,40 +1,79 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  BULK_ACTIONS, bulkTargets, canExport, countOutcomes, headerCheckbox, keepSelected, restoredScope, scopeHref, scopeOfView, scopeView, scopesFor,
+  BULK_ACTIONS, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasListFilters, headerCheckbox,
+  keepSelected, layoutFor, legacyPageFilters, moderationFilters, statusesFor, statusesOf, statusText, staysListed,
 } from './articleList';
 import type { ManagedArticle } from './articles';
 import { ariaSort, defaultOrder, isDefaultSort, nextSort } from './articleSort';
-import { emptySearch } from './articleSearch';
-import { viewFromSearch, viewHref } from './pages';
+import { searchHref, viewFromSearch, viewHref } from './pages';
 
 const article = (id: string, extra: Partial<ManagedArticle> = {}) =>
-  ({ id, status: 'draft', deletedAt: null, author: { id: 'me', name: 'Me' }, actions: [], ...extra }) as unknown as ManagedArticle;
+  ({ id, status: 'draft', deletedAt: null, author: { id: 'me', name: 'Me' }, actions: [], revision: null, deletionRequest: null, ...extra }) as unknown as ManagedArticle;
 
-describe('the article list\'s scopes (#55, plan §15.3)', () => {
-  it('offers each role its scopes, Published first', () => {
-    assert.deepEqual(scopesFor(null), ['published']);
-    assert.deepEqual(scopesFor('Reader'), ['published']);
-    assert.deepEqual(scopesFor('Reporter'), ['published', 'mine']);
-    assert.deepEqual(scopesFor('Editor'), ['published', 'mine', 'all']);
-    assert.deepEqual(scopesFor('Chief Editor'), ['published', 'mine', 'all', 'deleted']);
+describe('the article list\'s filters (#55, plan §15.3)', () => {
+  it('offers each role its statuses', () => {
+    assert.deepEqual(statusesFor(null), []);
+    assert.deepEqual(statusesFor('Reader'), []);
+    assert.deepEqual(statusesFor('Reporter'), ['draft', 'submitted', 'changes_requested', 'rejected', 'scheduled', 'published', 'unpublished']);
+    assert.deepEqual(statusesFor('Editor').slice(-1), ['proposed']);
+    assert.deepEqual(statusesFor('Chief Editor').slice(-3), ['proposed', 'deletion_requested', 'deleted']);
   });
 
-  it('keeps the former pages\' links as the scopes\' addresses (FE-4)', () => {
-    for (const scope of ['published', 'mine', 'all', 'deleted'] as const) {
-      assert.equal(scopeOfView(viewFromSearch(scopeHref(scope).replace(/^\//, ''))), scope);
-      assert.equal(viewHref(scopeView(scope)), scopeHref(scope));
-    }
-    assert.equal(scopeHref('mine'), '?page=my-articles');
-    assert.equal(scopeOfView({ kind: 'search', filters: emptySearch() }), 'published');
-    assert.equal(scopeOfView({ kind: 'page', page: 'images' }), null);
-    assert.equal(scopeOfView({ kind: 'article', id: 'x' }), null);
+  it('reads statuses in the filter\'s order, each once, known ones only', () => {
+    assert.deepEqual(statusesOf('deleted, draft,nonsense,draft'), ['draft', 'deleted']);
+    assert.equal(statusText(['deleted', 'submitted']), 'submitted,deleted');
+    assert.deepEqual(statusesOf(''), []);
   });
 
-  it('falls back to Published for a remembered scope the reader may no longer use', () => {
-    assert.equal(restoredScope('deleted', 'Chief Editor'), 'deleted');
-    assert.equal(restoredScope('deleted', 'Editor'), 'published');
-    assert.equal(restoredScope('mine', null), 'published');
+  it('drops what the reader\'s role does not get', () => {
+    const asked = { ...emptyFilters(), status: 'draft,proposed,deleted', author: 'me', q: 'x' };
+    assert.deepEqual(allowedFilters(asked, 'Editor'), { ...asked, status: 'draft,proposed' });
+    assert.deepEqual(allowedFilters(asked, 'Reader'), { ...asked, status: '', author: '' });
+    assert.deepEqual(allowedFilters(asked, null), { ...asked, status: '', author: '' });
+  });
+
+  it('counts the active filters for the badge; words have their own field', () => {
+    assert.equal(activeFilterCount(emptyFilters()), 0);
+    assert.equal(activeFilterCount({ ...emptyFilters(), q: 'words', from: '2026-01-01', status: 'draft,submitted', author: 'me' }), 4);
+    assert.equal(hasListFilters({ ...emptyFilters(), q: 'words' }), true);
+  });
+
+  it('sends Moderation to what waits for the member', () => {
+    assert.equal(moderationFilters('Editor').status, 'submitted,proposed');
+    assert.equal(moderationFilters('Chief Editor').status, 'submitted,proposed,deletion_requested');
+  });
+
+  it('keeps the former list pages\' links (FE-4)', () => {
+    assert.deepEqual(viewFromSearch('?page=my-articles'), { kind: 'search', filters: { ...emptyFilters(), author: 'me' } });
+    assert.deepEqual(viewFromSearch('?page=deleted'), { kind: 'search', filters: { ...emptyFilters(), status: 'deleted' } });
+    assert.deepEqual(viewFromSearch('?page=review'), { kind: 'search', filters: { ...emptyFilters(), status: 'submitted,proposed' } });
+    assert.deepEqual(viewFromSearch('?page=deletions'), { kind: 'search', filters: { ...emptyFilters(), status: 'deletion_requested' } });
+    assert.deepEqual(legacyPageFilters('all-articles'), emptyFilters());
+    assert.equal(legacyPageFilters('images'), null);
+    assert.equal(searchHref(emptyFilters()), '/');
+    const filtered = { ...emptyFilters(), status: 'draft,submitted', author: 'me', q: 'eissentam' };
+    assert.equal(searchHref(filtered), '?page=search&q=eissentam&status=draft%2Csubmitted&author=me');
+    assert.deepEqual(viewFromSearch(viewHref({ kind: 'search', filters: filtered })), { kind: 'search', filters: filtered });
+  });
+
+  it('shows the Feed to visitors and the List to members, unless the reader chose, and the List for member filters', () => {
+    assert.equal(layoutFor(undefined, false, emptyFilters()), 'feed');
+    assert.equal(layoutFor('auto', true, emptyFilters()), 'list');
+    assert.equal(layoutFor('feed', true, emptyFilters()), 'feed');
+    assert.equal(layoutFor('list', false, emptyFilters()), 'list');
+    assert.equal(layoutFor('feed', true, { ...emptyFilters(), q: 'x' }), 'feed');
+    assert.equal(layoutFor('feed', true, { ...emptyFilters(), author: 'me' }), 'list');
+  });
+
+  it('keeps a changed article listed only while it matches the Status filter', () => {
+    const filters = (status: string) => ({ ...emptyFilters(), status });
+    assert.equal(staysListed(article('a', { status: 'submitted' }), filters('')), true);
+    assert.equal(staysListed(article('a', { status: 'published' }), filters('submitted')), false);
+    assert.equal(staysListed(article('a', { status: 'published', revision: { status: 'submitted' } as ManagedArticle['revision'] }), filters('submitted,proposed')), true);
+    assert.equal(staysListed(article('a', { deletedAt: '2026-01-01T00:00:00.000Z' }), filters('')), false);
+    assert.equal(staysListed(article('a', { deletedAt: '2026-01-01T00:00:00.000Z' }), filters('deleted')), true);
+    assert.equal(staysListed(article('a', { status: 'published', deletionRequest: { status: 'open' } as ManagedArticle['deletionRequest'] }), filters('deletion_requested')), true);
   });
 });
 

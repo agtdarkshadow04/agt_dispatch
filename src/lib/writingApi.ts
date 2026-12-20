@@ -5,6 +5,9 @@
 import type { ArticleCounts, ArticleStatus, ManagedArticle, ManagedArticlePage, RevisionContent } from './articles';
 import { apiDownload, apiRequest } from './client';
 import type { ListSort } from './articleSort';
+import { statusesOf } from './articleList';
+import type { ListFilters } from './articleList';
+import { SEARCH_FILTER_KEYS } from './articleSearch';
 import type { FieldError } from './errors';
 
 export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted' | 'all';
@@ -53,6 +56,22 @@ export const listArticles = (scope: ListScope, cursor: string | null, signal?: A
     scope, ...(status ? { status } : {}), ...(sort ? { sort: sort.sort, order: sort.order } : {}), ...(cursor ? { cursor } : {}),
     ...(limit ? { limit: String(limit) } : {}),
   })}`, { signal });
+
+/**
+ * A page of the article list (#55, plan §15.3): the filters (already checked, FE-6) and `sort`, from `cursor` when
+ * given (API-8). The first page carries the `total`.
+ */
+export function listFilteredArticles(filters: ListFilters, sort: ListSort, cursor: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams({ scope: 'list' });
+  for (const key of SEARCH_FILTER_KEYS) if (filters[key].trim()) params.set(key, filters[key].trim());
+  const statuses = statusesOf(filters.status);
+  if (statuses.length > 0) params.set('statuses', statuses.join(','));
+  if (filters.author === 'me') params.set('author', 'me');
+  params.set('sort', sort.sort);
+  params.set('order', sort.order);
+  if (cursor) params.set('cursor', cursor);
+  return apiRequest<ManagedArticlePage>(`/api/member/articles?${params}`, { signal });
+}
 
 /** The article list's Export (#55): one article as `.md`, or several as a ZIP; the server leaves out any the member may not export. */
 export const exportArticles = (ids: string[]) => (ids.length === 1

@@ -119,7 +119,7 @@ test('a Reporter inserts an image and uploads a cover, and the published article
   await expectNoScroll(page, 'the write page with a cover');
 
   await page.getByRole('button', { name: 'Submit for review' }).click();
-  await expect(page).toHaveURL(/\?page=my-articles$/);
+  await expect(page).toHaveURL(/\?page=search&author=me$/);
 
   // An Editor approves it at level 0, through the API: the review pages have their own tests.
   const editorRequest = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });

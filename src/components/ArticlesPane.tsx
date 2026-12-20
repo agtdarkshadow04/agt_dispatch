@@ -1,193 +1,372 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { FormEvent, MouseEvent, ReactNode, RefObject } from 'react';
 import type { MemberSession } from '../lib/api';
-import { roleAtLeast } from '../lib/api';
-import { BULK_ACTIONS, bulkTargets, canExport, countOutcomes, keepSelected, scopeHref, scopesFor } from '../lib/articleList';
-import type { BulkAction, BulkOutcome, ListScopeName } from '../lib/articleList';
-import { searchArticles } from '../lib/articleApi';
-import type { ArticleCounts, ArticleStatus, ManagedArticle, ManagedArticlePage } from '../lib/articles';
+import {
+  BULK_ACTIONS, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasAuthorFilter, hasListFilters,
+  isMine, keepSelected, layoutFor, statusesFor, statusesOf, statusText, staysListed,
+} from '../lib/articleList';
+import type { ArticleLayout, BulkAction, BulkOutcome, ListFilters, ListStatus } from '../lib/articleList';
+import { getCategories, getSearchChoices, searchArticles } from '../lib/articleApi';
+import type { SearchChoices } from '../lib/articleApi';
+import type { ManagedArticle } from '../lib/articles';
 import { formatReleaseDate } from '../lib/articles';
-import { DELETED_DAYS, MAX_NOTE_LENGTH } from '../lib/articleRules';
-import { hasSearchFilters, searchFilterErrors } from '../lib/articleSearch';
+import { MAX_NOTE_LENGTH } from '../lib/articleRules';
+import { SEARCH_LIMITS, hasSearchFilters, searchFilterErrors } from '../lib/articleSearch';
 import type { SearchFilters } from '../lib/articleSearch';
-import { DEFAULT_SORT, defaultOrder, isDefaultSort, nextSort } from '../lib/articleSort';
+import { DEFAULT_SORT, nextSort } from '../lib/articleSort';
 import type { ArticleSort, ListSort } from '../lib/articleSort';
-import { ApiError } from '../lib/client';
+import { ApiError, isAbortError } from '../lib/client';
 import { downloadBlob } from '../lib/download';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { articleHref, writeHref } from '../lib/pages';
 import type { ArticleTransition, RevisionAction } from '../lib/writingApi';
-import { exportArticles, memberSource } from '../lib/writingApi';
+import { exportArticles, getCivilizations, listFilteredArticles, memberSource } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
-import {
-  ACTION_OF, ALL_STATUSES, ASKS, ApproveDialog, ArticleBadges, ArticleDetails, PRIMARY, actionTexts, stays,
-} from './ArticleLists';
+import { ACTION_OF, ASKS, ApproveDialog, ArticleDetails, actionTexts } from './ArticleLists';
 import type { ListAction } from './ArticleLists';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ArticleTable, FrontPage, SelectAllBox, SortHeader } from './FrontPage';
 import type { ArticleListProps, ColumnSort, RowSelection } from './FrontPage';
 import { FormField } from './FormField';
-import { ImportDialog } from './ImportDialog';
+import {
+  DownloadIcon, EyeIcon, EyeOffIcon, FilterIcon, PenIcon, PinIcon, ReloadIcon, SearchIcon, SendIcon, TrashIcon, UndoIcon, XIcon,
+} from './Icons';
 import { NavLink } from './NavLink';
-import { SearchForm } from './SearchForm';
+import { PanelDialog } from './PanelDialog';
+import { RowMenu } from './RowMenu';
+import type { RowMenuItem } from './RowMenu';
+import { TextField } from './TextField';
 import { usePagedArticles } from './usePagedArticles';
 
 interface ArticlesPaneProps extends ArticleListProps {
-  scope: ListScopeName;
-  /** The search of the address bar (Published only). */
-  filters: SearchFilters;
+  /** The filters of the address bar (FE-4), as they are: those the reader's role does not get are dropped here. */
+  filters: ListFilters;
   member: MemberSession | null;
+  /** The Settings dialog's Article layout (plan §15.3). */
+  layout: ArticleLayout | undefined;
   /** Changes whenever the reader's level may have changed: the lists load again. */
   readerKey: string;
-  counts: ArticleCounts | null;
+  /** Changes after an import (the header's Import): the list loads again. */
+  reloadKey: number;
   offsetMinutes: number;
-  publicUrl: string | null;
-  /** Whether the search panel starts open (remembered, plan §15.3); a search in the address opens it anyway. */
-  searchOpen: boolean;
-  onSearchOpen: (open: boolean) => void;
-  onScope: (scope: ListScopeName) => void;
-  onSearch: (filters: SearchFilters) => void;
+  /** Applies filters: the address changes and the list loads. */
+  onFilters: (filters: ListFilters) => void;
   onEdit: (id: string | null) => void;
   onChanged: () => void;
   /** A status message from the page that sent the member here, e.g. after a submission. */
   initialMessage?: string;
 }
 
+type Toolbar = (count: number | null) => ReactNode;
+
+/** A Status filter's label in the reader's language. */
+function statusLabel(status: ListStatus, t: Translations): string {
+  if (status === 'proposed') return t['listStatus.proposed'];
+  if (status === 'deletion_requested') return t['listStatus.deletion_requested'];
+  if (status === 'deleted') return t.statusDeleted;
+  return t[`status.${status}`];
+}
+
+/** The categories and civilizations the Filters dialog offers: writers get every one, others those with a readable article. */
+function useFilterChoices(member: MemberSession | null, readerKey: string): SearchChoices | null {
+  const [choices, setChoices] = useState<SearchChoices | null>(null);
+  const writer = hasAuthorFilter(member?.role ?? null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = writer
+      ? Promise.all([getCategories(controller.signal), getCivilizations(controller.signal)])
+        .then(([categories, civilizations]) => ({ categories, civilizations }))
+      : getSearchChoices(controller.signal);
+    load.then(setChoices).catch((error: unknown) => {
+      // The filters work without the choices: words, dates and statuses still filter.
+      if (!isAbortError(error)) console.error('Unable to load the filter choices', error);
+    });
+    return () => controller.abort();
+  }, [readerKey, writer]);
+  return choices;
+}
+
 /**
- * The article list (#55, docs/PLAN.md §15.3): one pane for the front page, search, My articles, All articles and
- * Deleted. A toolbar holds the scope switch, the Search button (Published), Import (writers) and the actions for the
- * selected articles; members select rows with checkboxes; the Date, Article, Category and Author headers sort.
+ * The article list (#55, docs/PLAN.md §15.3): one list for every article, narrowed by filters. A slim toolbar holds
+ * the search field, the Filters button with its badge, a chip for each active filter and the number of articles;
+ * while articles are selected an action bar takes its place. The Feed layout is the original front page.
  */
 export function ArticlesPane(props: ArticlesPaneProps) {
-  const { scope, filters, member, readerKey, counts, translations: t, searchOpen, onSearchOpen, onScope, onSearch } = props;
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const importRef = useRef<HTMLButtonElement>(null);
-  const [importing, setImporting] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [importMessage, setImportMessage] = useState('');
-  const searching = hasSearchFilters(filters);
-  const [panelOpen, setPanelOpen] = useState(searchOpen || searching);
-  const writer = member !== null && roleAtLeast(member.role, 'Reporter');
-  const scopes = scopesFor(member?.role ?? null);
+  const { member, readerKey, translations: t, onFilters } = props;
+  const role = member?.role ?? null;
+  const filterKey = JSON.stringify(props.filters);
+  const filters = useMemo(() => allowedFilters(props.filters, role), [filterKey, role]);
+  const layout = layoutFor(props.layout, member !== null, filters);
+  const choices = useFilterChoices(member, readerKey);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButton = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { if (searching) setPanelOpen(true); }, [searching]);
-  // The list loads again after an import, which renders the toolbar anew: focus returns to Import afterwards (A11Y-2).
-  useEffect(() => { if (reload > 0) importRef.current?.focus(); }, [reload]);
-
-  // A new scope moves focus to its heading (A11Y-3); the page's first list keeps it where it is.
-  const firstScope = useRef(true);
-  useEffect(() => {
-    if (firstScope.current) {
-      firstScope.current = false;
-      if (scope === 'published' && !searching) return;
-    }
-    headingRef.current?.focus();
-  }, [scope]);
-
-  const headings: Record<ListScopeName, { title: string; intro: string }> = {
-    published: { title: t.pageHeading, intro: t.pageIntro },
-    mine: { title: t.myArticles, intro: t.myArticlesIntro },
-    all: { title: t.allArticles, intro: t.allArticlesIntro },
-    deleted: { title: t.deletedArticles, intro: formatTranslation(t.deletedIntro, { days: DELETED_DAYS }) },
-  };
-  const scopeLabel = (name: ListScopeName) => {
-    if (name === 'published') return t.scopePublished;
-    if (name === 'mine') return counts?.changesRequested ? formatTranslation(t.countedLink, { label: t.myArticles, count: counts.changesRequested }) : t.myArticles;
-    return name === 'all' ? t.allArticles : t.deletedArticles;
-  };
-
-  const togglePanel = () => {
-    setPanelOpen(!panelOpen);
-    onSearchOpen(!panelOpen);
-  };
-
-  const toolbar = (
-    <>
-      {scopes.length > 1 && (
-        <div className="scope-switch" role="group" aria-label={t.listScopes}>
-          {scopes.map((name) => (
-            <NavLink key={name} href={scopeHref(name)} onNavigate={() => onScope(name)} className="scope-link"
-              aria-current={name === scope ? 'page' : undefined}>{scopeLabel(name)}</NavLink>
-          ))}
-        </div>
-      )}
-      {scope === 'published' && (
-        <button type="button" className="button button-secondary" aria-expanded={panelOpen} aria-controls="article-search-panel" onClick={togglePanel}>
-          {t.searchHeading}
-        </button>
-      )}
-      {writer && (
-        <button ref={importRef} type="button" className="button button-secondary" onClick={() => setImporting(true)}>{t.importArticles}</button>
-      )}
-    </>
+  const toolbar: Toolbar = (count) => (
+    <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
+      filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)} />
   );
 
-  const { title, intro } = headings[scope];
   return (
     <section className="article-pane" aria-labelledby="list-heading">
-      <section className="intro">
-        <h1 id="list-heading" ref={headingRef} tabIndex={-1}>{title}</h1>
-        <p>{intro}</p>
-      </section>
-      {scope === 'published' && panelOpen && (
-        <div id="article-search-panel" className="search-panel">
-          <SearchForm id="article-search" translations={t} filters={filters} readerKey={readerKey} onSearch={onSearch} />
-        </div>
+      {layout === 'feed' ? (
+        <section className="intro">
+          <h1 id="list-heading" tabIndex={-1}>{t.pageHeading}</h1>
+          <p>{t.pageIntro}</p>
+        </section>
+      ) : (
+        <h1 id="list-heading" className="sr-only" tabIndex={-1}>{t.articlesHeading}</h1>
       )}
-      {scope === 'published' ? (
-        <PublishedList key={readerKey} {...props} toolbar={toolbar} />
-      ) : member && (
-        <ManagedTable key={`${scope}:${reload}`} {...props} scope={scope} member={member} toolbar={toolbar}
-          initialMessage={importMessage || props.initialMessage} />
+      {layout === 'list' && member ? (
+        <MemberList key={`${readerKey}:${props.reloadKey}`} {...props} member={member} filters={filters} toolbar={toolbar} />
+      ) : layout === 'feed' && !hasListFilters(filters) ? (
+        <>
+          <div className="list-toolbar">{toolbar(null)}</div>
+          <FrontPage {...props} />
+        </>
+      ) : (
+        <PublishedResults key={readerKey} {...props} filters={filters} toolbar={toolbar} />
       )}
-      {importing && member && (
-        <ImportDialog translations={t} locale={props.locale} maxLevel={member.securityLevel} publicUrl={props.publicUrl}
-          onClose={(imported) => {
-            setImporting(false);
-            importRef.current?.focus();
-            if (imported > 0) {
-              setImportMessage(formatTranslation(t.importedDrafts, { count: imported }));
-              setReload((current) => current + 1);
-              props.onChanged();
-            }
-          }} />
+      {filtersOpen && (
+        <FiltersDialog filters={filters} role={role} choices={choices} translations={t}
+          onApply={(next) => { setFiltersOpen(false); onFilters(next); }}
+          onClose={() => setFiltersOpen(false)} />
       )}
     </section>
   );
 }
 
-/** The selection's toolbar part: how many are selected, then the actions. */
-function SelectionBar({ count, translations: t, children }: { count: number; translations: Translations; children?: ReactNode }) {
+/**
+ * The toolbar (plan §15.3): the search field (the words), the Filters button with how many filters are active, a
+ * chip for each with a button that removes it, and the number of articles.
+ */
+function ListToolbar({ filters, choices, count, translations: t, onFilters, filtersButton, filtersOpen, onOpenFilters }: {
+  filters: ListFilters;
+  choices: SearchChoices | null;
+  count: number | null;
+  translations: Translations;
+  onFilters: (filters: ListFilters) => void;
+  filtersButton: RefObject<HTMLButtonElement | null>;
+  filtersOpen: boolean;
+  onOpenFilters: () => void;
+}) {
+  const [words, setWords] = useState(filters.q);
+  const [wordsError, setWordsError] = useState('');
+  // Words from the address bar (Back, Forward, a shared link) replace what was typed.
+  useEffect(() => { setWords(filters.q); setWordsError(''); }, [filters.q]);
+  const active = activeFilterCount(filters);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const problem = searchFilterErrors({ ...filters, q: words }).find((error) => error.field === 'q');
+    if (problem) {
+      setWordsError(fieldErrorText(problem, t.searchWords, t));
+      return;
+    }
+    setWordsError('');
+    onFilters({ ...filters, q: words.trim() });
+  };
+
+  const nameOf = (rows: { id: string; name: string }[] | undefined, id: string) => rows?.find((row) => row.id === id)?.name ?? t.searchCurrentChoice;
+  const chip = (name: string, value: string) => formatTranslation(t.filterChip, { name, value });
+  const chips: { key: string; text: string; without: ListFilters }[] = [];
+  if (isMine(filters)) chips.push({ key: 'author', text: chip(t.filterAuthor, t.authorMe), without: { ...filters, author: '' } });
+  for (const status of statusesOf(filters.status)) {
+    chips.push({
+      key: `status-${status}`, text: chip(t.filterStatus, statusLabel(status, t)),
+      without: { ...filters, status: statusText(statusesOf(filters.status).filter((other) => other !== status)) },
+    });
+  }
+  if (filters.from) chips.push({ key: 'from', text: chip(t.searchFrom, filters.from), without: { ...filters, from: '' } });
+  if (filters.to) chips.push({ key: 'to', text: chip(t.searchTo, filters.to), without: { ...filters, to: '' } });
+  if (filters.category) {
+    chips.push({ key: 'category', text: chip(t.columnCategory, nameOf(choices?.categories, filters.category)), without: { ...filters, category: '' } });
+  }
+  if (filters.civilization) {
+    chips.push({ key: 'civilization', text: chip(t.searchCivilization, nameOf(choices?.civilizations, filters.civilization)), without: { ...filters, civilization: '' } });
+  }
+  const filterLabel = active > 0 ? formatTranslation(t.filtersActive, { count: active }) : t.filtersButton;
+
   return (
-    <div className="selection-actions">
-      <span role="status" className="selection-count">{count > 0 ? formatTranslation(t.selectedCount, { count }) : ''}</span>
-      {count > 0 && children}
+    <div className="toolbar-row">
+      <form className="toolbar-search" role="search" aria-label={t.searchArticles} onSubmit={submit} noValidate>
+        <SearchIcon className="toolbar-search-icon" />
+        <input id="list-search" type="search" value={words} maxLength={SEARCH_LIMITS.q} placeholder={t.searchArticles}
+          aria-label={t.searchArticles} aria-invalid={wordsError ? true : undefined} aria-describedby={wordsError ? 'list-search-error' : undefined}
+          onChange={(event) => setWords(event.target.value)} />
+      </form>
+      <button ref={filtersButton} type="button" className="icon-button badge-button toolbar-filter" title={filterLabel}
+        aria-haspopup="dialog" aria-expanded={filtersOpen} aria-controls="filters-dialog" onClick={onOpenFilters}>
+        <FilterIcon />
+        {/* The name is this text, so the visible count is part of it (WCAG 2.5.3). */}
+        <span className="sr-only">{filterLabel}</span>
+        {active > 0 && <span className="header-badge" aria-hidden="true">{active}</span>}
+      </button>
+      {chips.length > 0 && (
+        <ul className="filter-chips" aria-label={t.activeFilters}>
+          {chips.map((each) => {
+            const remove = formatTranslation(t.removeFilter, { filter: each.text });
+            return (
+              <li key={each.key} className="filter-chip">
+                <span>{each.text}</span>
+                <button type="button" className="chip-remove" aria-label={remove} title={remove} onClick={() => onFilters(each.without)}>
+                  <XIcon />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <span className="toolbar-count" role="status">{count === null ? '' : formatTranslation(t.articleCount, { count })}</span>
+      {wordsError && <p id="list-search-error" className="error-note toolbar-error" role="alert">{wordsError}</p>}
     </div>
   );
 }
 
-/** Downloads the selected articles: one as `.md`, several as a ZIP (#55); reports in the list's live region. */
-function useExport(t: Translations) {
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
-  const [problem, setProblem] = useState('');
-  const run = async (ids: string[]) => {
-    setBusy(true);
-    setStatus(t.exportingArticles);
-    setProblem('');
-    try {
-      const { blob, fileName } = await exportArticles(ids);
-      downloadBlob(blob, fileName);
-      setStatus(t.articlesExported);
-    } catch (error) {
-      setStatus('');
-      setProblem(errorText(error, t));
-    } finally {
-      setBusy(false);
-    }
+/**
+ * The Filters dialog (plan §15.3): Author (writers), Status (the statuses the role gets), dates, category and
+ * civilization. Done applies them, checked first with the search's rules (FE-6); Clear all empties every one.
+ */
+function FiltersDialog({ filters, role, choices, translations: t, onApply, onClose }: {
+  filters: ListFilters;
+  role: MemberSession['role'] | null;
+  choices: SearchChoices | null;
+  translations: Translations;
+  onApply: (filters: ListFilters) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<ListFilters>(filters);
+  // A filter from the address that cannot be used shows its error at once (FE-6).
+  const [errors, setErrors] = useState(() => searchFilterErrors(filters));
+  const statuses = statusesFor(role);
+  const chosen = new Set(statusesOf(draft.status));
+  const labels: Record<keyof SearchFilters, string> = {
+    q: t.searchWords, from: t.searchFrom, to: t.searchTo, category: t.columnCategory, civilization: t.searchCivilization,
   };
-  return { busy, status, problem, run };
+  const errorOf = (field: keyof SearchFilters) => {
+    const error = errors.find((each) => each.field === field);
+    return error ? fieldErrorText(error, labels[field], t) : undefined;
+  };
+  const set = (field: keyof ListFilters, value: string) => setDraft((now) => ({ ...now, [field]: value }));
+  const toggleStatus = (status: ListStatus) => {
+    const next = new Set(chosen);
+    if (next.has(status)) next.delete(status); else next.add(status);
+    set('status', statusText(next));
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const found = searchFilterErrors(draft);
+    setErrors(found);
+    if (found.length === 0) onApply(draft);
+  };
+  const choice = (field: 'category' | 'civilization', rows: { id: string; name: string }[] | undefined) => {
+    const value = draft[field];
+    const known = rows?.some((row) => row.id === value) ?? false;
+    return (
+      <FormField label={labels[field]} error={errorOf(field)}>
+        {(control) => (
+          <select {...control} value={value} onChange={(change) => set(field, change.target.value)}>
+            <option value="">{t.searchAny}</option>
+            {value && !known && <option value={value}>{t.searchCurrentChoice}</option>}
+            {rows?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+          </select>
+        )}
+      </FormField>
+    );
+  };
+
+  return (
+    <PanelDialog id="filters-dialog" title={t.filtersHeading} icon={<FilterIcon className="settings-modal-icon static-icon" />}
+      closeLabel={t.closeFilters} onClose={onClose} className="filters-modal">
+      <form className="filters-form" onSubmit={submit} noValidate>
+        {hasAuthorFilter(role) && (
+          <fieldset className="segmented">
+            <legend>{t.filterAuthor}</legend>
+            {(['', 'me'] as const).map((value) => (
+              <label key={value || 'anyone'} className="segment">
+                <input type="radio" name="filter-author" value={value} checked={draft.author === value} onChange={() => set('author', value)} />
+                <span>{value ? t.authorMe : t.authorAnyone}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {statuses.length > 0 && (
+          <fieldset className="status-choices">
+            <legend>{t.filterStatus}</legend>
+            {statuses.map((status) => (
+              <label key={status} className="check-row">
+                <input type="checkbox" checked={chosen.has(status)} onChange={() => toggleStatus(status)} />
+                <span className={`status-dot status-${status}`} aria-hidden="true" />
+                <span>{statusLabel(status, t)}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div className="article-search-grid">
+          <TextField label={labels.from} type="date" value={draft.from} error={errorOf('from')} onChange={(change) => set('from', change.target.value)} />
+          <TextField label={labels.to} type="date" value={draft.to} error={errorOf('to')} onChange={(change) => set('to', change.target.value)} />
+          {choice('category', choices?.categories)}
+          {choice('civilization', choices?.civilizations)}
+        </div>
+        <div className="form-actions">
+          <button className="button button-secondary" type="button" onClick={() => { setErrors([]); setDraft({ ...emptyFilters(), q: draft.q }); }}>
+            {t.clearAllFilters}
+          </button>
+          <button className="button button-primary" type="submit">{t.applyFilters}</button>
+        </div>
+      </form>
+    </PanelDialog>
+  );
+}
+
+/**
+ * The published articles through search (plan §15.3): the Feed's search results, and the List of visitors, the
+ * pinned article first, sortable, with Show more articles. Nothing to select.
+ */
+function PublishedResults({ filters, toolbar, translations: t, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticlesPaneProps & { toolbar: Toolbar }) {
+  const [sort, setSort] = useState<ListSort>(DEFAULT_SORT);
+  const filterErrors = searchFilterErrors(filters);
+  const key = `${JSON.stringify(filters)}|${sort.sort}:${sort.order}`;
+  const { state, loadingMore, moreError, loadMore } = usePagedArticles(
+    key,
+    filterErrors.length === 0 ? (cursor, signal) => searchArticles(filters, cursor, signal, sort) : null,
+  );
+  const columnSort: ColumnSort = { current: sort, onSort: (column) => setSort(nextSort(sort, column)) };
+  const list = { translations: t, locale, showLevel, onOpenArticle, onOpenAuthor };
+  return (
+    <>
+      <div className="list-toolbar">{toolbar(state.kind === 'ready' ? state.first.total : null)}</div>
+      <section className="article-section" aria-labelledby="results-heading">
+        <h2 id="results-heading" className="sr-only">{hasSearchFilters(filters) ? t.searchResults : t.articlesHeading}</h2>
+        <div role="status">
+          {filterErrors.length === 0 && state.kind === 'loading' && <p className="loading-note">{t.loadingArticles}</p>}
+          {state.kind === 'ready' && state.first.total === 0 && <p className="empty-note">{t.searchNoResults}</p>}
+        </div>
+        {filterErrors.length > 0 && <p className="error-note" role="alert">{t.searchFixFilters}</p>}
+        {state.kind === 'error' && <p className="error-note" role="alert">{errorText(state.error, t)}</p>}
+        {state.kind === 'ready' && state.items.length > 0 && (
+          <ArticleTable {...list} articles={state.items} labelledBy="results-heading" sort={columnSort} showPinned />
+        )}
+        <div role="status">{loadingMore && <p className="loading-note">{t.loadingArticles}</p>}</div>
+        {moreError !== null && <p className="error-note" role="alert">{errorText(moreError, t)}</p>}
+        {state.kind === 'ready' && state.cursor && (
+          <button className="button button-secondary" type="button" onClick={() => void loadMore()} disabled={loadingMore}>{t.showMoreArticles}</button>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** The bulk actions' verbs, icons and results ("4 deleted"). */
+function bulkTexts(t: Translations): Record<BulkAction, { label: string; done: string; danger: boolean; icon: ReactNode }> {
+  return {
+    submit: { label: t.submitForReview, done: t.bulkSubmitted, danger: false, icon: <SendIcon /> },
+    withdraw: { label: t.withdraw, done: t.bulkWithdrawn, danger: false, icon: <UndoIcon /> },
+    unpublish: { label: t.unpublish, done: t.bulkUnpublished, danger: true, icon: <EyeOffIcon /> },
+    republish: { label: t.republish, done: t.bulkRepublished, danger: false, icon: <EyeIcon /> },
+    delete: { label: t.deleteArticle, done: t.bulkDeleted, danger: true, icon: <TrashIcon /> },
+    restore: { label: t.restoreArticle, done: t.bulkRestored, danger: false, icon: <ReloadIcon /> },
+  };
 }
 
 function useSelection() {
@@ -209,98 +388,29 @@ function useSelection() {
   return { selected, setSelected, selection };
 }
 
+/** The view an article's details are written for: the author's own, the review queue's, the Deleted list's or any. */
+const detailsView = (article: ManagedArticle, memberId: string) => (article.author.id === memberId ? 'mine'
+  : article.deletedAt ? 'deleted'
+    : article.status === 'submitted' || article.revision?.status === 'submitted' ? 'queue' : 'all');
+
+/** Whether a click landed on something of its own (a link, a button, a check box, a menu), not on the row. */
+const ownTarget = (event: MouseEvent) => (event.target as HTMLElement).closest('a, button, input, select, textarea, label, [role="menu"]') !== null;
+
 /**
- * Published (plan §15.3): with the default sort and no search, the front page (pinned article, latest news, Older
- * articles); with a search or another sort, every published article the reader may read through the search route, the
- * pinned one first. Members select rows to export them.
+ * The members' List (plan §15.3): every article they may see, filtered and sorted by the server, with a check box on
+ * each row; clicking a row selects it. Each row has Edit and a More actions menu (every other action the article
+ * allows, Export as Markdown and Details). While articles are selected, the action bar's icon buttons offer the bulk
+ * actions, each with how many of them it applies to, asked first and sent one request per article with its version.
  */
-function PublishedList({ filters, member, readerKey, toolbar, ...list }: ArticlesPaneProps & { toolbar: ReactNode }) {
-  const { translations: t } = list;
+function MemberList({
+  filters, member, toolbar, translations: t, locale, offsetMinutes, showLevel, onEdit, onChanged, onOpenArticle, initialMessage = '',
+}: ArticlesPaneProps & { member: MemberSession; toolbar: Toolbar }) {
   const [sort, setSort] = useState<ListSort>(DEFAULT_SORT);
-  const { selected, setSelected, selection } = useSelection();
-  const exporter = useExport(t);
-  const searching = hasSearchFilters(filters) || !isDefaultSort(sort);
-  const filterErrors = searchFilterErrors(filters);
-  const key = `${JSON.stringify(filters)}|${sort.sort}:${sort.order}`;
-  useEffect(() => { setSelected(new Set()); }, [key]);
-  const { state, loadingMore, moreError, loadMore } = usePagedArticles(
-    searching ? key : 'front',
-    searching && filterErrors.length === 0 ? (cursor, signal) => searchArticles(filters, cursor, signal, isDefaultSort(sort) ? null : sort) : null,
-  );
-  const columnSort: ColumnSort = { current: sort, onSort: (column) => setSort(nextSort(sort, column)) };
-  const rowSelection = member ? selection : undefined;
-
-  return (
-    <>
-      <div className="list-toolbar">
-        {toolbar}
-        {member && (
-          <SelectionBar count={selected.size} translations={t}>
-            <button type="button" className="button button-primary" disabled={exporter.busy} onClick={() => void exporter.run([...selected])}>
-              {formatTranslation(t.countedLink, { label: t.exportSelected, count: selected.size })}
-            </button>
-          </SelectionBar>
-        )}
-      </div>
-      <div role="status">{exporter.status && <p className="field-help">{exporter.status}</p>}</div>
-      {exporter.problem && <p className="error-note" role="alert">{exporter.problem}</p>}
-      {!searching ? (
-        <FrontPage readerKey={readerKey} {...list} selection={rowSelection} sort={columnSort} />
-      ) : (
-        <section className="article-section" aria-labelledby="results-heading">
-          <h2 id="results-heading">{hasSearchFilters(filters) ? t.searchResults : t.allPublished}</h2>
-          <div role="status">
-            {filterErrors.length === 0 && state.kind === 'loading' && <p className="loading-note">{t.loadingArticles}</p>}
-            {state.kind === 'ready' && (
-              <p className={state.first.total === 0 ? 'empty-note' : 'result-count'}>
-                {state.first.total === 0 ? t.searchNoResults : formatTranslation(t.searchCount, { count: state.first.total })}
-              </p>
-            )}
-          </div>
-          {filterErrors.length > 0 && <p className="error-note" role="alert">{t.searchFixFilters}</p>}
-          {state.kind === 'error' && <p className="error-note" role="alert">{errorText(state.error, t)}</p>}
-          {state.kind === 'ready' && state.items.length > 0 && (
-            <ArticleTable {...list} articles={state.items} labelledBy="results-heading" selection={rowSelection} sort={columnSort} showPinned />
-          )}
-          <div role="status">{loadingMore && <p className="loading-note">{t.loadingArticles}</p>}</div>
-          {moreError !== null && <p className="error-note" role="alert">{errorText(moreError, t)}</p>}
-          {state.kind === 'ready' && state.cursor && (
-            <button className="button button-secondary" type="button" onClick={() => void loadMore()} disabled={loadingMore}>{t.showMoreArticles}</button>
-          )}
-        </section>
-      )}
-    </>
-  );
-}
-
-/** The verb of each bulk action, and its result ("4 deleted"). */
-function bulkTexts(t: Translations): Record<BulkAction, { label: string; done: string; danger: boolean }> {
-  return {
-    submit: { label: t.submitForReview, done: t.bulkSubmitted, danger: false },
-    withdraw: { label: t.withdraw, done: t.bulkWithdrawn, danger: false },
-    unpublish: { label: t.unpublish, done: t.bulkUnpublished, danger: true },
-    republish: { label: t.republish, done: t.bulkRepublished, danger: false },
-    delete: { label: t.deleteArticle, done: t.bulkDeleted, danger: true },
-    restore: { label: t.restoreArticle, done: t.bulkRestored, danger: false },
-  };
-}
-
-/**
- * My articles, All articles and Deleted (plan §15.3): the scope's articles as rows with checkboxes, in the scope's own
- * order or sorted by a column. One selected article offers every action it allows and shows its details under its
- * row; several offer the bulk actions, each with how many of them it applies to, asked first and sent one request
- * per article with its version.
- */
-function ManagedTable({
-  scope, member, toolbar, translations: t, locale, offsetMinutes, onEdit, onChanged, onOpenArticle, initialMessage = '',
-}: ArticlesPaneProps & { member: MemberSession; toolbar: ReactNode; scope: Exclude<ListScopeName, 'published'> }) {
-  const listScope = scope;
-  const [status, setStatus] = useState<ArticleStatus | ''>('');
-  const [statuses, setStatuses] = useState<Record<string, number> | null>(null);
-  const [sort, setSort] = useState<ListSort | null>(null);
   const [articles, setArticles] = useState<ManagedArticle[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [message, setMessage] = useState(initialMessage);
   const [problem, setProblem] = useState('');
   const { selected, setSelected, selection } = useSelection();
@@ -308,45 +418,63 @@ function ManagedTable({
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
   const [approving, setApproving] = useState<ManagedArticle | null>(null);
+  const [details, setDetails] = useState<ManagedArticle | null>(null);
   const [bulk, setBulk] = useState<{ action: BulkAction; targets: ManagedArticle[] } | null>(null);
   const [working, setWorking] = useState(false);
-  const exporter = useExport(t);
+  const [exportStatus, setExportStatus] = useState('');
+  const [exportProblem, setExportProblem] = useState('');
+  const [generation, setGeneration] = useState(0);
   const { done, label, confirmText } = actionTexts(t);
   const bulkText = bulkTexts(t);
-  const source = useMemo(() => memberSource(listScope, status || null, sort), [listScope, status, sort]);
-  const [generation, setGeneration] = useState(0);
+  const source = useMemo(() => memberSource('mine'), []);
+  const filterErrors = searchFilterErrors(filters);
+  const filterKey = JSON.stringify(filters);
+  /** Aborted when the filters or the sort change, so a late page of the last list never lands in the new one. */
+  const requests = useRef<AbortController | null>(null);
 
   const latest = useRef(t);
   latest.current = t;
   const load = useCallback(async (cursor: string | null) => {
+    const controller = requests.current;
+    if (!controller) return;
     try {
-      const page: ManagedArticlePage = await source.list(cursor);
+      const page = await listFilteredArticles(filters, sort, cursor, controller.signal);
+      if (controller.signal.aborted) return;
       setArticles((current) => (cursor ? [...current, ...page.items] : page.items));
       setNextCursor(page.nextCursor);
-      if (page.statuses) setStatuses(page.statuses);
+      if (!cursor) setTotal(page.total ?? page.items.length);
     } catch (error) {
-      setProblem(errorText(error, latest.current));
+      if (!controller.signal.aborted) setProblem(errorText(error, latest.current));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
-  }, [source]);
+  }, [filterKey, sort]);
 
   useEffect(() => {
+    requests.current?.abort();
+    requests.current = new AbortController();
     setLoading(true);
     setArticles([]);
     setNextCursor(null);
+    setTotal(null);
     setSelected(new Set());
-    void load(null);
+    if (filterErrors.length === 0) void load(null);
+    else setLoading(false);
+    return () => requests.current?.abort();
   }, [load, generation]);
 
   const chosen = articles.filter((article) => selected.has(article.id));
-  const single = chosen.length === 1 ? chosen[0] : null;
-  const belongs = (article: ManagedArticle) => stays(listScope, article, status);
+  const drop = (id: string) => {
+    setArticles((current) => current.filter((item) => item.id !== id));
+    setSelected((current) => keepSelected(current, [...current].filter((other) => other !== id)));
+    setTotal((current) => (current === null ? current : current - 1));
+  };
   const replace = (updated: ManagedArticle) => {
-    setArticles((current) => (belongs(updated)
-      ? current.map((item) => (item.id === updated.id ? updated : item))
-      : current.filter((item) => item.id !== updated.id)));
-    if (!belongs(updated)) setSelected((current) => keepSelected(current, [...current].filter((id) => id !== updated.id)));
+    if (staysListed(updated, filters)) setArticles((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    else drop(updated.id);
   };
 
   const run = async (article: ManagedArticle, action: ListAction, text?: string) => {
@@ -355,8 +483,7 @@ function ManagedTable({
     try {
       if (action === 'discard') {
         await source.discard(article);
-        setArticles((current) => current.filter((item) => item.id !== article.id));
-        setSelected(new Set());
+        drop(article.id);
       } else if (action.startsWith('revision-')) {
         replace((await source.decideRevision(article, action.slice('revision-'.length) as RevisionAction, text)).article);
       } else {
@@ -393,6 +520,19 @@ function ManagedTable({
     void run(pending.article, pending.action, note);
   };
 
+  const runExport = async (ids: string[]) => {
+    setExportStatus(t.exportingArticles);
+    setExportProblem('');
+    try {
+      const { blob, fileName } = await exportArticles(ids);
+      downloadBlob(blob, fileName);
+      setExportStatus(t.articlesExported);
+    } catch (error) {
+      setExportStatus('');
+      setExportProblem(errorText(error, t));
+    }
+  };
+
   const runBulk = async () => {
     if (!bulk) return;
     const { action, targets } = bulk;
@@ -423,20 +563,9 @@ function ManagedTable({
     else setProblem(parts.join(t.listSeparator));
   };
 
-  const onSort = (column: ArticleSort) => setSort((current) => (current ? nextSort(current, column) : { sort: column, order: defaultOrder(column) }));
-  const columnSort: ColumnSort = { current: sort, onSort };
+  const columnSort: ColumnSort = { current: sort, onSort: (column: ArticleSort) => setSort((current) => nextSort(current, column)) };
   const exportable = chosen.filter((article) => canExport(article, member.id));
-  const exportButton = exportable.length > 0 && (
-    <button type="button" className="button button-secondary" disabled={exporter.busy} onClick={() => void exporter.run(exportable.map((article) => article.id))}>
-      {chosen.length === 1 ? t.exportSelected : formatTranslation(t.countedLink, { label: t.exportSelected, count: exportable.length })}
-    </button>
-  );
-
-  const singleActions = single ? single.actions.filter((action) => action in ACTION_OF).map((action) => ACTION_OF[action]) : [];
   const targets = bulkTargets(chosen);
-  const option = (text: string, count: number | undefined) => (statuses ? formatTranslation(t.countedLink, { label: text, count: count ?? 0 }) : text);
-  const total = statuses ? Object.values(statuses).reduce((sum, count) => sum + count, 0) : 0;
-  const empty = listScope === 'mine' ? t.noMyArticles : listScope === 'deleted' ? t.noDeletedArticles : status ? t.noArticlesWithStatus : t.noAllArticles;
   const ids = articles.map((article) => article.id);
 
   const titleOf = (article: ManagedArticle) => {
@@ -450,85 +579,135 @@ function ManagedTable({
     return <span className="article-link">{text}</span>;
   };
 
+  const menuItems = (article: ManagedArticle): RowMenuItem[] => {
+    const items: RowMenuItem[] = article.actions.filter((action) => action in ACTION_OF).map((action) => {
+      const listAction = ACTION_OF[action];
+      return { key: action, label: label(listAction, article), danger: ASKS[listAction]?.danger, onSelect: () => ask(article, listAction) };
+    });
+    if (canExport(article, member.id)) items.push({ key: 'export', label: t.downloadMarkdown, onSelect: () => void runExport([article.id]) });
+    if (article.events.length > 0) items.push({ key: 'details', label: t.articleDetailsAction, onSelect: () => setDetails(article) });
+    return items;
+  };
+
+  const countedButton = (key: string, text: string, count: number, icon: ReactNode, onClick: () => void, danger = false) => {
+    const name = formatTranslation(t.countedLink, { label: text, count });
+    return (
+      <button key={key} type="button" disabled={working} title={name} className={danger ? 'icon-button badge-button danger' : 'icon-button badge-button'} onClick={onClick}>
+        {icon}
+        {/* The name is this text, so the visible count is part of it (WCAG 2.5.3). */}
+        <span className="sr-only">{name}</span>
+        <span className="header-badge" aria-hidden="true">{count}</span>
+      </button>
+    );
+  };
+
+  const actionBar = (
+    <div className="toolbar-row action-bar">
+      <button type="button" className="icon-button" aria-label={t.clearSelection} title={t.clearSelection} onClick={() => setSelected(new Set())}>
+        <XIcon />
+      </button>
+      <span className="selection-count" role="status">{formatTranslation(t.selectedCount, { count: chosen.length })}</span>
+      <div className="action-icons" role="group" aria-label={t.selectionActions}>
+        {BULK_ACTIONS.filter((action) => targets[action].length > 0).map((action) => countedButton(
+          action, bulkText[action].label, targets[action].length, bulkText[action].icon,
+          () => setBulk({ action, targets: targets[action] }), bulkText[action].danger,
+        ))}
+        {exportable.length > 0 && countedButton('export', t.exportSelected, exportable.length, <DownloadIcon />,
+          () => void runExport(exportable.map((article) => article.id)))}
+      </div>
+    </div>
+  );
+
   return (
     <>
-      <div className="list-toolbar">
-        {toolbar}
-        {listScope === 'all' && (
-          <FormField label={t.statusFilter}>
-            {(field) => (
-              <select {...field} value={status} onChange={(event) => setStatus(event.target.value as ArticleStatus | '')}>
-                <option value="">{option(t.allStatuses, total)}</option>
-                {ALL_STATUSES.map((value) => (
-                  <option key={value} value={value}>{option(t[`status.${value}`], statuses?.[value])}</option>
-                ))}
-              </select>
-            )}
-          </FormField>
-        )}
-        <SelectionBar count={chosen.length} translations={t}>
-          {single ? (
-            <>
-              {(single.actions.includes('edit') || single.actions.includes('propose')) && (
-                <NavLink className="button button-secondary" href={writeHref(single.id)} onNavigate={() => onEdit(single.id)}>
-                  {single.actions.includes('edit') ? t.edit : single.revision ? t.editRevision : t.proposeEdit}
-                </NavLink>
-              )}
-              {singleActions.map((action) => (
-                <button key={action} type="button" disabled={working}
-                  className={PRIMARY.includes(action) ? 'button button-primary' : ASKS[action]?.danger ? 'button danger' : 'button button-secondary'}
-                  onClick={() => ask(single, action)}>
-                  {label(action, single)}
-                </button>
-              ))}
-              {exportButton}
-            </>
-          ) : (
-            <>
-              {BULK_ACTIONS.filter((action) => targets[action].length > 0).map((action) => (
-                <button key={action} type="button" disabled={working}
-                  className={bulkText[action].danger ? 'button danger' : 'button button-secondary'}
-                  onClick={() => setBulk({ action, targets: targets[action] })}>
-                  {formatTranslation(t.countedLink, { label: bulkText[action].label, count: targets[action].length })}
-                </button>
-              ))}
-              {exportButton}
-            </>
-          )}
-        </SelectionBar>
-      </div>
+      <div className="list-toolbar">{chosen.length > 0 ? actionBar : toolbar(loading ? null : total)}</div>
       <div role="status">
         {message && <p className="success-note">{message}</p>}
         {working && <p className="loading-note">{t.bulkWorking}</p>}
-        {exporter.status && <p className="field-help">{exporter.status}</p>}
+        {exportStatus && <p className="field-help">{exportStatus}</p>}
       </div>
       {problem && <p className="error-note" role="alert">{problem}</p>}
-      {exporter.problem && <p className="error-note" role="alert">{exporter.problem}</p>}
+      {exportProblem && <p className="error-note" role="alert">{exportProblem}</p>}
+      {filterErrors.length > 0 && <p className="error-note" role="alert">{t.searchFixFilters}</p>}
       <section className="article-section" aria-labelledby="managed-heading">
         <h2 id="managed-heading" className="sr-only">{t.articlesHeading}</h2>
-        {loading ? <p className="loading-note">{t.loadingArticles}</p> : articles.length === 0 ? (
-          <p className="empty-note">{empty}</p>
+        {loading ? <p className="loading-note" role="status">{t.loadingArticles}</p> : articles.length === 0 ? (
+          filterErrors.length === 0 && <p className="empty-note">{hasListFilters(filters) ? t.searchNoResults : t.noListArticles}</p>
         ) : (
-          <table className="article-table managed-table head-controls" aria-labelledby="managed-heading">
+          <table className="article-table list-table" aria-labelledby="managed-heading">
             <thead>
               <tr>
                 <th scope="col" className="select-cell"><SelectAllBox ids={ids} selection={selection} label={t.selectPage} /></th>
-                <SortHeader label={t.columnDate} column="date" sort={columnSort} />
                 <SortHeader label={t.columnArticle} column="title" sort={columnSort} />
+                <SortHeader label={t.columnDate} column="date" sort={columnSort} />
                 <SortHeader label={t.columnCategory} column="category" sort={columnSort} />
                 <SortHeader label={t.columnAuthor} column="author" sort={columnSort} />
+                <th scope="col" className="actions-cell"><span className="sr-only">{t.actionsColumn}</span></th>
               </tr>
             </thead>
             <tbody>
-              {articles.map((article) => (
-                <ManagedRow key={article.id} article={article} selection={selection} expanded={single?.id === article.id} title={titleOf(article)}
-                  translations={t} locale={locale} offsetMinutes={offsetMinutes} scope={listScope} />
-              ))}
+              {articles.map((article) => {
+                const isSelected = selection.selected.has(article.id);
+                const title = article.title || t.untitled;
+                const level = article.securityLevel ?? article.suggestedLevel;
+                const editable = article.deletedAt === null && (article.actions.includes('edit') || article.actions.includes('propose'));
+                const editLabel = formatTranslation(article.actions.includes('edit') ? t.editNamed : t.proposeEditNamed, { title });
+                return (
+                  <tr key={article.id} className={isSelected ? 'selected-row' : undefined}
+                    onClick={(event) => { if (!ownTarget(event)) selection.toggle(article.id); }}>
+                    <td className="select-cell">
+                      <input type="checkbox" className="row-checkbox" checked={isSelected}
+                        aria-label={formatTranslation(t.selectArticle, { title })} onChange={() => selection.toggle(article.id)} />
+                    </td>
+                    <td className="article-title-cell">
+                      <span className="row-title">
+                        {article.pinned && !article.deletedAt && (
+                          <span className="pin-mark" title={t.pinnedLabel}><PinIcon /><span className="sr-only">{t.pinnedLabel}</span></span>
+                        )}
+                        {titleOf(article)}
+                        <span className={`status-pill status-${article.deletedAt ? 'deleted' : article.status}`}>
+                          {article.deletedAt ? t.statusDeleted : t[`status.${article.status}`]}
+                        </span>
+                        {article.revision?.status === 'submitted' && <span className="status-pill status-proposed">{t['listStatus.proposed']}</span>}
+                        {article.deletionRequest?.status === 'open' && (
+                          <span className="status-pill status-deletion_requested">{t['listStatus.deletion_requested']}</span>
+                        )}
+                        {showLevel && (
+                          <span className="level-mark" title={formatTranslation(t.levelValue, { level })}>
+                            <span aria-hidden="true">{formatTranslation(t.levelShort, { level })}</span>
+                            <span className="sr-only">{formatTranslation(t.levelValue, { level })}</span>
+                          </span>
+                        )}
+                      </span>
+                      <span className="row-meta" aria-hidden="true">
+                        {formatReleaseDate(article.releaseDate, locale)} · {article.category.name}
+                      </span>
+                    </td>
+                    <td className="date-cell"><time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time></td>
+                    <td className="category-cell">{article.category.name}</td>
+                    <td className="author-cell">{article.author.name}</td>
+                    <td className="actions-cell">
+                      <div className="row-actions">
+                        {editable && (
+                          <NavLink href={writeHref(article.id)} onNavigate={() => onEdit(article.id)} className="icon-button" aria-label={editLabel} title={editLabel}>
+                            <PenIcon />
+                          </NavLink>
+                        )}
+                        <RowMenu label={formatTranslation(t.moreActions, { title })} items={menuItems(article)} />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
+        <div role="status">{loadingMore && <p className="loading-note">{t.loadingArticles}</p>}</div>
         {nextCursor && (
-          <p><button className="button button-secondary" type="button" onClick={() => void load(nextCursor)}>{t.loadMore}</button></p>
+          <p className="show-more">
+            <button className="button button-secondary" type="button" disabled={loadingMore}
+              onClick={() => { setLoadingMore(true); void load(nextCursor); }}>{t.showMoreArticles}</button>
+          </p>
         )}
       </section>
       {pending && (
@@ -561,46 +740,14 @@ function ManagedTable({
             onChanged();
           }} />
       )}
-    </>
-  );
-}
-
-/** One article's row, and under it, while it is the only one selected, its details. */
-function ManagedRow({ article, selection, expanded, title, translations: t, locale, offsetMinutes, scope }: {
-  article: ManagedArticle;
-  selection: RowSelection;
-  expanded: boolean;
-  title: ReactNode;
-  translations: Translations;
-  locale: string;
-  offsetMinutes: number;
-  scope: Exclude<ListScopeName, 'published'>;
-}) {
-  return (
-    <>
-      <tr className={selection.selected.has(article.id) ? 'selected-row' : undefined}>
-        <td className="select-cell">
-          <input type="checkbox" className="row-checkbox" checked={selection.selected.has(article.id)}
-            aria-label={formatTranslation(t.selectArticle, { title: article.title || t.untitled })} onChange={() => selection.toggle(article.id)} />
-        </td>
-        <td data-label={t.columnDate} className="article-dates">
-          <time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time>
-        </td>
-        <td data-label={t.columnArticle} className="article-title-cell">
-          {title}
-          <ArticleBadges article={article} translations={t} />
-        </td>
-        <td data-label={t.columnCategory}>{article.category.name}</td>
-        <td data-label={t.columnAuthor}>{article.author.name}</td>
-      </tr>
-      {expanded && (
-        <tr className="details-row">
-          <td colSpan={5}>
-            <div className="article-details">
-              <ArticleDetails article={article} view={scope} translations={t} locale={locale} offsetMinutes={offsetMinutes} headingLevel={2} />
-            </div>
-          </td>
-        </tr>
+      {details && (
+        <PanelDialog id="details-dialog" title={formatTranslation(t.articleDetailsHeading, { title: details.title || t.untitled })}
+          closeLabel={t.closeDetails} onClose={() => setDetails(null)}>
+          <div className="article-details">
+            <ArticleDetails article={details} view={detailsView(details, member.id)} translations={t} locale={locale}
+              offsetMinutes={offsetMinutes} headingLevel={2} />
+          </div>
+        </PanelDialog>
       )}
     </>
   );

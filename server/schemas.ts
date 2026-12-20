@@ -724,6 +724,7 @@ export const ManagedArticlePageSchema = Type.Object({
   statuses: Type.Optional(Type.Record(Type.String(), Type.Integer(), {
     description: 'Only with `scope=all` (#42): the articles of the list per status, whatever `status` filters.',
   })),
+  total: Type.Optional(Type.Integer({ description: 'Only with `scope=list` (#55): how many articles match in all.' })),
 });
 
 export const ArticleCountsSchema = Type.Object({
@@ -768,11 +769,27 @@ export const ExportQuery = Type.Object({
 }, { additionalProperties: false });
 
 export const ManagedArticleListQuery = Type.Object({
-  scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all')], {
+  scope: Type.Optional(Type.Union([
+    Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all'), Type.Literal('list'),
+  ], {
     description: '`mine` (default): the caller\'s own; `queue`: waiting for review, oldest first (Editors); `deletions`: open '
       + 'deletion requests (Chief Editors); `deleted`: the Deleted list (Chief Editors); `all`: every article but deleted ones '
-      + 'and other members\' drafts, last changed first (Editors, #42).',
+      + 'and other members\' drafts, last changed first (Editors, #42); `list` (#55): the article list, every article the '
+      + 'caller may see and every published one they can read, pinned first, newest first or by the sort asked for, with '
+      + '`total`, `statuses`, `author` and the search filters.',
   })),
+  statuses: Type.Optional(Type.String({
+    maxLength: 256,
+    description: 'Only with `scope=list`: statuses separated by commas, any of which an article must have: `draft`, `submitted`, '
+      + '`changes_requested`, `rejected`, `scheduled`, `published`, `unpublished`, `proposed` (a proposed edit waits for review; '
+      + 'Editors), `deletion_requested` and `deleted` (Chief Editors). Without it, every status but deleted.',
+  })),
+  author: Type.Optional(Type.Literal('me', { description: 'Only with `scope=list`: only the caller\'s own articles.' })),
+  q: searchText('Only with `scope=list`: words, as `GET /api/articles/search` takes them.', 400),
+  from: searchText('Only with `scope=list`: the first release date, YYYY-MM-DD.'),
+  to: searchText('Only with `scope=list`: the last release date, YYYY-MM-DD, not before `from`.'),
+  category: searchText('Only with `scope=list`: a category ID.'),
+  civilization: searchText('Only with `scope=list`: a civilization ID.'),
   status: Type.Optional(Type.Union([
     Type.Literal('draft'), Type.Literal('submitted'), Type.Literal('changes_requested'), Type.Literal('rejected'),
     Type.Literal('scheduled'), Type.Literal('published'), Type.Literal('unpublished'),

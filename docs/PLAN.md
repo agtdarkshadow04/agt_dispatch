@@ -398,88 +398,85 @@ and the export route only gains a parameter.
 ### 15.1 Header (spec UI-17)
 
 The header follows UI-17 from spec 9.0.0 (agtdarkshadow04/agt_webapp_specification#103). The brand lockup links home,
-which is the article list's Published scope. Left to right, the buttons are:
+the article list without filters. Left to right, the buttons are icon buttons with a tooltip and an accessible name:
 
-| Button | Who | Opens |
+| Button | Who | Does |
 | --- | --- | --- |
-| **Write** | Reporters and above | The editor page (`?page=write`); it stays a page, not a dialog |
-| **Moderation** | Editors and above; a badge counts what waits for the member | The Moderation dialog (§15.2) |
-| **Statistics** | Everyone | The Statistics dialog (§15.2) |
+| **Write** | Reporters and above | Opens the editor page (`?page=write`); it stays a page, not a dialog |
+| **Import** | Reporters and above | Opens the import dialog (#33); it moved here from the list in PR 2 |
+| **Moderation** | Editors and above; a badge counts what waits for the member | Filters the article list to what waits for the member (§15.3); since PR 2 it opens no dialog |
+| **Categories** | Chief Editors | Opens the Categories dialog (§15.2) |
+| **Statistics** | Everyone | Opens the Statistics dialog (§15.2) |
 | **Account**, **Bug report**, **Settings** | Everyone (Account: Sign in for visitors) | As UI-17 says; the account button keeps the name and role |
 
-All six icons fit on one row at 300 px with UI-17's sizes, so there is no overflow menu; at the 2× text size they
-wrap onto a second row. The Front page, Statistics, Write, Review and Deletion requests links and the Manage
-categories link are removed in PR 1. The Search, My articles, All articles and Deleted links under the header went
-in PR 2: the article list's toolbar replaces them.
+The icons fit on one row at 300 px with UI-17's sizes, so there is no overflow menu; at the 2× text size they wrap
+onto a second row. The Front page, Statistics, Write, Review and Deletion requests links and the Manage categories
+link are removed in PR 1; the Search, My articles, All articles and Deleted links in PR 2.
 
 ### 15.2 Dialogs
 
-- **Moderation** (`useDialog`, A11Y-2) has a tab for each queue the member's role allows:
-  - **Review queue** (Editors);
-  - **Deletion requests** (Chief Editors);
-  - **Categories** (Chief Editors), the former Manage categories page.
-
-  Each queue tab shows its own count (the header counts, `GET /api/member/articles/counts`), so an Editor sees which
-  queue waits, not only the header button's total.
-
-  Each tab holds its former page's list with the same actions (the article page has no review actions); **Edit**
-  closes the dialog and opens the editor page.
+- **Categories** (Chief Editors, `useDialog`, A11Y-2): the former Manage categories page, with the civilizations added
+  by hand. PR 1 put it in a Moderation dialog with the review queue and the deletion requests; PR 2 folds those two
+  queues into the article list (§15.3), so the Moderation dialog goes and Categories becomes a dialog of its own.
 - **Statistics:** the former Statistics page. A count closes the dialog and opens the article list filtered to it.
-- **Links:** `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` keep working and open the
-  matching dialog or tab (FE-4).
+- **Links:** `?page=categories` and `?page=stats` keep working and open the matching dialog (FE-4); `?page=review`
+  and `?page=deletions` open the list with the matching filter (§15.3).
 
 ### 15.3 The article list
 
-One list replaces the front page, Search, My articles, All articles and Deleted, for visitors and members alike.
+One list replaces the front page, Search, My articles, All articles, Deleted, the review queue and the deletion
+requests, for visitors and members alike. Agreed with the maintainer on a clickable mockup: there are no scopes, only
+filters, and everything fits in one slim toolbar row.
 
-- **Scopes:**
+- **Layouts:** **Feed**, the original front page (the pinned article, Latest news and **Older articles**), and
+  **List**, the filtered table below. The Settings dialog's **Article layout** picks Automatic (the default: Feed for
+  visitors, List for members), Feed or List; it is kept in the `agt_dispatch_settings` object (`articleLayout`,
+  FE-3). A search in Feed lists the matching published articles; a Status or Author filter always shows the List.
+- **Toolbar:** a search field (the words), then a **Filters** icon button with a badge counting the active filters,
+  then each active filter as a chip with a button that removes it, then the number of articles (`role="status"`).
+  The toolbar stays at the top of the window while the list scrolls.
+- **Filters** (a dialog, `useDialog`): **Author** (Anyone or Me, writers), **Status** (check boxes; writers), dates
+  from and to, category and civilization, **Clear all** and **Done**. Without a Status filter the list holds every
+  article the member may see, deleted ones left out. The statuses each role gets:
 
-  | Scope | Who | Lists |
+  | Status | Who | Lists |
   | --- | --- | --- |
-  | **Published** (the default) | Everyone | The front page's articles, pinned article first, paged with **Older articles** |
-  | **My articles** | Members | The member's own articles |
-  | **All articles** | Editors and above | Every article, with its status filter (#42) |
-  | **Deleted** | Chief Editors | Deleted articles |
-- **Toolbar:** the scope switch, then a **Search** button (Published only: search covers published articles). It
-  opens the search fields (words, dates, category, civilization), which are closed by default and open when a search
-  is active. Then **Import** (writers), All articles' status filter, then the actions for the selected articles. The
-  toolbar stays at the top of the window while the list scrolls, so the actions are always at hand.
-- **Published:** with the default sort and no search it is the front page as before: the pinned article, Latest news
-  and **Older articles**. A search or another sort lists every published article the reader may read through the
-  search route, the pinned one first, with the total and **Show more articles**.
-- **Selection:** members get a checkbox on each row and a checkbox in the header that selects the page's rows; a
-  live region (`role="status"`) says how many are selected. Visitors get no checkboxes.
-- **Actions:** only those the member's role and the scope allow:
+  | Draft, Submitted, Changes requested, Rejected, Scheduled, Published, Unpublished | Writers | Articles in that status: their own, and for Editors and above everyone's (never other members' drafts) |
+  | Proposed edit | Editors and above | Published articles with a proposed edit waiting for review |
+  | Deletion requested | Chief Editors | Articles with an open deletion request |
+  | Deleted | Chief Editors | Deleted articles |
 
-  | Action | Articles |
+  Readers and visitors list published articles only and get no Author or Status filter. A Reporter's list holds their
+  own articles and the published articles they can read.
+- **Moderation** (header): opens the list with Status Submitted and Proposed edit, and for Chief Editors also
+  Deletion requested: the former review queue and deletion requests.
+- **Rows:** a check box, the title (pinned articles first, with a pin icon) with a status pill and, for members, the
+  level; the date, category and author; then an **Edit** icon button (when the member may edit it or propose an edit)
+  and a **More actions** (⋯) menu with every other action the article allows, **Export as Markdown** and
+  **Details** (when it last changed, the note sent back, the deletion request, a proposed edit's diff and the
+  history, in a dialog). Clicking a row selects it; the title opens the article: its page when it is published, else
+  the editor when the member may edit it. Visitors get no check boxes. Below 760 px each row is two lines: the title,
+  then the status, date and category.
+- **Selection:** while articles are selected an action bar takes the toolbar's place: **Clear selection**, how many
+  are selected (`role="status"`), then icon buttons for the bulk actions, each with a badge saying how many of the
+  selected articles it applies to:
+
+  | Action | Applies to |
   | --- | --- |
-  | Every action the article allows (Edit, Approve, Request deletion, …), and its details under its row | One only (My articles, All articles, Deleted) |
-  | Submit, Withdraw, Unpublish, Republish, Delete, Restore | Several (My articles, All articles, Deleted) |
-  | Export | One or more, in every scope: a single article downloads as `.md`, several as a ZIP |
+  | Submit, Withdraw, Unpublish, Republish, Delete, Restore | The selected articles that allow it |
+  | Export | The selected articles the member may export: a single article downloads as `.md`, several as a ZIP |
 
-  Each action shows how many of the selected articles it applies to. A bulk change asks first in a confirmation
-  dialog that names those counts, then sends one request per article, each with that article's `version`, as the
-  per-article routes do today. Each request is audited on its own. The result says what worked and what did not,
-  for example "4 deleted, 1 changed by someone else", and the list loads again. Export counts only the articles the
-  member may export (their own, unless deleted, and published ones).
-- **Rows:** a row's title opens the article: its page when it is published, else the editor when the member may
-  edit it or propose an edit. A row's details (when it last changed, the note sent back, the deletion request, a
-  proposed edit's diff, the history) show under it while it is the only one selected. Below 760 px the table turns
-  into cards, which keep their checkboxes.
+  A bulk change asks first in a confirmation dialog that names those counts, then sends one request per article, each
+  with that article's `version`, as the per-article routes do today. Each request is audited on its own. The result
+  says what worked and what did not, for example "4 deleted, 1 changed by someone else", and the list loads again.
 - **Sorting:** the Date, Article (title), Category and Author column headers sort the list, each way, with
-  `aria-sort` on the sorted column; a header starts newest first for dates and A to Z otherwise. Published starts
-  newest first; My articles, All articles and Deleted start in their own order (last changed or deleted first) with
-  no sorted column until a header is chosen. Pinned articles stay at the top of Published whatever the sort. The
-  server sorts, through an allowlist of sort fields, and the API-8 cursors carry the sort, so paging stays stable.
-  The sort is not part of the address: a new scope or a reload starts with the default.
-- **Remembered choices:** the reader's last scope and whether the search panel was open are kept in the
-  `agt_dispatch_settings` object (`src/lib/settings.ts`, FE-3) as plain values (`listScope`, `searchOpen`), so a
-  later settings export carries them as they are. The scope is remembered when the reader picks it in the scope
-  switch, and opens again when the app is opened at `/`; a link's scope or search always wins over it, and the logo
-  always opens Published. A remembered scope the member may no longer use, after a role change or signing out,
-  falls back to Published.
-- **Links:** `/`, `?page=search&…`, `?page=my-articles`, `?page=all-articles` and `?page=deleted` keep working and
-  open the list with that scope or search (FE-4).
+  `aria-sort` on the sorted column; a header starts newest first for dates and A to Z otherwise. The list starts
+  newest first. Pinned articles stay at the top whatever the sort. The server sorts, through an allowlist of sort
+  fields, and the API-8 cursors carry the sort, so paging stays stable. The sort is not part of the address.
+- **Address (FE-4):** the filters are in the address, `?page=search&q=…&from=…&to=…&category=…&civilization=…`
+  plus `status=` (a comma-separated list) and `author=me`, so a filtered list can be shared and Back restores it.
+  `/`, `?page=my-articles` (Author: Me), `?page=all-articles` (no filter), `?page=deleted` (Status: Deleted),
+  `?page=review` and `?page=deletions` keep working and open the list with the matching filters.
 
 ### 15.4 Server changes
 
@@ -487,7 +484,14 @@ One list replaces the front page, Search, My articles, All articles and Deleted,
 `author`) and `order` (`asc`, `desc`), each a new optional parameter (VER-4). `order` defaults to `desc` for `date`
 and `asc` for the others, and alone it is a `400`. Title, category and author sort ignoring case; the ID breaks ties.
 The cursors carry the sort, and a cursor of another sort is a `400`. Search lists the pinned article first, whatever
-the sort (author pages do not). The front page and `/older` stay newest first: a sorted Published list uses search.
+the sort (author pages do not). The front page and `/older` stay newest first: a sorted Feed uses search.
+
+`GET /api/member/articles` gains the scope `list` (every member), the List's one source. It takes the search filters
+(`q`, `from`, `to`, `category`, `civilization`, checked as search checks them), `statuses` (the values of §15.3,
+comma-separated; Proposed edit is `proposed`, Deletion requested `deletion_requested`) and `author=me`. A status the
+member's role does not get is a `403`, like the scopes. It lists what `canSeeArticle()` lets the member see, plus,
+for members below Editor, the published articles they can read (`READABLE`): those come without history, notes,
+revision, deletion request or actions. Pinned articles come first. It answers the `total` with the first page.
 
 `GET /api/member/articles/export` takes an optional `ids` (UUIDs separated by commas, at most `news.pageSize` × 4).
 Without it, it exports what it does today. With it, it exports those articles, but only the ones the caller may
@@ -502,7 +506,7 @@ routes.
 | PR | Contents |
 | --- | --- |
 | 1. Header and dialogs | §15.1 and §15.2, including the removed links and the Moderation tabs' counts, with browser tests at every width |
-| 2. Article list | §15.3 and §15.4, with server tests for the export rules, the sort allowlist and sorted cursors, and browser tests for scopes, selection, bulk actions, export, sorting, the remembered choices and the old links |
+| 2. Article list | §15.3 and §15.4, the Categories dialog and the Moderation filter, with server tests for the `list` scope's filters and visibility, the export rules, the sort allowlist and sorted cursors, and browser tests for the filters, the layouts, selection, row menus, bulk actions, export, sorting and the old links |
 
 The move to spec 9.0.0 (the pinned spec and base stylesheet, the UI-17 classes, Bug report after Account, and its
 other features) is separate work for 1.4.0, one PR per feature (SPEC-3).

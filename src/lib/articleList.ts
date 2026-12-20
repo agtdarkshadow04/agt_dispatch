@@ -1,54 +1,137 @@
 /**
- * The article list (#55, docs/PLAN.md §15.3): its scopes, which of them a reader may use, where each lives in the
- * address bar (FE-4), and what a selection of articles allows. No DOM: `src/components/ArticlesPane.tsx` shows it.
+ * The article list (#55, docs/PLAN.md §15.3): its filters (the search filters plus Status and Author), which of them a
+ * reader gets, where they live in the address bar (FE-4), the layout, and what a selection of articles allows. No
+ * DOM: `src/components/ArticlesPane.tsx` shows it.
  */
 import { roleAtLeast } from './api';
 import type { MemberRole } from './api';
 import type { ArticleAction } from './articleRules';
 import type { ManagedArticle } from './articles';
-import type { PageName, View } from './pages';
+import { SEARCH_FILTER_KEYS, emptySearch, hasSearchFilters } from './articleSearch';
+import type { SearchFilters } from './articleSearch';
 
-/** The list's scopes, in the scope switch's order. */
-export const LIST_SCOPES = ['published', 'mine', 'all', 'deleted'] as const;
-export type ListScopeName = (typeof LIST_SCOPES)[number];
+/** The Status filter's values, in the filter's order: the workflow, then the moderation states. */
+export const LIST_STATUSES = [
+  'draft', 'submitted', 'changes_requested', 'rejected', 'scheduled', 'published', 'unpublished', 'proposed', 'deletion_requested', 'deleted',
+] as const;
+export type ListStatus = (typeof LIST_STATUSES)[number];
 
-export const isListScope = (value: unknown): value is ListScopeName =>
-  typeof value === 'string' && (LIST_SCOPES as readonly string[]).includes(value);
+const isListStatus = (value: string): value is ListStatus => (LIST_STATUSES as readonly string[]).includes(value);
 
 /**
- * The scopes a reader may use: Published for everyone, My articles for writers (Reporters and above), All articles
- * from Editor up (#42) and Deleted for Chief Editors (plan §3). The server checks the same on every list route.
+ * The list's filters as the address bar carries them: the search filters, `status` (statuses separated by commas,
+ * any of which an article has) and `author` (`me` or ''). '' is "not set".
  */
-export function scopesFor(role: MemberRole | null): ListScopeName[] {
-  if (!role || !roleAtLeast(role, 'Reporter')) return ['published'];
-  if (roleAtLeast(role, 'Chief Editor')) return [...LIST_SCOPES];
-  return roleAtLeast(role, 'Editor') ? ['published', 'mine', 'all'] : ['published', 'mine'];
+export interface ListFilters extends SearchFilters {
+  status: string;
+  author: string;
 }
 
-/** The former pages each member scope keeps as its address (FE-4: their links keep working). */
-const SCOPE_PAGES: Record<Exclude<ListScopeName, 'published'>, PageName> = { mine: 'my-articles', all: 'all-articles', deleted: 'deleted' };
+export const LIST_FILTER_KEYS = [...SEARCH_FILTER_KEYS, 'status', 'author'] as const satisfies readonly (keyof ListFilters)[];
 
-/** The list's address for a scope: `/` for Published, the former page for the others. */
-export const scopeHref = (scope: ListScopeName): string => (scope === 'published' ? '/' : `?page=${SCOPE_PAGES[scope]}`);
+export const emptyFilters = (): ListFilters => ({ ...emptySearch(), status: '', author: '' });
 
-/** The view that shows a scope. */
-export const scopeView = (scope: ListScopeName): View => (scope === 'published' ? { kind: 'home' } : { kind: 'page', page: SCOPE_PAGES[scope] });
-
-/** The scope a view shows, or null when it is not the list: the front page and search are Published. */
-export function scopeOfView(view: View): ListScopeName | null {
-  if (view.kind === 'home' || view.kind === 'search') return 'published';
-  if (view.kind !== 'page') return null;
-  const found = (Object.entries(SCOPE_PAGES) as [ListScopeName, PageName][]).find(([, page]) => page === view.page);
-  return found ? found[0] : null;
+/** The statuses of a filter's text, known ones only, each once, in the filter's order. */
+export function statusesOf(text: string): ListStatus[] {
+  const named = new Set(text.split(',').map((value) => value.trim()));
+  return LIST_STATUSES.filter((status) => named.has(status) && isListStatus(status));
 }
 
-/** A remembered scope the reader may still use, else Published (after a role change or signing out). */
-export const restoredScope = (remembered: ListScopeName, role: MemberRole | null): ListScopeName =>
-  (scopesFor(role).includes(remembered) ? remembered : 'published');
+/** The text of a set of statuses, in the filter's order. */
+export const statusText = (statuses: Iterable<ListStatus>): string => {
+  const chosen = new Set(statuses);
+  return LIST_STATUSES.filter((status) => chosen.has(status)).join(',');
+};
+
+/** Whether the filters ask only for the author's own articles. */
+export const isMine = (filters: ListFilters): boolean => filters.author === 'me';
+
+/**
+ * The statuses a reader may filter by (plan §15.3): writers (Reporters and above) every workflow status, Editors also
+ * Proposed edit, Chief Editors also Deletion requested and Deleted. Readers and visitors none: they list published
+ * articles only. The server refuses the same with `403`.
+ */
+export function statusesFor(role: MemberRole | null): ListStatus[] {
+  if (!role || !roleAtLeast(role, 'Reporter')) return [];
+  if (roleAtLeast(role, 'Chief Editor')) return [...LIST_STATUSES];
+  const workflow = LIST_STATUSES.slice(0, 7);
+  return roleAtLeast(role, 'Editor') ? [...workflow, 'proposed'] : workflow;
+}
+
+/** Whether the reader gets the Author filter: writers only (others have no articles of their own). */
+export const hasAuthorFilter = (role: MemberRole | null): boolean => role !== null && roleAtLeast(role, 'Reporter');
+
+/**
+ * The filters a reader may use: statuses their role does not get and an Author filter they do not have are left out,
+ * so an old link or a role change never asks the server for a list it refuses.
+ */
+export function allowedFilters(filters: ListFilters, role: MemberRole | null): ListFilters {
+  const allowed = new Set(statusesFor(role));
+  return {
+    ...filters,
+    status: statusText(statusesOf(filters.status).filter((status) => allowed.has(status))),
+    author: isMine(filters) && hasAuthorFilter(role) ? 'me' : '',
+  };
+}
+
+/** Whether a member filter (Status or Author) is set: those always show the List (plan §15.3). */
+export const hasMemberFilters = (filters: ListFilters): boolean => statusesOf(filters.status).length > 0 || isMine(filters);
+
+/** Whether any filter is set. */
+export const hasListFilters = (filters: ListFilters): boolean => hasSearchFilters(filters) || hasMemberFilters(filters);
+
+/** The Filters button's badge: each date, category, civilization, status and the author counts as one. */
+export function activeFilterCount(filters: ListFilters): number {
+  const set = (['from', 'to', 'category', 'civilization'] as const).filter((key) => filters[key].trim() !== '').length;
+  return set + statusesOf(filters.status).length + (isMine(filters) ? 1 : 0);
+}
+
+/**
+ * The Moderation button's filter (plan §15.3): what waits for the member, the former review queue (Submitted and
+ * Proposed edit) and, for Chief Editors, the deletion requests.
+ */
+export function moderationFilters(role: MemberRole): ListFilters {
+  const statuses: ListStatus[] = ['submitted', 'proposed'];
+  if (roleAtLeast(role, 'Chief Editor')) statuses.push('deletion_requested');
+  return { ...emptyFilters(), status: statusText(statuses) };
+}
+
+/**
+ * The filters of a former list page's link (FE-4: their links keep working): My articles is Author: Me, Deleted is
+ * Status: Deleted, the review queue and deletion requests their statuses, All articles no filter.
+ */
+export function legacyPageFilters(page: string): ListFilters | null {
+  const filters = emptyFilters();
+  if (page === 'my-articles') return { ...filters, author: 'me' };
+  if (page === 'all-articles') return filters;
+  if (page === 'deleted') return { ...filters, status: 'deleted' };
+  if (page === 'review') return { ...filters, status: 'submitted,proposed' };
+  if (page === 'deletions') return { ...filters, status: 'deletion_requested' };
+  return null;
+}
+
+// ------------------------------------------------------------------ layout
+
+/** The Settings dialog's Article layout (plan §15.3): Automatic, Feed or List. */
+export const ARTICLE_LAYOUTS = ['auto', 'feed', 'list'] as const;
+export type ArticleLayout = (typeof ARTICLE_LAYOUTS)[number];
+
+export const isArticleLayout = (value: unknown): value is ArticleLayout =>
+  typeof value === 'string' && (ARTICLE_LAYOUTS as readonly string[]).includes(value);
+
+/**
+ * The layout the reader sees: Automatic is the Feed for visitors and the List for members; a Status or Author filter
+ * always shows the List.
+ */
+export function layoutFor(setting: ArticleLayout | undefined, signedIn: boolean, filters: ListFilters): 'feed' | 'list' {
+  if (hasMemberFilters(filters)) return 'list';
+  if (setting === 'feed' || setting === 'list') return setting;
+  return signedIn ? 'list' : 'feed';
+}
 
 // ------------------------------------------------------------------ selection and bulk actions
 
-/** The status changes a selection of several articles offers, in the toolbar's order (plan §15.3). */
+/** The status changes a selection offers, in the action bar's order (plan §15.3). */
 export const BULK_ACTIONS = ['submit', 'withdraw', 'unpublish', 'republish', 'delete', 'restore'] as const satisfies readonly ArticleAction[];
 export type BulkAction = (typeof BULK_ACTIONS)[number];
 
@@ -59,7 +142,7 @@ export function bulkTargets(articles: ManagedArticle[]): Record<BulkAction, Mana
 
 /**
  * Whether the member may export an article (`GET /api/member/articles/{id}/export`, #55): their own, unless deleted,
- * or a published one. The lists hold only articles within the member's level, so a published one is readable.
+ * or a published one. The list holds only articles within the member's level, so a published one is readable.
  */
 export const canExport = (article: Pick<ManagedArticle, 'status' | 'deletedAt' | 'author'>, memberId: string): boolean =>
   article.deletedAt === null && (article.author.id === memberId || article.status === 'published');
@@ -82,4 +165,17 @@ export const keepSelected = (selected: ReadonlySet<string>, ids: readonly string
 export function headerCheckbox(selected: ReadonlySet<string>, ids: readonly string[]): { checked: boolean; indeterminate: boolean } {
   const count = ids.filter((id) => selected.has(id)).length;
   return { checked: ids.length > 0 && count === ids.length, indeterminate: count > 0 && count < ids.length };
+}
+
+/**
+ * Whether an article still belongs in the list after a change: a deleted one only while Deleted is filtered, and
+ * otherwise only in a filtered status. Proposed edit and Deletion requested follow the article's revision and request.
+ */
+export function staysListed(article: ManagedArticle, filters: ListFilters): boolean {
+  const statuses = statusesOf(filters.status);
+  if (article.deletedAt !== null) return statuses.includes('deleted');
+  if (statuses.length === 0) return true;
+  return statuses.some((status) => (status === 'proposed' ? article.status === 'published' && article.revision?.status === 'submitted'
+    : status === 'deletion_requested' ? article.deletionRequest?.status === 'open'
+      : status === article.status));
 }

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { MemberSession } from '../lib/api';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getCategories } from '../lib/articleApi';
-import type { ArticleStatus, Category, ManagedArticle } from '../lib/articles';
+import type { Category, ManagedArticle } from '../lib/articles';
 import { DELETED_DAYS, MAX_NOTE_LENGTH } from '../lib/articleRules';
 import { formatReleaseDate, formatTimestamp } from '../lib/articles';
 import { ApiError, apiDownload } from '../lib/client';
@@ -10,7 +9,6 @@ import type { FieldError } from '../lib/errors';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { writeHref } from '../lib/pages';
 import type { Approval, ArticleSource, ArticleTransition, ListScope, RevisionAction } from '../lib/writingApi';
-import { memberSource } from '../lib/writingApi';
 import type { Translations } from '../translations';
 import { formatTranslation } from '../translations';
 import { ArticleHistory, latestNote } from './ArticleHistory';
@@ -19,24 +17,6 @@ import { FormField } from './FormField';
 import { NavLink } from './NavLink';
 import { RevisionDiff } from './RevisionDiff';
 import { TextField } from './TextField';
-
-interface ListProps {
-  scope: 'queue' | 'deletions';
-  member: MemberSession;
-  translations: Translations;
-  locale: string;
-  offsetMinutes: number;
-  /** Opens the write page: a new article (null) or an existing one. */
-  onEdit: (id: string | null) => void;
-  /** Something changed that the header counts count. */
-  onChanged: () => void;
-  /** A status message from the page that sent the member here, e.g. after a submission. */
-  initialMessage?: string;
-  /** `site.publicUrl`, for the absolute image links of Markdown downloads (#33). */
-  publicUrl: string | null;
-  /** In a tab of the Moderation dialog (#55): the tab names the list, so no `h1`, no focus move, and `h3` cards. */
-  embedded?: boolean;
-}
 
 /** Every action a list offers: a status change, a decision on a proposed edit, approval or discarding a draft. */
 export type ListAction = ArticleTransition | `revision-${RevisionAction}` | 'approve' | 'discard';
@@ -66,18 +46,6 @@ export const ASKS: Partial<Record<ListAction, { note: 'required' | 'optional' | 
 
 export const PRIMARY: ListAction[] = ['submit', 'approve', 'publish-now', 'republish', 'restore', 'revision-accept'];
 
-/** The statuses All articles filters by (#42), in the order of the workflow. */
-export const ALL_STATUSES: ArticleStatus[] = ['draft', 'submitted', 'changes_requested', 'rejected', 'scheduled', 'published', 'unpublished'];
-
-/** Whether an article still belongs in one of the member pages' lists after a change (All articles: in its filter). */
-export function stays(scope: ListScope, article: ManagedArticle, status: ArticleStatus | '' = ''): boolean {
-  if (scope === 'all') return article.deletedAt === null && (!status || article.status === status);
-  if (scope === 'queue') return article.deletedAt === null && (article.status === 'submitted' || article.revision?.status === 'submitted');
-  if (scope === 'deletions') return article.deletedAt === null && article.deletionRequest?.status === 'open';
-  if (scope === 'deleted') return article.deletedAt !== null;
-  return article.deletedAt === null;
-}
-
 /** What each list action is called, asks and says when done, in the reader's language. */
 export function actionTexts(t: Translations) {
   const done: Record<ListAction, string> = {
@@ -105,32 +73,6 @@ export function actionTexts(t: Translations) {
   } as Partial<Record<ListAction, string>>)[action] ?? '', { title, days: DELETED_DAYS });
 
   return { done, label, confirmText };
-}
-
-/**
- * The Moderation dialog's lists (#8, #55, plan §4, §15.2): the review queue (Editors, oldest first) and deletion
- * requests (Chief Editors), as cards with each article's actions. The member's own, All articles and Deleted are
- * scopes of the article list (`ArticlesPane.tsx`).
- */
-function ArticleList({ scope, member, translations: t, onEdit, embedded = false, ...rest }: ListProps) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const source = useMemo(() => memberSource(scope), [scope]);
-  useEffect(() => {
-    if (!embedded) headingRef.current?.focus();
-  }, [scope, embedded]);
-  const headings: Record<'queue' | 'deletions', { title: string; intro: string; empty: string }> = {
-    queue: { title: t.reviewQueue, intro: t.reviewIntro, empty: t.queueEmpty },
-    deletions: { title: t.deletionRequests, intro: t.deletionRequestsIntro, empty: t.noDeletionRequests },
-  };
-  const heading = headings[scope];
-  return (
-    <section className="article-lists" aria-labelledby={embedded ? undefined : 'article-list-title'}>
-      {!embedded && <h1 id="article-list-title" ref={headingRef} tabIndex={-1}>{heading.title}</h1>}
-      <p>{heading.intro}</p>
-      <ManagedArticles view={scope} source={source} stays={(article) => stays(scope, article)}
-        maxLevel={member.securityLevel} translations={t} onEdit={onEdit} empty={heading.empty} cardHeadingLevel={embedded ? 3 : 2} {...rest} />
-    </section>
-  );
 }
 
 /**
@@ -471,9 +413,6 @@ export function ApproveDialog({ article, maxLevel, source, translations: t, onCa
     </ConfirmDialog>
   );
 }
-
-export const ReviewPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="queue" {...props} />;
-export const DeletionRequestsPage = (props: Omit<ListProps, 'scope'>) => <ArticleList scope="deletions" {...props} />;
 
 /** An article's status, proposed edit, deletion request, pin and level, as pills. */
 export function ArticleBadges({ article, translations: t }: { article: ManagedArticle; translations: Translations }) {

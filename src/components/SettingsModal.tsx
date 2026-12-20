@@ -8,6 +8,7 @@ import {
   TIME_ZONE_OPTIONS,
 } from '../lib/settings';
 import type { AppSettings, FontScale, Locale } from '../lib/settings';
+import { ARTICLE_LAYOUTS, isArticleLayout } from '../lib/articleList';
 import { SettingsIcon, XIcon } from './Icons';
 import { getTranslations } from '../translations';
 import { useDialog } from './useDialog';
@@ -195,6 +196,19 @@ export function SettingsModal({
                 ))}
               </select>
               <small>{translations.timeZoneHelp}</small>
+            </label>
+
+            <label className="settings-field">
+              <span>{translations.articleLayout}</span>
+              <select
+                value={settings.articleLayout ?? 'auto'}
+                onChange={(event) => { if (isArticleLayout(event.target.value)) update('articleLayout', event.target.value); }}
+              >
+                {ARTICLE_LAYOUTS.map((layout) => (
+                  <option key={layout} value={layout}>{translations[`layout.${layout}`]}</option>
+                ))}
+              </select>
+              <small>{translations.articleLayoutHelp}</small>
             </label>
 
           </div>

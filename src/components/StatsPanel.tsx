@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { emptySearch } from '../lib/articleSearch';
-import type { SearchFilters } from '../lib/articleSearch';
+import { emptyFilters } from '../lib/articleList';
+import type { ListFilters } from '../lib/articleList';
 import { getArticleStats } from '../lib/articleApi';
 import type { ArticleStats } from '../lib/articleApi';
 import { formatMonth, monthRange } from '../lib/articles';
@@ -20,7 +20,7 @@ interface StatsPanelProps {
   readerKey: string;
   translations: Translations;
   locale: string;
-  onSearch: (filters: SearchFilters) => void;
+  onSearch: (filters: ListFilters) => void;
   onOpenAuthor: (id: string) => void;
 }
 
@@ -68,8 +68,8 @@ export function StatsPanel({ readerKey, translations: t, locale, onSearch, onOpe
     return () => controller.abort();
   }, [readerKey]);
 
-  const search = (key: string, label: string, count: number, filters: Partial<SearchFilters>): Row => {
-    const all = { ...emptySearch(), ...filters };
+  const search = (key: string, label: string, count: number, filters: Partial<ListFilters>): Row => {
+    const all = { ...emptyFilters(), ...filters };
     return { key, label, count, href: searchHref(all), open: () => onSearch(all) };
   };
   const topNote = (shown: number, distinct: number) =>

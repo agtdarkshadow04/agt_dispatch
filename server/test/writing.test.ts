@@ -509,3 +509,101 @@ describe('All articles (#42)', () => {
     assert.deepEqual(chief.items, [], 'other members\' drafts stay out of a sorted list');
   });
 });
+
+describe('the article list (#55, plan §15.3)', () => {
+  /** Articles in every state: the Reporter's own, another Reporter's, high ones, a proposed edit, a deletion request, a deleted one. */
+  async function world() {
+    const f = await fixture({ reporter: 1, editor: 1, chief: 5 });
+    const own = await draft(f, 'reporter', { title: 'Own draft' });
+    const othersDraft = await draft(f, 'other', { title: 'Other draft' });
+    const sent = await submitted(f, 'other', { title: 'Other submitted' });
+    const publish = async (title: string) => {
+      const article = await submitted(f, 'reporter', { title });
+      return ok(await call(f, 'editor', 'POST', `/api/member/articles/${article.id}/approve`, approval(f, article)));
+    };
+    const live = await publish('Live news');
+    const proposed = await ok(await call(f, 'reporter', 'PUT', `/api/member/articles/${live.id}/revision`, { version: live.version, title: 'Better', body: 'New' }));
+    const asked = await publish('Asked to go');
+    await ok(await call(f, 'reporter', 'POST', `/api/member/articles/${asked.id}/request-deletion`, { version: asked.version, reason: 'Wrong' }));
+    const doomed = await publish('Gone news');
+    await ok(await call(f, 'chief', 'POST', `/api/member/articles/${doomed.id}/delete`, { version: doomed.version }));
+    const high = await submitted(f, 'other', { title: 'High submitted', suggestedLevel: 3 });
+    void [own, othersDraft, sent, proposed, high];
+    seedArticle(f.test, { title: 'Pinned news', pinned: true });
+    return { f, own, othersDraft, sent, live, proposed, asked, doomed, high };
+  }
+  const list = async (f: Fixture, who: string, query = '') => {
+    const response = await call(f, who, 'GET', `/api/member/articles?scope=list${query}`);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json() as { items: Article[]; nextCursor: string | null; total: number };
+  };
+  const titles = (page: { items: Article[] }) => page.items.map((item) => item.title).sort();
+
+  it('lists what each role may see, pinned first, with the total', async () => {
+    const { f } = await world();
+    const reporter = await list(f, 'reporter');
+    assert.deepEqual(titles(reporter), ['Asked to go', 'Live news', 'Own draft', 'Pinned news'],
+      'their own articles and the published ones they can read; never others\' drafts or submissions, nor deleted ones');
+    assert.equal(reporter.total, reporter.items.length);
+    assert.equal(reporter.items[0].title, 'Pinned news', 'the pinned article first');
+    const editor = await list(f, 'editor');
+    assert.deepEqual(titles(editor), ['Asked to go', 'Live news', 'Other submitted', 'Pinned news'], 'within the level, never others\' drafts');
+    const chief = await list(f, 'chief');
+    assert.deepEqual(titles(chief), ['Asked to go', 'High submitted', 'Live news', 'Other submitted', 'Pinned news'], 'deleted articles only when asked for');
+    const reader = await list(f, 'reader');
+    assert.deepEqual(titles(reader), ['Asked to go', 'Live news', 'Pinned news']);
+  });
+
+  it('gives a Reporter another member\'s published article without its history, notes or actions', async () => {
+    const { f, live, asked } = await world();
+    const reporter = await list(f, 'other');
+    const item = reporter.items.find((article) => article.id === live.id)!;
+    assert.deepEqual([item.events, item.revision, item.deletionRequest, item.actions], [[], null, null, []]);
+    const own = (await list(f, 'reporter')).items.find((article) => article.id === asked.id)!;
+    assert.equal(own.deletionRequest?.status, 'open', 'their own article keeps its deletion request');
+    assert.ok(own.events.length > 0);
+  });
+
+  it('filters by statuses, the author and the search filters', async () => {
+    const { f, own, sent } = await world();
+    assert.deepEqual(titles(await list(f, 'reporter', '&author=me')), ['Asked to go', 'Live news', 'Own draft']);
+    assert.deepEqual(titles(await list(f, 'reporter', '&statuses=draft')), ['Own draft']);
+    assert.deepEqual(titles(await list(f, 'editor', '&statuses=submitted,proposed')), ['Live news', 'Other submitted'], 'the review queue');
+    assert.deepEqual(titles(await list(f, 'chief', '&statuses=deletion_requested')), ['Asked to go']);
+    assert.deepEqual(titles(await list(f, 'chief', '&statuses=deleted')), ['Gone news']);
+    assert.deepEqual(titles(await list(f, 'chief', '&statuses=deleted,submitted')), ['Gone news', 'High submitted', 'Other submitted']);
+    assert.deepEqual(titles(await list(f, 'reporter', '&q=own')), ['Own draft'], 'words find drafts too');
+    assert.deepEqual(titles(await list(f, 'editor', '&q=own')), [], 'but never another member\'s draft');
+    assert.deepEqual((await list(f, 'reporter', '&q=%2B%2B')).items, [], 'text without a word finds nothing');
+    assert.deepEqual(titles(await list(f, 'editor', `&author=me&statuses=submitted`)), []);
+    assert.equal((await list(f, 'reporter', `&category=${f.category}&from=${today}&to=${today}`)).items.some((item) => item.id === own.id), true);
+    assert.equal((await list(f, 'editor', `&statuses=submitted&q=other`)).items[0].id, sent.id);
+  });
+
+  it('refuses statuses the role does not get, unknown ones and filters with other scopes', async () => {
+    const { f } = await world();
+    assert.equal((await call(f, 'reporter', 'GET', '/api/member/articles?scope=list&statuses=proposed')).statusCode, 403);
+    for (const status of ['deletion_requested', 'deleted']) {
+      assert.equal((await call(f, 'editor', 'GET', `/api/member/articles?scope=list&statuses=${status}`)).statusCode, 403, status);
+    }
+    for (const query of ['scope=list&statuses=draft,nonsense', 'scope=list&statuses=', 'scope=list&status=draft', 'scope=mine&statuses=draft',
+      'scope=all&author=me', 'scope=mine&q=x', 'scope=list&from=yesterday', 'scope=list&author=you']) {
+      assert.equal((await call(f, 'chief', 'GET', `/api/member/articles?${query}`)).statusCode, 400, query);
+    }
+    assert.equal((await f.test.app.inject({ method: 'GET', url: '/api/member/articles?scope=list' })).statusCode, 401);
+  });
+
+  it('sorts and pages with the sort in its cursors, the pinned article staying first', async () => {
+    const { f } = await world();
+    const sorted = await list(f, 'chief', '&sort=title');
+    assert.deepEqual(sorted.items.map((item) => item.title), ['Pinned news', 'Asked to go', 'High submitted', 'Live news', 'Other submitted']);
+    const first = await list(f, 'chief', '&sort=title&order=desc&limit=2');
+    const second = await list(f, 'chief', `&sort=title&order=desc&limit=2&cursor=${first.nextCursor}`);
+    const third = await list(f, 'chief', `&sort=title&order=desc&limit=2&cursor=${second.nextCursor}`);
+    assert.deepEqual([...first.items, ...second.items, ...third.items].map((item) => item.title),
+      ['Pinned news', 'Other submitted', 'Live news', 'High submitted', 'Asked to go']);
+    assert.equal(third.nextCursor, null);
+    assert.equal(first.total, 5);
+    assert.equal((await call(f, 'chief', 'GET', `/api/member/articles?scope=list&sort=date&cursor=${first.nextCursor}`)).statusCode, 400);
+  });
+});

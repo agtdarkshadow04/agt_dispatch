@@ -25,7 +25,7 @@ import type { AppContext } from './context';
 import { queueAnnouncement, queueStaffMessage } from './discord';
 import { HttpError } from './http';
 import * as repo from './repository';
-import type { ArticleChanges, ArticleRecord, ArticleScope, ManagedArticlePosition } from './repository';
+import type { ArticleChanges, ArticleFilters, ArticleRecord, ArticleScope, ListStatus, ManagedArticlePosition, SortedPosition } from './repository';
 import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
 
 /** The content `checkReferences()` reads: a body, and an article's cover. */
@@ -175,6 +175,30 @@ export class ArticleService {
     }
     const repoScope: ArticleScope = scope === 'mine' ? { kind: 'mine', authorId: actor.member.id, maxLevel: level } : { kind: scope, maxLevel: level };
     return this.page(actor, repoScope, query);
+  }
+
+  /**
+   * The article list (#55, plan §15.3): every article the member may see, and the published ones they can read,
+   * filtered and sorted, with the total. Proposed edits are for Editors, deletion requests and deleted articles for
+   * Chief Editors (`403` otherwise, like the scopes). A published article the member reads but may not see in the
+   * writing pages (a Reporter's view of another member's) comes without its history, notes, revision, deletion request
+   * and actions.
+   */
+  filteredList(actor: ArticleActor & { kind: 'member' }, query: {
+    statuses: ListStatus[]; mine: boolean; filters: ArticleFilters; sort: ListSort; after: SortedPosition | null; limit: number;
+  }) {
+    const viewer = viewerOf(actor);
+    for (const status of query.statuses) {
+      if (status === 'proposed' && !isEditor(viewer)) throw forbidden();
+      if ((status === 'deletion_requested' || status === 'deleted') && !isChief(viewer)) throw forbidden();
+    }
+    const page = repo.listArticleRecords(this.db, {
+      memberId: actor.member.id, maxLevel: maxLevel(viewer), editor: isEditor(viewer), chief: isChief(viewer), ...query,
+    });
+    const items = page.items.map((record): ManagedArticle => (canSeeArticle(viewer, record)
+      ? this.view(actor, record)
+      : { ...record, events: [], revision: null, deletionRequest: null, actions: [] }));
+    return { items, next: page.next, total: page.total };
   }
 
   /** The Admin's Articles tab (plan §3): every article but drafts, or the queue, the requests or the Deleted list. */

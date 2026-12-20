@@ -88,22 +88,19 @@ export function SelectAllBox({ ids, selection, label }: { ids: string[]; selecti
 /**
  * The articles as a table: Earth and AGT date, title with summary, category, location, byline and, for members, the
  * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`). With
- * `selection` (#55) each row has a checkbox, and with `sort` the Date, Article, Category and Author headers sort.
+ * `sort` (#55) the Date, Article, Category and Author headers sort.
  */
-export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor, selection, sort, showPinned = false }: ArticleListProps & {
+export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor, sort, showPinned = false }: ArticleListProps & {
   articles: ArticleListItem[];
   labelledBy: string;
-  selection?: RowSelection;
   sort?: ColumnSort;
   /** Marks the pinned article (search results list it first, #55). */
   showPinned?: boolean;
 }) {
-  const ids = articles.map((article) => article.id);
   return (
-    <table className={sort || selection ? 'article-table head-controls' : 'article-table'} aria-labelledby={labelledBy}>
+    <table className={sort ? 'article-table head-controls' : 'article-table'} aria-labelledby={labelledBy}>
       <thead>
         <tr>
-          {selection && <th scope="col" className="select-cell"><SelectAllBox ids={ids} selection={selection} label={translations.selectPage} /></th>}
           <SortHeader label={translations.columnDate} column="date" sort={sort} />
           <SortHeader label={translations.columnArticle} column="title" sort={sort} />
           <SortHeader label={translations.columnCategory} column="category" sort={sort} />
@@ -114,13 +111,7 @@ export function ArticleTable({ articles, labelledBy, translations, locale, showL
       </thead>
       <tbody>
         {articles.map((article) => (
-          <tr key={article.id} className={selection?.selected.has(article.id) ? 'selected-row' : undefined}>
-            {selection && (
-              <td className="select-cell">
-                <input type="checkbox" className="row-checkbox" checked={selection.selected.has(article.id)}
-                  aria-label={formatTranslation(translations.selectArticle, { title: article.title })} onChange={() => selection.toggle(article.id)} />
-              </td>
-            )}
+          <tr key={article.id}>
             <td data-label={translations.columnDate} className="article-dates">
               <time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time>
               <span className="agt-date">{formatTranslation(translations.agtDateValue, { date: agtDate(article.releaseDate) })}</span>
@@ -146,14 +137,13 @@ export function ArticleTable({ articles, labelledBy, translations, locale, showL
 interface FrontPageProps extends ArticleListProps {
   /** Changes whenever the reader's level may have changed (sign-in, sign-out): the page loads again. */
   readerKey: string;
-  /** Members' row selection (#55), the pinned article included. */
-  selection?: RowSelection;
-  /** The sortable headers (#55): the front page is the default sort, newest first; another sort lists every article. */
-  sort?: ColumnSort;
 }
 
-/** The front page (plan §6): the pinned article, the recent articles, and Older articles, page by page (API-8). */
-export function FrontPage({ readerKey, selection, sort, ...list }: FrontPageProps) {
+/**
+ * The front page (plan §6), the article list's Feed layout (#55, plan §15.3): the pinned article, the recent
+ * articles, and Older articles, page by page (API-8).
+ */
+export function FrontPage({ readerKey, ...list }: FrontPageProps) {
   const { translations, locale, onOpenArticle, onOpenAuthor } = list;
   const [front, setFront] = useState<FrontPageData | null>(null);
   const [error, setError] = useState('');
@@ -210,10 +200,6 @@ export function FrontPage({ readerKey, selection, sort, ...list }: FrontPageProp
     <>
       {pinned && (
         <section className="pinned-article" aria-labelledby="pinned-heading">
-          {selection && (
-            <input type="checkbox" className="row-checkbox pinned-checkbox" checked={selection.selected.has(pinned.id)}
-              aria-label={formatTranslation(translations.selectArticle, { title: pinned.title })} onChange={() => selection.toggle(pinned.id)} />
-          )}
           <p className="eyebrow" id="pinned-heading">{translations.pinnedLabel}</p>
           <h2>
             <NavLink href={articleHref(pinned.id)} onNavigate={() => onOpenArticle(pinned.id)} className="article-link">{pinned.title}</NavLink>
@@ -232,7 +218,7 @@ export function FrontPage({ readerKey, selection, sort, ...list }: FrontPageProp
       <section className="article-section" aria-labelledby="news-heading">
         <h2 id="news-heading">{translations.newsHeading}</h2>
         {front.articles.length > 0 ? (
-          <ArticleTable {...list} articles={front.articles} labelledBy="news-heading" selection={selection} sort={sort} />
+          <ArticleTable {...list} articles={front.articles} labelledBy="news-heading" />
         ) : (
           <p className="empty-note">{formatTranslation(translations.noRecentArticles, { date: formatReleaseDate(front.since, locale) })}</p>
         )}
@@ -242,7 +228,7 @@ export function FrontPage({ readerKey, selection, sort, ...list }: FrontPageProp
         <section className="article-section" aria-labelledby="older-heading">
           <h2 id="older-heading">{translations.olderArticles}</h2>
           {older !== null && older.length > 0 && (
-            <ArticleTable {...list} articles={older} labelledBy="older-heading" selection={selection} sort={sort} />
+            <ArticleTable {...list} articles={older} labelledBy="older-heading" />
           )}
           {older !== null && older.length === 0 && <p className="empty-note">{translations.noOlderArticles}</p>}
           <div role="status">{loadingOlder && <p className="loading-note">{translations.loadingArticles}</p>}</div>

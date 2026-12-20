@@ -40,7 +40,7 @@ export const encodeSearchCursor = (sort: ListSort, position: repo.SortedPosition
   Buffer.from(JSON.stringify([sort.sort, sort.order, position.pinned, position.key, position.id])).toString('base64url');
 
 /** A page's cursor, or a `400` for one the server did not hand out or one of another sort (API-8). */
-function cursorOf(cursor: string | undefined, sort: ListSort): repo.SortedPosition | null {
+export function cursorOf(cursor: string | undefined, sort: ListSort): repo.SortedPosition | null {
   if (cursor === undefined) return null;
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
@@ -52,6 +52,20 @@ function cursorOf(cursor: string | undefined, sort: ListSort): repo.SortedPositi
     // An unreadable cursor is a wrong one.
   }
   throw new HttpError(400, 'invalid_request', 'The cursor is not valid.');
+}
+
+/**
+ * A request's search filters, checked with the search form's rules (FE-6; `400 validation_failed` otherwise), or null
+ * when the words hold not a single word: such a search finds nothing rather than everything. Search and the member
+ * article list (#55) share it.
+ */
+export function articleFiltersOf(query: { q?: string; from?: string; to?: string; category?: string; civilization?: string }): repo.ArticleFilters | null {
+  const { q = '', from = '', to = '', category = '', civilization = '' } = query;
+  const errors = searchFilterErrors({ q, from, to, category, civilization });
+  if (errors.length > 0) throw new HttpError(400, 'validation_failed', errors[0].message, errors);
+  const match = ftsQuery(q);
+  if (q.trim() && !match) return null;
+  return { match, from: from.trim(), to: to.trim(), categoryId: category.trim().toLowerCase(), civilizationId: civilization.trim().toLowerCase() };
 }
 
 export function registerDiscoveryRoutes(fastify: FastifyInstance, context: AppContext): void {
@@ -66,16 +80,12 @@ export function registerDiscoveryRoutes(fastify: FastifyInstance, context: AppCo
       response: { 200: ArticleSearchSchema, ...errorResponses },
     },
   }, async (request) => {
-    const { q = '', from = '', to = '', category = '', civilization = '' } = request.query;
     const sort = sortOf(request.query) ?? DEFAULT_SORT;
-    const errors = searchFilterErrors({ q, from, to, category, civilization });
-    if (errors.length > 0) throw new HttpError(400, 'validation_failed', errors[0].message, errors);
-    const match = ftsQuery(q);
-    // Text without a single word finds nothing rather than everything.
-    if (q.trim() && !match) return { items: [], nextCursor: null, total: 0 };
+    const filters = articleFiltersOf(request.query);
+    if (!filters) return { items: [], nextCursor: null, total: 0 };
     const page = repo.searchArticles(context.db, {
       level: readerLevel(request),
-      filters: { match, from: from.trim(), to: to.trim(), categoryId: category.trim().toLowerCase(), civilizationId: civilization.trim().toLowerCase() },
+      filters,
       after: cursorOf(request.query.cursor, sort),
       limit: request.query.limit ?? setting(context, 'news.pageSize'),
       sort,

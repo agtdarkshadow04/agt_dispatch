@@ -54,10 +54,10 @@ describe('display settings', () => {
     });
   }
 
-  it('keeps the article list\'s remembered scope and search panel as plain values, leaving out unknown ones (#55)', () => {
+  it('keeps the article list\'s layout, leaving out unknown ones (#55)', () => {
     const base = { fontScale: '1x', locale: 'en', timeZone: 'Auto' } as const;
-    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, listScope: 'deleted', searchOpen: true })), { ...base, listScope: 'deleted', searchOpen: true });
-    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, listScope: 'everything', searchOpen: 'yes' })), base);
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'feed' })), { ...base, articleLayout: 'feed' });
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'cards' })), base);
   });
 
   it('rejects invalid imported settings instead of partially applying them', () => {

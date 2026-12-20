@@ -4,7 +4,7 @@ import { ADMIN_STATE, E2E_PORT, WIDTHS, expect, hasHorizontalScroll, test } from
 
 // All articles and Edit on the article page (#42): a Chief Editor reaches other members' published and rejected
 // articles from both places and edits them; an Editor gets Edit only where the rules allow it, the article's Reporter
-// Propose an edit, and Reporters no All articles page. Every page is checked with axe (WCAG 2.2 AA) and at every
+// Propose an edit, and Reporters only their own and published articles (#55). Every page is checked with axe (WCAG 2.2 AA) and at every
 // UI-12 width (TEST-6).
 
 const CSRF = { 'x-agt-request': '1' };
@@ -82,39 +82,31 @@ test.beforeAll(async ({ browser, playwright }) => {
   await request.dispose();
 });
 
-// Since #55 the article list is a table: a row is found by its checkbox, and its actions are in the toolbar while it
-// is the only one selected.
+// Since #55 the article list is a table filtered by status: a row is found by its checkbox, and has its own Edit.
 const row = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
-async function actionsOf(page: Page, title: string) {
-  await row(page, title).check();
-  return page.locator('.selection-actions');
-}
+const editLink = (page: Page, title: string) => page.getByRole('link', { name: `Edit ${title}`, exact: true });
 
 test('a Chief Editor edits other members\' published and rejected articles from All articles and the article page', async ({ page }) => {
   await signInAs(page.request, chief);
-  await page.goto('/');
-  await page.getByRole('group', { name: 'Articles to show' }).getByRole('link', { name: 'All articles' }).click();
-  await expect(page).toHaveURL(/\?page=all-articles$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'All articles' })).toBeVisible();
-  const status = page.getByLabel('Status');
-  await expect(status.locator('option').first()).toHaveText(/^All statuses \(\d+\)$/);
+  // The former All articles link is the list without filters; a Status filter narrows it.
+  await page.goto('/?page=all-articles');
+  await expect(row(page, published)).toBeVisible();
+  await expect(row(page, rejected)).toBeVisible();
   await expectNoAxeViolations(page, 'All articles');
   await expectNoScroll(page, 'All articles');
 
-  // The filter keeps the list to one status, and a selected article offers what the rules allow.
-  await status.selectOption('rejected');
+  await page.goto('/?page=search&status=rejected');
   await expect(row(page, rejected)).toBeVisible();
   await expect(row(page, published)).toHaveCount(0);
-  await (await actionsOf(page, rejected)).getByRole('link', { name: /^Edit\b/ }).click();
+  await editLink(page, rejected).click();
   await expect(page).toHaveURL(new RegExp(`\\?page=write&id=${rejectedId}$`));
   await expect(page.getByRole('heading', { level: 1, name: 'Edit article' })).toBeVisible();
   await page.getByLabel('Title').fill(`${rejected} edited`);
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();
 
-  await page.goto('/?page=all-articles');
-  await page.getByLabel('Status').selectOption('published');
-  await expect((await actionsOf(page, published)).getByRole('link', { name: /^Edit\b/ })).toBeVisible();
+  await page.goto('/?page=search&status=published');
+  await expect(editLink(page, published)).toBeVisible();
 
   // The article's own page offers Edit too.
   await page.goto(`/?article=${publishedId}`);
@@ -132,12 +124,9 @@ test('a Chief Editor edits other members\' published and rejected articles from 
 
 test('Editors get Edit only where the rules allow it, Reporters Propose an edit, and visitors nothing', async ({ page }) => {
   await signInAs(page.request, editor);
-  await page.goto('/?page=all-articles');
-  await page.getByLabel('Status').selectOption('rejected');
+  await page.goto('/?page=search&status=rejected');
   await expect(row(page, `${rejected} edited`)).toBeVisible();
-  const refused = await actionsOf(page, `${rejected} edited`);
-  await expect(page.locator('.selection-count')).toHaveText('1 selected');
-  await expect(refused.getByRole('link', { name: /^Edit/ })).toHaveCount(0);
+  await expect(editLink(page, `${rejected} edited`)).toHaveCount(0);
   await page.goto(`/?article=${publishedId}`);
   await expect(page.getByRole('link', { name: 'Edit', exact: true })).toBeVisible();
 
@@ -145,10 +134,10 @@ test('Editors get Edit only where the rules allow it, Reporters Propose an edit,
   await page.goto(`/?article=${publishedId}`);
   await expect(page.getByRole('link', { name: 'Propose an edit' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
-  await page.goto('/');
-  await expect(page.getByRole('group', { name: 'Articles to show' }).getByRole('link', { name: 'All articles' })).toHaveCount(0);
+  // The Reporter's list holds their own articles, the rejected one too, and the published ones (#55).
   await page.goto('/?page=all-articles');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(row(page, `${published} edited`)).toBeVisible();
+  await expect(row(page, `${rejected} edited`)).toBeVisible();
 
   await page.request.post('/api/member/logout', { headers: CSRF });
   await page.goto(`/?article=${publishedId}`);
