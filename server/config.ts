@@ -126,7 +126,7 @@ interface SettingDefinition {
 export const EDITABLE_SETTINGS = {
   'site.title': { schema: Type.String({ minLength: 1, maxLength: 100 }), default: 'AGT Dispatch', description: 'Site title shown in the browser tab.' },
   'site.supportUrl': { schema: HttpUrl, default: 'https://www.nms-agt.com/support', description: 'Bug report / support link in the footer.' },
-  'news.frontPageDays': { schema: NEWS_LIMITS.frontPageDays, default: 60, description: 'Days the front page covers (1–365).' },
+  'news.frontPageDays': { schema: NEWS_LIMITS.frontPageDays, default: 60, description: 'Days GET /api/articles/front-page covers (1–365); the front page itself lists every article.' },
   'news.pageSize': { schema: NEWS_LIMITS.pageSize, default: 25, description: 'Articles per page of older articles and search results (10–100).' },
   'uploads.maxImageBytes': { schema: MAX_IMAGE_BYTES_SCHEMA, default: MAX_IMAGE_BYTES, description: 'Largest image a member may upload, in bytes (at most 10 MB).' },
   'uploads.membersManage': { schema: Type.Boolean(), default: true, description: 'Members manage their own images on a My images page (UPL-5).' },

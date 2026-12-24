@@ -5,9 +5,9 @@ import { ADMIN_STATE, WIDTHS, expect, hasHorizontalScroll, test } from './fixtur
 import { daysAgo, deleteArticles, seedArticles } from './seed';
 
 // The article list (#55, docs/PLAN.md §15.3): one list narrowed by filters (the search field, the Filters dialog and
-// its chips), the Feed and List layouts with the Settings choice, rows that select when clicked, Edit and the More
+// its chips), the one List for visitors and members (#60), rows that select when clicked, Edit and the More
 // actions menu, the action bar's counted bulk actions, Export (`.md` for one, ZIP for several), sortable headings with
-// aria-sort, the header's Moderation shortcut and Categories dialog, two-line rows below 760 px, and the former links.
+// aria-sort, the toolbar's Moderation toggle (#60) and the Categories dialog, two-line rows below 760 px, and the former links.
 // Every view is checked with axe (WCAG 2.2 AA), at every UI-12 width and at 300 px with 2× text.
 
 const CSRF = { 'x-agt-request': '1' };
@@ -37,13 +37,15 @@ async function expectNoScroll(page: Page, label: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-async function createMember(browser: Browser, username: string, displayName: string, role: string) {
+async function createMember(browser: Browser, username: string, displayName: string, role: string): Promise<string> {
   const context = await browser.newContext({ storageState: ADMIN_STATE });
   const response = await context.request.post('/api/admin/members', {
     headers: CSRF, data: { username, displayName, role, securityLevel: 5, password: PASSWORD },
   });
   expect(response.status(), await response.text()).toBe(201);
+  const { member } = await response.json() as { member: { id: string } };
   await context.close();
+  return member.id;
 }
 
 async function signIn(request: APIRequestContext, username: string) {
@@ -85,8 +87,9 @@ const chiefTitles = [`E2E list chief one ${RUN}`, `E2E list chief two ${RUN}`];
 test.beforeAll(async ({ browser }) => {
   await createMember(browser, reporter, `List Reporter ${RUN}`, 'Reporter');
   await createMember(browser, chief, `List Chief ${RUN}`, 'Chief Editor');
-  await createMember(browser, editor, `List Editor ${RUN}`, 'Editor');
+  const editorId = await createMember(browser, editor, `List Editor ${RUN}`, 'Editor');
   seeded.push(...seedArticles([
+    { title: `E2E list by the Editor ${RUN}`, releaseDate: daysAgo(4), authorId: editorId, authorName: `List Editor ${RUN}` },
     { title: `E2E list Aardvark ${RUN}`, releaseDate: daysAgo(2) },
     { title: `E2E list Zebra ${RUN}`, releaseDate: daysAgo(1) },
     ...chiefTitles.map((title) => ({ title, releaseDate: daysAgo(3) })),
@@ -258,6 +261,17 @@ test('a Chief Editor uses the Moderation shortcut and Categories, deletes two ar
   await expect(moderation).toHaveAttribute('aria-pressed', 'false');
   await moderation.click();
   await expect(moderation).toHaveAttribute('aria-pressed', 'true');
+  // Pressed and focused from the keyboard, its icon stays dark on orange (WCAG 1.4.11), as the pinned toolbar's does.
+  for (const toggle of [moderation, page.getByRole('button', { name: 'Pin the toolbar' })]) {
+    if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
+    await toggle.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(toggle).toBeFocused();
+    expect(await toggle.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+    await expect(toggle).toHaveCSS('color', 'rgb(0, 0, 0)');
+  }
+  await page.getByRole('button', { name: 'Pin the toolbar' }).click();
 
   // Categories is a dialog of its own.
   await page.getByRole('button', { name: 'Categories' }).click();
@@ -534,4 +548,29 @@ test('an export of more than 40 articles asks for a smaller selection', async ({
   } finally {
     deleteArticles(ids);
   }
+});
+
+test('an author\'s name links to their page only on a published row; a first-time author\'s draft keeps it as text (#60)', async ({ page }) => {
+  await signIn(page.request, reporter);
+  const title = `E2E list first draft ${RUN}`;
+  await draft(page.request, title);
+  await page.goto('/');
+  // The Reporter has nothing published, so their page would be "not found": their name is not a link.
+  const own = row(page, title).locator('.author-cell');
+  await expect(own).toHaveText(`List Reporter ${RUN}`);
+  await expect(own.getByRole('link')).toHaveCount(0);
+  const published = row(page, `E2E list by the Editor ${RUN}`).locator('.author-cell').getByRole('link', { name: `List Editor ${RUN}` });
+  await published.click();
+  await expect(page.getByRole('heading', { level: 1, name: `List Editor ${RUN}` })).toBeVisible();
+});
+
+test('an empty front page says nothing has been published yet, not that a search found nothing (#60)', async ({ page }) => {
+  // A new installation: the server has articles, so the empty answer is stubbed (no other way to produce it here).
+  await page.route(/\/api\/articles\/search(\?|$)/, (route) => route.fulfill({ json: { items: [], nextCursor: null, total: 0 } }));
+  await page.goto('/');
+  await expect(page.getByText('No articles have been published yet.')).toBeVisible();
+  await expect(page.getByText('No articles match this search.')).toHaveCount(0);
+  await search(page).fill('nothing');
+  await search(page).press('Enter');
+  await expect(page.getByText('No articles match this search.')).toBeVisible();
 });

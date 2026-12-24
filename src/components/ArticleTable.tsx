@@ -88,22 +88,19 @@ export function SelectAllBox({ ids, selection, label }: { ids: string[]; selecti
  * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`). With
  * `sort` (#55) the Date, Article, Category and Author headers sort.
  */
-export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor, sort, showPinned = false }: ArticleListProps & {
+export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticleListProps & {
   articles: ArticleListItem[];
   labelledBy: string;
-  sort?: ColumnSort;
-  /** Marks the pinned article (search results list it first, #55). */
-  showPinned?: boolean;
 }) {
   return (
-    <table className={sort ? 'article-table head-controls' : 'article-table'} aria-labelledby={labelledBy}>
+    <table className="article-table" aria-labelledby={labelledBy}>
       <thead>
         <tr>
-          <SortHeader label={translations.columnDate} column="date" sort={sort} />
-          <SortHeader label={translations.columnArticle} column="title" sort={sort} />
-          <SortHeader label={translations.columnCategory} column="category" sort={sort} />
+          <th scope="col">{translations.columnDate}</th>
+          <th scope="col">{translations.columnArticle}</th>
+          <th scope="col">{translations.columnCategory}</th>
           <th scope="col">{translations.columnLocation}</th>
-          <SortHeader label={translations.columnAuthor} column="author" sort={sort} />
+          <th scope="col">{translations.columnAuthor}</th>
           {showLevel && <th scope="col">{translations.columnLevel}</th>}
         </tr>
       </thead>
@@ -115,7 +112,6 @@ export function ArticleTable({ articles, labelledBy, translations, locale, showL
               <span className="agt-date">{formatTranslation(translations.agtDateValue, { date: agtDate(article.releaseDate) })}</span>
             </td>
             <td data-label={translations.columnArticle} className="article-title-cell">
-              {showPinned && article.pinned && <span className="status-pill">{translations.pinnedLabel}</span>}
               <NavLink href={articleHref(article.id)} onNavigate={() => onOpenArticle(article.id)} className="article-link">
                 {article.title}
               </NavLink>

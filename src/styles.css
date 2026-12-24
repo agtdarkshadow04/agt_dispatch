@@ -1849,8 +1849,10 @@ a.brand-lockup {
 }
 .toolbar-pin[aria-pressed='true'],
 .toolbar-pin[aria-pressed='true']:hover:not(:disabled),
+.toolbar-pin[aria-pressed='true']:focus-visible,
 .toolbar-moderation[aria-pressed='true'],
-.toolbar-moderation[aria-pressed='true']:hover:not(:disabled) {
+.toolbar-moderation[aria-pressed='true']:hover:not(:disabled),
+.toolbar-moderation[aria-pressed='true']:focus-visible {
   border-color: var(--agt-orange);
   background: var(--agt-orange);
   color: #000;
@@ -2292,9 +2294,8 @@ a.brand-lockup {
   .action-icons {
     margin-left: 0;
   }
-  /* The sortable headings' row (the List's), and the published table's header controls, stay above the rows. */
-  .article-table.list-table thead,
-  .article-table.head-controls thead {
+  /* The List's sortable headings' row stays above the rows. */
+  .article-table.list-table thead {
     position: static;
     width: auto;
     height: auto;
@@ -2302,22 +2303,19 @@ a.brand-lockup {
     clip-path: none;
     display: block;
   }
-  .article-table.list-table thead tr,
-  .article-table.head-controls thead tr {
+  .article-table.list-table thead tr {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
     padding: 0 0 0.5rem;
   }
-  .article-table.list-table thead th,
-  .article-table.head-controls thead th {
+  .article-table.list-table thead th {
     display: block;
     padding: 0;
     border: 0;
   }
-  .article-table.list-table thead th:not(.select-cell):not(:has(.sort-button)),
-  .article-table.head-controls thead th:not(.select-cell):not(:has(.sort-button)) {
+  .article-table.list-table thead th:not(.select-cell):not(:has(.sort-button)) {
     display: none;
   }
   .article-table td.select-cell::before {

@@ -154,7 +154,7 @@
   # membersManage: true
 
 # news:
-  # Days the front page covers.
+  # Days GET /api/articles/front-page covers; the front page itself lists every article.
   # frontPageDays: 60            # 1–365
   # Articles per page of older articles and search results.
   # pageSize: 25                 # 10–100

@@ -425,7 +425,10 @@ function PublishedResults({ filters, toolbar, translations: t, locale, onOpenArt
         <h2 id="results-heading" className="sr-only">{hasSearchFilters(filters) ? t.searchResults : t.articlesHeading}</h2>
         <div role="status">
           {filterErrors.length === 0 && state.kind === 'loading' && <p className="loading-note">{t.loadingArticles}</p>}
-          {state.kind === 'ready' && state.first.total === 0 && <p className="empty-note">{t.searchNoResults}</p>}
+          {state.kind === 'ready' && state.first.total === 0 && (
+            // The visitors' front page is this list too (#60): without filters, nothing has been published yet.
+            <p className="empty-note">{hasSearchFilters(filters) ? t.searchNoResults : t.noArticlesYet}</p>
+          )}
         </div>
         {filterErrors.length > 0 && <p className="error-note" role="alert">{t.searchFixFilters}</p>}
         {state.kind === 'error' && <p className="error-note" role="alert">{errorText(state.error, t)}</p>}
@@ -779,7 +782,7 @@ function MemberList({
       <section className="article-section" aria-labelledby="managed-heading">
         <h2 id="managed-heading" className="sr-only">{t.articlesHeading}</h2>
         {loading ? <p className="loading-note" role="status">{t.loadingArticles}</p> : articles.length === 0 ? (
-          filterErrors.length === 0 && <p className="empty-note">{hasListFilters(filters) ? t.searchNoResults : t.noListArticles}</p>
+          filterErrors.length === 0 && <p className="empty-note">{hasListFilters(filters) ? t.searchNoResults : t.noArticlesYet}</p>
         ) : (
           <table className="article-table list-table" aria-labelledby="managed-heading">
             <thead>
@@ -836,7 +839,9 @@ function MemberList({
                     <td className="date-cell"><time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time></td>
                     <td className="category-cell">{article.category.name}</td>
                     <td className="author-cell">
-                      {article.author.id
+                      {/* An author's page needs a published article the reader can read, so only a published row links
+                          to it: a first-time author's draft or submission would lead to "not found". */}
+                      {article.author.id && article.status === 'published' && article.deletedAt === null
                         ? <NavLink href={authorHref(article.author.id)} onNavigate={() => onOpenAuthor(article.author.id!)} className="author-link">{article.author.name}</NavLink>
                         : article.author.name}
                     </td>
