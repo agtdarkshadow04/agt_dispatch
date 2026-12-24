@@ -1045,7 +1045,8 @@ export function listManagedArticles(db: Db, scope: ArticleScope, options: { limi
 export const LIST_STATUS_CONDITIONS = {
   draft: "a.deleted_at IS NULL AND a.status = 'draft'",
   submitted: "a.deleted_at IS NULL AND a.status = 'submitted'",
-  changes_requested: "a.deleted_at IS NULL AND a.status = 'changes_requested'",
+  // An article sent back to its author, or a published one whose proposed edit was (as `changesRequestedCount()`).
+  changes_requested: "a.deleted_at IS NULL AND (a.status = 'changes_requested' OR (a.status = 'published' AND r.status = 'changes_requested'))",
   rejected: "a.deleted_at IS NULL AND a.status = 'rejected'",
   scheduled: "a.deleted_at IS NULL AND a.status = 'scheduled'",
   published: "a.deleted_at IS NULL AND a.status = 'published'",

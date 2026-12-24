@@ -405,9 +405,9 @@ the article list without filters. Left to right, the buttons are icon buttons wi
 | **Write** | Reporters and above | Opens the editor page (`?page=write`); it stays a page, not a dialog |
 | **Import** | Reporters and above | Opens the import dialog (#33); it moved here from the list in PR 2 |
 | **Moderation** | Editors and above; a badge counts what waits for the member | Filters the article list to what waits for the member (§15.3); since PR 2 it opens no dialog |
-| **Changes requested** | Writers, only while some of their articles were sent back to them; a badge counts them | Filters the article list to Author: Me and Status Changes requested (§15.3), as the former My articles link's count told them |
+| **Changes requested** | Writers, only while some of their articles were sent back to them; a badge counts them | Filters the article list to Author: Me and Status Changes requested (§15.3), which also matches a published article whose proposed edit was sent back (its row shows a pill for it), as the count does |
 | **Categories** | Chief Editors | Opens the Categories dialog (§15.2) |
-| **Statistics** | Everyone | Opens the Statistics dialog (§15.2) |
+| **Statistics** | Everyone | Opens the Statistics dialog (§15.2); a count's link adds Status Published for writers, whose list holds more than the published articles it counts |
 | **Account**, **Bug report**, **Settings** | Everyone (Account: Sign in for visitors) | As UI-17 says; the account button keeps the name and role |
 
 The icons fit on one row at 300 px with UI-17's sizes, so there is no overflow menu; at the 2× text size they wrap

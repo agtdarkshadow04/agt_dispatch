@@ -191,6 +191,13 @@ test.describe('discovery', () => {
     await page.goto('/?page=stats');
     await page.getByRole('dialog', { name: 'Statistics' }).getByRole('table', { name: 'By author' }).getByRole('link', { name: 'Zephyr Reporter' }).click();
     await expect(page).toHaveURL(new RegExp(`\\?author=${authorId}$`));
+
+    // A writer's list holds drafts and more besides: a count's link asks for Published, which is what it counts.
+    await signIn(page.request, 'zephyr.reporter');
+    await page.goto('/?page=stats');
+    await page.getByRole('dialog', { name: 'Statistics' }).getByRole('table', { name: 'By month' }).getByRole('link', { name: 'January 3001' }).click();
+    await expect(page).toHaveURL(/\?page=search&from=3001-01-01&to=3001-01-31&status=published$/);
+    await expect(page.getByRole('list', { name: 'Active filters' }).getByRole('listitem').first()).toBeVisible();
   });
 
   test('a public article offers share links and Copy link; a restricted one Copy link only', async ({ page, context }) => {

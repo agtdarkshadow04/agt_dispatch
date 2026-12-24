@@ -772,6 +772,9 @@ function MemberList({
                           {article.deletedAt ? t.statusDeleted : t[`status.${article.status}`]}
                         </span>
                         {article.revision?.status === 'submitted' && <span className="status-pill status-proposed">{t['listStatus.proposed']}</span>}
+                        {article.revision?.status === 'changes_requested' && (
+                          <span className="status-pill status-changes_requested">{t.revisionChangesRequested}</span>
+                        )}
                         {article.deletionRequest?.status === 'open' && (
                           <span className="status-pill status-deletion_requested">{t['listStatus.deletion_requested']}</span>
                         )}

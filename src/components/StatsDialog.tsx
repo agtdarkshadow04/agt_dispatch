@@ -12,6 +12,8 @@ interface StatsDialogProps {
   /** Opens a search; the dialog closes first. */
   onSearch: (filters: ListFilters) => void;
   onOpenAuthor: (id: string) => void;
+  /** Whether the reader's list has a Status filter: their links then ask for Published, which is what the counts count. */
+  publishedOnly: boolean;
   onClose: () => void;
 }
 

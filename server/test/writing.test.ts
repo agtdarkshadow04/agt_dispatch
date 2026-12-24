@@ -580,6 +580,17 @@ describe('the article list (#55, plan §15.3)', () => {
     assert.equal((await list(f, 'editor', `&statuses=submitted&q=other`)).items[0].id, sent.id);
   });
 
+  it('counts a published article whose proposed edit was sent back as Changes requested, as the header count does', async () => {
+    const { f, proposed } = await world();
+    assert.deepEqual(titles(await list(f, 'reporter', '&author=me&statuses=changes_requested')), []);
+    await ok(await call(f, 'editor', 'POST', `/api/member/articles/${proposed.id}/revision/request-changes`,
+      { revisionVersion: proposed.revision!.version, note: 'Shorter' }));
+    const sentBack = await list(f, 'reporter', '&author=me&statuses=changes_requested');
+    assert.deepEqual(titles(sentBack), ['Live news']);
+    assert.equal(sentBack.items[0].revision?.status, 'changes_requested');
+    assert.deepEqual(titles(await list(f, 'editor', '&statuses=proposed')), [], 'no longer waiting for review');
+  });
+
   it('refuses statuses the role does not get, unknown ones and filters with other scopes', async () => {
     const { f } = await world();
     assert.equal((await call(f, 'reporter', 'GET', '/api/member/articles?scope=list&statuses=proposed')).statusCode, 403);
@@ -605,5 +616,20 @@ describe('the article list (#55, plan §15.3)', () => {
     assert.equal(third.nextCursor, null);
     assert.equal(first.total, 5);
     assert.equal((await call(f, 'chief', 'GET', `/api/member/articles?scope=list&sort=date&cursor=${first.nextCursor}`)).statusCode, 400);
+  });
+
+  it('pages by title when the titles are 150 characters of a non-Latin script (#55)', async () => {
+    const f = await fixture({ reporter: 1, editor: 1, chief: 5 });
+    for (const mark of ['ア', 'イ', 'ウ']) seedArticle(f.test, { title: `${mark}${'語'.repeat(147)}😀` });
+    const first = await list(f, 'chief', '&sort=title&limit=1');
+    assert.ok(first.nextCursor && first.nextCursor.length > 512, `a long cursor (${first.nextCursor?.length})`);
+    const second = await list(f, 'chief', `&sort=title&limit=1&cursor=${first.nextCursor}`);
+    const third = await list(f, 'chief', `&sort=title&limit=1&cursor=${second.nextCursor}`);
+    assert.deepEqual([first, second, third].map((page) => page.items[0].title[0]), ['ア', 'イ', 'ウ']);
+    for (const path of [`/api/articles/search?sort=title&limit=1`]) {
+      const page = (await f.test.app.inject({ method: 'GET', url: path })).json() as { nextCursor: string };
+      const next = await f.test.app.inject({ method: 'GET', url: `${path}&cursor=${page.nextCursor}` });
+      assert.equal(next.statusCode, 200, next.body);
+    }
   });
 });

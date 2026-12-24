@@ -22,6 +22,8 @@ interface StatsPanelProps {
   locale: string;
   onSearch: (filters: ListFilters) => void;
   onOpenAuthor: (id: string) => void;
+  /** Whether the reader's list has a Status filter (writers): a link then asks for Published, as the counts are. */
+  publishedOnly: boolean;
 }
 
 /** One table, with a bar beside each count for a quick comparison; the number is the data. */
@@ -57,7 +59,7 @@ function StatTable({ id, heading, column, rows, note, t }: { id: string; heading
  * The Statistics dialog's content (#10, plan §6; a dialog since #55, `?page=stats` opens it): the articles the reader may read per release month, category, civilization and author,
  * as tables; each row links to the articles it counts (a search, or the author's page).
  */
-export function StatsPanel({ readerKey, translations: t, locale, onSearch, onOpenAuthor }: StatsPanelProps) {
+export function StatsPanel({ readerKey, translations: t, locale, onSearch, onOpenAuthor, publishedOnly }: StatsPanelProps) {
   const [state, setState] = useState<StatsState>({ kind: 'loading' });
   useEffect(() => {
     const controller = new AbortController();
@@ -69,7 +71,8 @@ export function StatsPanel({ readerKey, translations: t, locale, onSearch, onOpe
   }, [readerKey]);
 
   const search = (key: string, label: string, count: number, filters: Partial<ListFilters>): Row => {
-    const all = { ...emptyFilters(), ...filters };
+    // The counts are of readable published articles; a writer's list holds more unless it asks for Published.
+    const all = { ...emptyFilters(), ...(publishedOnly ? { status: 'published' } : {}), ...filters };
     return { key, label, count, href: searchHref(all), open: () => onSearch(all) };
   };
   const topNote = (shown: number, distinct: number) =>

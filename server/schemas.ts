@@ -582,6 +582,12 @@ const listSort = {
   })),
 };
 
+/**
+ * A sorted list's cursor carries the sort key: a title of 150 characters in any script (4 UTF-8 bytes each at most,
+ * escaped quotes and backslashes 2) in base64url JSON stays well within this.
+ */
+const SORTED_CURSOR_LENGTH = 2048;
+
 export const ArticleSearchQuery = Type.Object({
   q: searchText('Words over the title, summary, body and location; each is matched as the start of a word, and all must match. At most 200 characters.', 400),
   from: searchText('The first release date, YYYY-MM-DD.'),
@@ -589,7 +595,7 @@ export const ArticleSearchQuery = Type.Object({
   category: searchText('A category ID.'),
   civilization: searchText('A civilization ID.'),
   ...listSort,
-  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`, with the same `sort` and `order`.' })),
+  cursor: Type.Optional(Type.String({ maxLength: SORTED_CURSOR_LENGTH, description: 'The previous page\'s `nextCursor`, with the same `sort` and `order`.' })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
 }, { additionalProperties: false });
 
@@ -756,7 +762,7 @@ export const AdminArticlePageSchema = Type.Object({
 });
 
 const listPaging = {
-  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  cursor: Type.Optional(Type.String({ maxLength: SORTED_CURSOR_LENGTH })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to 25.' })),
 };
 

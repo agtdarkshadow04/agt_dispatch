@@ -6,7 +6,7 @@ import { getMemberSession, memberSignOut } from './lib/memberApi';
 import type { ArticleCounts } from './lib/articles';
 import { getArticleCounts } from './lib/writingApi';
 import { dialogOfView, pageHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
-import { emptyFilters, hasListFilters, moderationFilters } from './lib/articleList';
+import { emptyFilters, hasListFilters, moderationFilters, statusesFor } from './lib/articleList';
 import type { ListFilters } from './lib/articleList';
 import type { HeaderDialog, PageName, View } from './lib/pages';
 import { roleAtLeast } from './lib/api';
@@ -595,7 +595,7 @@ function App() {
 
       {dialog?.kind === 'stats' && readerKey !== 'pending' && (
         <StatsDialog readerKey={readerKey} translations={translations} locale={settings.locale} onSearch={openSearch}
-          onOpenAuthor={openAuthor} onClose={closeDialog} />
+          onOpenAuthor={openAuthor} publishedOnly={statusesFor(member?.role ?? null).length > 0} onClose={closeDialog} />
       )}
 
       {showEmbed && (
