@@ -60,6 +60,13 @@ describe('display settings', () => {
     assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'cards' })), base);
   });
 
+  it('keeps the toolbar pin only when it is on (#55)', () => {
+    const base = { fontScale: '1x', locale: 'en', timeZone: 'Auto' } as const;
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, pinToolbar: true })), { ...base, pinToolbar: true });
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, pinToolbar: false })), base);
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, pinToolbar: 'yes' })), base);
+  });
+
   it('rejects invalid imported settings instead of partially applying them', () => {
     assert.throws(
       () => parseSettingsJson('{"fontScale":"4x"}'),

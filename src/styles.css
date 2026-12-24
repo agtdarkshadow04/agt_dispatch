@@ -1834,12 +1834,24 @@ a.brand-lockup {
  * in view while the list scrolls, so the actions are always at hand.
  */
 .list-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   margin-bottom: 0.75rem;
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--line);
+}
+/* Pinned (the toolbar's Pin button), it stays below the sticky header, with the header's own see-through backdrop so
+   the rows scrolling under it do not show through. */
+.list-toolbar.pinned {
+  position: sticky;
+  top: var(--header-height, 0px);
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.74);
+  backdrop-filter: blur(15px);
+}
+.toolbar-pin[aria-pressed='true'],
+.toolbar-pin[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--agt-orange);
+  background: var(--agt-orange);
+  color: #000;
 }
 .toolbar-row {
   display: flex;

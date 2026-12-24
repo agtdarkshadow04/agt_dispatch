@@ -282,6 +282,46 @@ test('the Article layout setting gives a member the Feed, but a member filter al
   await expect(page.locator('.list-table')).toBeVisible();
 });
 
+test('the toolbar scrolls away unless the reader pins it below the header, which Settings keeps', async ({ page }) => {
+  await signIn(page.request, chief);
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto('/');
+  await expect(selectBox(page, chiefTitles[0])).toBeVisible();
+  const pin = page.getByRole('button', { name: 'Pin the toolbar' });
+  const toolbar = page.locator('.list-toolbar');
+  const header = page.locator('.site-header');
+  const toolbarTop = async () => (await toolbar.boundingBox())?.y ?? 0;
+  const headerBottom = async () => { const box = await header.boundingBox(); return (box?.y ?? 0) + (box?.height ?? 0); };
+  expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 300)).toBe(true);
+
+  // Off by default: the toolbar scrolls away under the header.
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  expect(await toolbarTop()).toBeLessThan(await headerBottom() - 10);
+
+  // Pinned, it stays right below the header, and so does the action bar while articles are selected.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(async () => Math.abs(await toolbarTop() - await headerBottom())).toBeLessThan(2);
+  await expectNoAxeViolations(page, 'the pinned toolbar');
+  await selectBox(page, chiefTitles[0]).check();
+  await expect(page.locator('.list-toolbar .action-bar')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(async () => Math.abs(await toolbarTop() - await headerBottom())).toBeLessThan(2);
+  await selectBox(page, chiefTitles[0]).uncheck();
+
+  // The choice is a display setting: it survives a reload, and unpinning lets the toolbar scroll away again.
+  await page.reload();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? '{}').pinToolbar, SETTINGS_KEY)).toBe(true);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  expect(await toolbarTop()).toBeLessThan(await headerBottom() - 10);
+});
+
 test('below 760 px each row is two lines with its checkbox, and 300 px with 2× text does not scroll', async ({ page }) => {
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, JSON.stringify({ fontScale: '2x', locale: 'en', timeZone: 'Auto' }));

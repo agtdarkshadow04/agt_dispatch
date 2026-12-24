@@ -56,9 +56,14 @@ interface ArticlesPaneProps extends ArticleListProps {
   onChanged: () => void;
   /** A status message from the page that sent the member here, e.g. after a submission. */
   initialMessage?: string;
+  /** Whether the toolbar stays below the header while the list scrolls (the toolbar's Pin button; off by default). */
+  pinToolbar: boolean;
+  onPinToolbar: (pinned: boolean) => void;
 }
 
-type Toolbar = (count: number | null) => ReactNode;
+/** The toolbar with the number of articles, pinned below the header when the reader chose so; `replacement` (the
+ * action bar while articles are selected) takes the toolbar's place. */
+type Toolbar = (count: number | null, replacement?: ReactNode) => ReactNode;
 
 /** A Status filter's label in the reader's language. */
 function statusLabel(status: ListStatus, t: Translations): string {
@@ -102,9 +107,15 @@ export function ArticlesPane(props: ArticlesPaneProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButton = useRef<HTMLButtonElement>(null);
 
-  const toolbar: Toolbar = (count) => (
-    <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
-      filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)} />
+  const { pinToolbar, onPinToolbar } = props;
+  const toolbar: Toolbar = (count, replacement) => (
+    <div className={pinToolbar ? 'list-toolbar pinned' : 'list-toolbar'}>
+      {replacement ?? (
+        <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
+          filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)}
+          pinned={pinToolbar} onPin={onPinToolbar} />
+      )}
+    </div>
   );
 
   return (
@@ -121,7 +132,7 @@ export function ArticlesPane(props: ArticlesPaneProps) {
         <MemberList key={`${readerKey}:${props.reloadKey}`} {...props} member={member} filters={filters} toolbar={toolbar} />
       ) : layout === 'feed' && !hasListFilters(filters) ? (
         <>
-          <div className="list-toolbar">{toolbar(null)}</div>
+          {toolbar(null)}
           <FrontPage {...props} />
         </>
       ) : (
@@ -140,7 +151,7 @@ export function ArticlesPane(props: ArticlesPaneProps) {
  * The toolbar (plan §15.3): the search field (the words), the Filters button with how many filters are active, a
  * chip for each with a button that removes it, and the number of articles.
  */
-function ListToolbar({ filters, choices, count, translations: t, onFilters, filtersButton, filtersOpen, onOpenFilters }: {
+function ListToolbar({ filters, choices, count, translations: t, onFilters, filtersButton, filtersOpen, onOpenFilters, pinned, onPin }: {
   filters: ListFilters;
   choices: SearchChoices | null;
   count: number | null;
@@ -149,6 +160,8 @@ function ListToolbar({ filters, choices, count, translations: t, onFilters, filt
   filtersButton: RefObject<HTMLButtonElement | null>;
   filtersOpen: boolean;
   onOpenFilters: () => void;
+  pinned: boolean;
+  onPin: (pinned: boolean) => void;
 }) {
   const [words, setWords] = useState(filters.q);
   const [wordsError, setWordsError] = useState('');
@@ -218,6 +231,11 @@ function ListToolbar({ filters, choices, count, translations: t, onFilters, filt
         </ul>
       )}
       <span className="toolbar-count" role="status">{count === null ? '' : formatTranslation(t.articleCount, { count })}</span>
+      {/* A toggle: its name stays the same and aria-pressed says whether the toolbar is pinned. */}
+      <button type="button" className="icon-button toolbar-pin" aria-pressed={pinned} aria-label={t.pinToolbar} title={t.pinToolbar}
+        onClick={() => onPin(!pinned)}>
+        <PinIcon />
+      </button>
       {wordsError && <p id="list-search-error" className="error-note toolbar-error" role="alert">{wordsError}</p>}
     </div>
   );
@@ -335,7 +353,7 @@ function PublishedResults({ filters, toolbar, translations: t, locale, showLevel
   const list = { translations: t, locale, showLevel, onOpenArticle, onOpenAuthor };
   return (
     <>
-      <div className="list-toolbar">{toolbar(state.kind === 'ready' ? state.first.total : null)}</div>
+      {toolbar(state.kind === 'ready' ? state.first.total : null)}
       <section className="article-section" aria-labelledby="results-heading">
         <h2 id="results-heading" className="sr-only">{hasSearchFilters(filters) ? t.searchResults : t.articlesHeading}</h2>
         <div role="status">
@@ -620,7 +638,7 @@ function MemberList({
 
   return (
     <>
-      <div className="list-toolbar">{chosen.length > 0 ? actionBar : toolbar(loading ? null : total)}</div>
+      {toolbar(loading ? null : total, chosen.length > 0 ? actionBar : undefined)}
       <div role="status">
         {message && <p className="success-note">{message}</p>}
         {working && <p className="loading-note">{t.bulkWorking}</p>}

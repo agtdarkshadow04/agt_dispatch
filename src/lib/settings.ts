@@ -25,6 +25,8 @@ export interface AppSettings {
    * until the reader picks one, which is Automatic; an unknown value is left out rather than refused.
    */
   articleLayout?: ArticleLayout;
+  /** Whether the article list's toolbar stays below the header while the list scrolls (#55). Unset, it does not. */
+  pinToolbar?: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'agt_dispatch_settings';
@@ -119,6 +121,7 @@ export function parseSettingsJson(json: string, locale: Locale = 'en'): AppSetti
     locale: parsed.locale as Locale,
     timeZone: parsed.timeZone as string,
     ...(isArticleLayout(parsed.articleLayout) ? { articleLayout: parsed.articleLayout } : {}),
+    ...(parsed.pinToolbar === true ? { pinToolbar: true } : {}),
   };
 }
 

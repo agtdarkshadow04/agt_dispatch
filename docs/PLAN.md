@@ -434,7 +434,9 @@ filters, and everything fits in one slim toolbar row.
   FE-3). A search in Feed lists the matching published articles; a Status or Author filter always shows the List.
 - **Toolbar:** a search field (the words), then a **Filters** icon button with a badge counting the active filters,
   then each active filter as a chip with a button that removes it, then the number of articles (`role="status"`).
-  The toolbar stays at the top of the window while the list scrolls.
+  Last comes **Pin the toolbar**, a pin icon button (`aria-pressed`): pinned, the toolbar (and the action bar that
+  takes its place) stays right below the sticky header while the list scrolls, with the header's backdrop; unpinned,
+  the default, it scrolls away with the page. The choice is kept in `agt_dispatch_settings` (`pinToolbar`, FE-3).
 - **Filters** (a dialog, `useDialog`): **Author** (Anyone or Me, writers), **Status** (check boxes; writers), dates
   from and to, category and civilization, **Clear all** and **Done**. Without a Status filter the list holds every
   article the member may see, deleted ones left out. The statuses each role gets:

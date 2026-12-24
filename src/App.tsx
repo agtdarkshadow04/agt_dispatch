@@ -48,6 +48,16 @@ const linkOrNull = (value: string) => safeHttpUrl(value);
 
 function App() {
   const [settings, setSettings] = useState(loadSettings);
+  const headerRef = useRef<HTMLElement>(null);
+  // The header's height, which wraps and grows with the text size, places the pinned list toolbar below it.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty('--header-height', `${header.offsetHeight}px`));
+    observer.observe(header);
+    return () => { observer.disconnect(); root.style.removeProperty('--header-height'); };
+  }, []);
   const [publicSettings, setPublicSettings] = useState<PublicSettings>(DEFAULT_PUBLIC_SETTINGS);
   const [showSettings, setShowSettings] = useState(false);
   const [view, setView] = useState<View>(() => viewFromSearch(window.location.search));
@@ -247,7 +257,7 @@ function App() {
         {translations.skipToContent}
       </a>
 
-      <header className="site-header">
+      <header className="site-header" ref={headerRef}>
         <div className="header-content">
           <NavLink className="brand-lockup" href="/" onNavigate={showHome}>
             <img className="agt-emblem" src="/AgtOfficialLogo.webp" alt="" aria-hidden="true" />
@@ -472,6 +482,11 @@ function App() {
             onEdit={openWrite}
             onChanged={refreshCounts}
             initialMessage={handoff}
+            pinToolbar={settings.pinToolbar === true}
+            onPinToolbar={(pinned) => setSettings((now) => {
+              const { pinToolbar: _was, ...rest } = now;
+              return pinned ? { ...rest, pinToolbar: true } : rest;
+            })}
           />
         ) : (
           <p className="loading-note" role="status">{translations.loadingArticles}</p>

@@ -438,8 +438,9 @@ time.
 
 The front page is the **Feed** layout of the **article list**; signed-in members get its **List** layout instead.
 **Article layout** in Settings chooses: **Automatic** (the Feed for visitors, the List for members), **Feed** or
-**List**. Above the list, a toolbar stays at the top of the window while you scroll: a search field, a **Filters**
-button with how many filters are active, a chip for each active filter (its × removes it) and the number of articles.
+**List**. Above the list, a toolbar holds a search field, a **Filters** button with how many filters are active, a
+chip for each active filter (its × removes it), the number of articles and **Pin the toolbar**, a pin button that
+keeps the toolbar right below the header while you scroll (off by default; your browser remembers the choice).
 
 - **Filters** opens a dialog with **Author** (Anyone or Me, for Reporters and above), **Status** (Draft, Submitted,
   Changes requested, Rejected, Scheduled, Published and Unpublished for Reporters and above; **Proposed edit** for
