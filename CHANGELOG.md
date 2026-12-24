@@ -45,14 +45,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   each row is two lines. The **Search**, **My articles**, **All articles**, **Deleted articles**, **Review** and
   **Deletion requests** links under the header are gone; `?page=search` takes the filters (`status`, `author=me`),
   and `?page=my-articles`, `all-articles`, `deleted`, `review` and `deletions` still work and open the list with the
-  matching filters (FE-4). Visitors get the same list, of the published articles, without checkboxes or actions: the
+  matching filters (FE-4). For Editors and above the toolbar also has **Moderation**, a toggle beside Filters
+  with a count of what waits for the member: on, it filters the list to Submitted and Proposed edit, and Deletion
+  requested for Chief Editors; off again, it removes that Status filter ([#60](https://github.com/agtdarkshadow04/agt_dispatch/issues/60)). Visitors get the same list, of the published articles, without checkboxes or actions: the
   front page's **Latest news** table and **Show older articles** are gone ([#60](https://github.com/agtdarkshadow04/agt_dispatch/issues/60)), and `news.frontPageDays` now only
   shapes `GET /api/articles/front-page`.
 - **Search** lists the pinned article first ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)), as the front page does.
 - **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has icon buttons for **Write an article** and **Import Markdown files** (writers;
-  Import moved there from My articles), **Moderation** (Editors and above, with a count of what waits for the
-  member; it filters the list to Submitted and Proposed edit, and Deletion requested for Chief Editors),
-  **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
+  Import moved there from My articles), **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
   they count), before the support link, the account button and Settings. Writers whose articles were sent back to
   them also get **Changes requested** with their count, which lists those articles. At narrow widths and large text sizes the
   buttons wrap onto a second row instead of widening the page (UI-12).

@@ -106,7 +106,7 @@ test('a visitor gets the List with the search field and Filters, sortable, but n
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^More actions/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import Markdown files' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
   await expect(filtersButton(page)).toHaveAccessibleName('Filters');
 
   // A visitor's Filters dialog has no Author or Status.
@@ -226,7 +226,7 @@ test('a Reporter filters by Author and Status, selects rows by clicking, exports
   await expect(chips(page)).toHaveText(['Author: Me']);
   await page.goto('/?page=deleted');
   await expect(chips(page)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
   await expectNoScroll(page, 'the Reporter\'s List');
 });
 
@@ -235,11 +235,29 @@ test('a Chief Editor uses the Moderation shortcut and Categories, deletes two ar
   const [first, second] = chiefTitles;
   await page.goto('/');
 
-  // Moderation filters the list to what waits: Submitted, Proposed edit and Deletion requested.
-  await page.getByRole('link', { name: /^Moderation/ }).click();
+  // Moderation, the toolbar's toggle beside Filters (#60), filters the list to what waits: Submitted, Proposed edit
+  // and Deletion requested. Pressed again, it removes that Status filter and keeps the words.
+  const moderation = page.locator('.toolbar-row').getByRole('button', { name: /^Moderation/ });
+  await expect(moderation).toHaveAttribute('aria-pressed', 'false');
+  const toolbarNames = await page.locator('.toolbar-row button').evaluateAll((buttons) => buttons.map((button) => button.textContent?.trim() || button.getAttribute('aria-label')));
+  expect(toolbarNames.indexOf(toolbarNames.find((name) => name?.startsWith('Moderation'))!)).toBe(toolbarNames.indexOf('Filters') + 1);
+  await moderation.click();
   await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed%2Cdeletion_requested$/);
   await expect(chips(page)).toHaveText(['Status: Submitted', 'Status: Proposed edit', 'Status: Deletion requested']);
-  await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveAttribute('aria-current', 'page');
+  await expect(moderation).toHaveAttribute('aria-pressed', 'true');
+  await expectNoAxeViolations(page, 'the List with Moderation on');
+  await search(page).fill('outpost');
+  await moderation.click();
+  await expect(page).toHaveURL(/\?page=search&q=outpost$/);
+  await expect(moderation).toHaveAttribute('aria-pressed', 'false');
+  await expect(chips(page)).toHaveCount(0);
+  // Removing one of its chips turns it off too; a link with its filters turns it on.
+  await page.goto('/?page=search&status=deletion_requested,proposed,submitted');
+  await expect(moderation).toHaveAttribute('aria-pressed', 'true');
+  await chips(page).filter({ hasText: 'Status: Submitted' }).getByRole('button').click();
+  await expect(moderation).toHaveAttribute('aria-pressed', 'false');
+  await moderation.click();
+  await expect(moderation).toHaveAttribute('aria-pressed', 'true');
 
   // Categories is a dialog of its own.
   await page.getByRole('button', { name: 'Categories' }).click();

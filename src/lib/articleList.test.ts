@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   BULK_ACTIONS, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasListFilters, headerCheckbox,
-  keepSelected, legacyPageFilters, moderationFilters, statusesFor, statusesOf, statusText, staysListed,
+  isModeration, keepSelected, legacyPageFilters, moderationFilters, statusesFor, statusesOf, statusText, staysListed,
+  toggleModeration,
 } from './articleList';
 import type { ManagedArticle } from './articles';
 import { ariaSort, defaultOrder, isDefaultSort, nextSort } from './articleSort';
@@ -42,6 +43,21 @@ describe('the article list\'s filters (#55, plan §15.3)', () => {
   it('sends Moderation to what waits for the member', () => {
     assert.equal(moderationFilters('Editor').status, 'submitted,proposed');
     assert.equal(moderationFilters('Chief Editor').status, 'submitted,proposed,deletion_requested');
+  });
+
+  it('turns the toolbar\'s Moderation on and off again (#60)', () => {
+    const editor = moderationFilters('Editor');
+    assert.equal(isModeration(emptyFilters(), 'Editor'), false);
+    assert.equal(isModeration(editor, 'Editor'), true);
+    // Any order of the same statuses, narrowed by words, is still Moderation; another status set or Author: Me is not.
+    assert.equal(isModeration({ ...editor, status: 'proposed,submitted', q: 'calypso' }, 'Editor'), true);
+    assert.equal(isModeration({ ...editor, status: 'submitted' }, 'Editor'), false);
+    assert.equal(isModeration({ ...editor, author: 'me' }, 'Editor'), false);
+    // A Chief Editor's Moderation includes deletion requests.
+    assert.equal(isModeration(editor, 'Chief Editor'), false);
+    assert.equal(isModeration(moderationFilters('Chief Editor'), 'Chief Editor'), true);
+    assert.deepEqual(toggleModeration({ ...emptyFilters(), q: 'old', category: 'c' }, 'Editor'), editor);
+    assert.deepEqual(toggleModeration({ ...editor, q: 'calypso' }, 'Editor'), { ...emptyFilters(), q: 'calypso' });
   });
 
   it('keeps the former list pages\' links (FE-4)', () => {

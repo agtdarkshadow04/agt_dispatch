@@ -404,7 +404,6 @@ the article list without filters. Left to right, the buttons are icon buttons wi
 | --- | --- | --- |
 | **Write** | Reporters and above | Opens the editor page (`?page=write`); it stays a page, not a dialog |
 | **Import** | Reporters and above | Opens the import dialog (#33); it moved here from the list in PR 2 |
-| **Moderation** | Editors and above; a badge counts what waits for the member | Filters the article list to what waits for the member (§15.3); since PR 2 it opens no dialog |
 | **Changes requested** | Writers, only while some of their articles were sent back to them; a badge counts them | Filters the article list to Author: Me and Status Changes requested (§15.3), which also matches a published article whose proposed edit was sent back (its row shows a pill for it), as the count does |
 | **Categories** | Chief Editors | Opens the Categories dialog (§15.2) |
 | **Statistics** | Everyone | Opens the Statistics dialog (§15.2); a count's link adds Status Published for writers, whose list holds more than the published articles it counts |
@@ -454,8 +453,12 @@ filters, and everything fits in one slim toolbar row.
 
   Readers and visitors list published articles only and get no Author or Status filter. A Reporter's list holds their
   own articles and the published articles they can read.
-- **Moderation** (header): opens the list with Status Submitted and Proposed edit, and for Chief Editors also
-  Deletion requested: the former review queue and deletion requests.
+- **Moderation** (toolbar, since #60; first a header button): a toggle icon button right after Filters, for Editors
+  and above, with a badge counting what waits for the member (`aria-pressed`, its name carrying the count). On, the
+  list's filters become Status Submitted and Proposed edit, and for Chief Editors also Deletion requested: the former
+  review queue and deletion requests. It shows as on whenever the Status filter is exactly those statuses with no
+  Author filter, however they were set; pressed then, it removes the Status filter and keeps the words and other
+  filters (`isModeration()`, `toggleModeration()` in `src/lib/articleList.ts`).
 - **Members' addresses for visitors:** a visitor whose address carries a Status or Author filter (the former review,
   deletions, My articles and Deleted links, which Discord's staff messages use) or `?page=categories` is asked to
   sign in, and is taken back to that list once signed in.

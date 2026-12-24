@@ -83,19 +83,14 @@ test('a Chief Editor gets Write, Import, Moderation and Categories too, and the 
   await page.goto('/');
   await expect(page.getByRole('banner').getByRole('button', { name: /^Your account:/ })).toBeVisible();
   const names = await headerNames(page);
-  expect(names.slice(0, 2)).toEqual(['Write an article', 'Import Markdown files']);
-  expect(names[2]).toMatch(/^Moderation( \(\d+\))?$/);
-  expect(names.slice(3, 6)).toEqual(['Categories', 'Statistics', 'Contact AGT Support']);
-  expect(names[6]).toMatch(/^Your account: Header Chief/);
-  expect(names[7]).toBe('Open settings');
+  // Moderation is in the list's toolbar since #60, not the header.
+  expect(names.slice(0, 5)).toEqual(['Write an article', 'Import Markdown files', 'Categories', 'Statistics', 'Contact AGT Support']);
+  expect(names[5]).toMatch(/^Your account: Header Chief/);
+  expect(names[6]).toBe('Open settings');
   await expectOneRow(page, 'the Chief Editor\'s header');
   await expectNoAxeViolations(page, 'the header');
 
-  // Moderation filters the list to what waits for a Chief Editor.
-  const moderationLink = page.getByRole('banner').getByRole('link', { name: /^Moderation/ });
-  await moderationLink.click();
-  await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed%2Cdeletion_requested$/);
-  await expect(moderationLink).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('banner').getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
 
   // Categories and Statistics: each passes axe and fits; closing returns focus to its button.
   for (const [name, close] of [['Categories', 'Close categories'], ['Statistics', 'Close statistics']] as const) {
@@ -150,7 +145,9 @@ test('the header stays on one row at 300 px with the 2× text size', async ({ pa
   await signIn(page);
   await page.setViewportSize({ width: 300, height: 900 });
   await page.goto('/');
-  await expect(page.getByRole('banner').getByRole('link', { name: /^Moderation/ })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Categories', exact: true })).toBeVisible();
+  // The toolbar's Moderation button fits too (#60).
+  await expect(page.getByRole('button', { name: /^Moderation/ })).toBeVisible();
   expect(await hasHorizontalScroll(page), 'the header at 300px and 2×').toBe(false);
   await page.getByRole('banner').getByRole('button', { name: 'Categories', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Categories' })).toBeVisible();

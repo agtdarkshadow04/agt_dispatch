@@ -1848,7 +1848,9 @@ a.brand-lockup {
   content: '';
 }
 .toolbar-pin[aria-pressed='true'],
-.toolbar-pin[aria-pressed='true']:hover:not(:disabled) {
+.toolbar-pin[aria-pressed='true']:hover:not(:disabled),
+.toolbar-moderation[aria-pressed='true'],
+.toolbar-moderation[aria-pressed='true']:hover:not(:disabled) {
   border-color: var(--agt-orange);
   background: var(--agt-orange);
   color: #000;

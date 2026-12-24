@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode, RefObject } from 'react';
+import { roleAtLeast } from '../lib/api';
 import type { MemberSession } from '../lib/api';
 import {
   BULK_ACTIONS, EXPORT_LIMIT, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasAuthorFilter, hasListFilters,
-  isMine, keepSelected, statusesFor, statusesOf, statusText, staysListed,
+  isMine, isModeration, keepSelected, statusesFor, toggleModeration, statusesOf, statusText, staysListed,
 } from '../lib/articleList';
 import type { BulkAction, BulkOutcome, ListFilters, ListStatus } from '../lib/articleList';
 import { getCategories, getSearchChoices, searchArticles } from '../lib/articleApi';
@@ -30,7 +31,7 @@ import { SelectAllBox, SortHeader } from './ArticleTable';
 import type { ArticleListProps, ColumnSort, RowSelection } from './ArticleTable';
 import { FormField } from './FormField';
 import {
-  DownloadIcon, EyeIcon, EyeOffIcon, FilterIcon, PenIcon, PinIcon, ReloadIcon, SearchIcon, SendIcon, TrashIcon, UndoIcon, XIcon,
+  DownloadIcon, EyeIcon, EyeOffIcon, FilterIcon, PenIcon, PinIcon, ReloadIcon, SearchIcon, SendIcon, ShieldCheckIcon, TrashIcon, UndoIcon, XIcon,
 } from './Icons';
 import { NavLink } from './NavLink';
 import { PanelDialog } from './PanelDialog';
@@ -59,6 +60,9 @@ interface ArticlesPaneProps extends ArticleListProps {
   onPinToolbar: (pinned: boolean) => void;
   /** `site.publicUrl`, for the absolute image links of a row's **Download as Markdown** (#33). */
   publicUrl: string | null;
+  /** What waits for the member's moderation (submissions, proposed edits, deletion requests), for the toolbar's
+   * Moderation button (Editors and above, #60). */
+  moderationCount: number;
 }
 
 /** The toolbar with the number of articles, pinned below the header when the reader chose so; `replacement` (the
@@ -119,13 +123,20 @@ export function ArticlesPane(props: ArticlesPaneProps) {
   };
 
   const { pinToolbar, onPinToolbar } = props;
+  // Moderation (plan §15.1, in the toolbar since #60) filters the list to what waits for the member: Submitted and
+  // Proposed edit, and Deletion requested for Chief Editors. Pressed again, it removes that Status filter.
+  const moderation = member && roleAtLeast(member.role, 'Editor') ? {
+    count: props.moderationCount,
+    on: isModeration(filters, member.role),
+    toggle: () => onFilters(isModeration(filters, member.role) ? withWords(toggleModeration(filters, member.role)) : toggleModeration(filters, member.role)),
+  } : null;
   const toolbar: Toolbar = (count, replacement) => (
     <ToolbarFrame pinned={pinToolbar}>
       {replacement ?? (
         <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
           words={words} onWords={setWords} withWords={withWords}
           filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)}
-          pinned={pinToolbar} onPin={onPinToolbar} />
+          pinned={pinToolbar} onPin={onPinToolbar} moderation={moderation} />
       )}
     </ToolbarFrame>
   );
@@ -192,7 +203,10 @@ function ToolbarFrame({ pinned, children }: { pinned: boolean; children: ReactNo
  */
 function ListToolbar({
   filters, choices, count, translations: t, onFilters, words, onWords: setWords, withWords, filtersButton, filtersOpen, onOpenFilters, pinned, onPin,
+  moderation,
 }: {
+  /** The Moderation toggle, for Editors and above (#60); null hides it. */
+  moderation: { count: number; on: boolean; toggle: () => void } | null;
   filters: ListFilters;
   words: string;
   onWords: (words: string) => void;
@@ -242,6 +256,8 @@ function ListToolbar({
     chips.push({ key: 'civilization', text: chip(t.searchCivilization, nameOf(choices?.civilizations, filters.civilization)), without: { ...filters, civilization: '' } });
   }
   const filterLabel = active > 0 ? formatTranslation(t.filtersActive, { count: active }) : t.filtersButton;
+  const moderationLabel = moderation && moderation.count > 0
+    ? formatTranslation(t.countedLink, { label: t.moderation, count: moderation.count }) : t.moderation;
 
   return (
     <div className="toolbar-row">
@@ -258,6 +274,15 @@ function ListToolbar({
         <span className="sr-only">{filterLabel}</span>
         {active > 0 && <span className="header-badge" aria-hidden="true">{active}</span>}
       </button>
+      {moderation && (
+        // A toggle (aria-pressed); its name is this text, so the visible count is part of it (WCAG 2.5.3).
+        <button type="button" className="icon-button badge-button toolbar-moderation" title={moderationLabel}
+          aria-pressed={moderation.on} onClick={moderation.toggle}>
+          <ShieldCheckIcon />
+          <span className="sr-only">{moderationLabel}</span>
+          {moderation.count > 0 && <span className="header-badge" aria-hidden="true">{moderation.count}</span>}
+        </button>
+      )}
       {chips.length > 0 && (
         <ul className="filter-chips" aria-label={t.activeFilters}>
           {chips.map((each) => {

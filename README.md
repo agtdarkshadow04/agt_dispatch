@@ -439,7 +439,7 @@ keeps the toolbar right below the header while you scroll (off by default; your 
 - **Filters** opens a dialog with **Author** (Anyone or Me, for Reporters and above), **Status** (Draft, Submitted,
   Changes requested, Rejected, Scheduled, Published and Unpublished for Reporters and above; **Proposed edit** for
   Editors and above; **Deletion requested** and **Deleted** for Chief Editors), the release dates, the category and
-  the civilization. The filters stay in the address bar
+  the civilization. Editors and above also get **Moderation** beside Filters (see [Writing and review](#writing-and-review)). The filters stay in the address bar
   (`?page=search&q=…&status=draft,submitted&author=me`), so a filtered list can be bookmarked or shared.
 - **The List** shows every article the member may see: their own, every published article within their security
   level, and for Editors and above every other article but drafts. Each row has a checkbox, the title with the pin,
@@ -471,9 +471,9 @@ retired category is no longer offered for new articles but stays on the articles
 ## Writing and review
 
 Writing and review happen on the public site. The header has a **Write an article** and an **Import Markdown files**
-button for Reporters and above, and a **Moderation** button for Editors and above, with a count of what waits for
-you: it filters the [article list](#reading) to **Submitted** and **Proposed edit**, and **Deletion requested** for
-Chief Editors. Writers whose articles were sent back to them get a **Changes requested** button with their count,
+button for Reporters and above. Editors and above have a **Moderation** button in the [article list](#reading)'s
+toolbar, beside **Filters**, with a count of what waits for you: it filters the list to **Submitted** and **Proposed
+edit**, and **Deletion requested** for Chief Editors; press it again to remove that filter. Writers whose articles were sent back to them get a **Changes requested** button with their count,
 which lists those articles. Chief Editors also have a **Categories** button. Members find their own and other
 articles through the list's filters: Author: Me, a Status, or none. An article's title opens it: its page when it is
 published, else the write page, read-only when you may not edit it, so an Editor reads a submission before deciding.

@@ -6,7 +6,7 @@ import { getMemberSession, memberSignOut } from './lib/memberApi';
 import type { ArticleCounts } from './lib/articles';
 import { getArticleCounts } from './lib/writingApi';
 import { dialogOfView, pageHref, viewFromSearch, viewHref, writeHref } from './lib/pages';
-import { emptyFilters, hasListFilters, moderationFilters, statusesFor } from './lib/articleList';
+import { emptyFilters, hasListFilters, statusesFor } from './lib/articleList';
 import type { ListFilters } from './lib/articleList';
 import type { HeaderDialog, PageName, View } from './lib/pages';
 import { roleAtLeast } from './lib/api';
@@ -18,7 +18,7 @@ import { ArticlePage } from './components/ArticlePage';
 import { AuthorPage } from './components/AuthorPage';
 import { ArticlesPane } from './components/ArticlesPane';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { BugIcon, ChartIcon, PenIcon, SettingsIcon, ShieldCheckIcon, TagIcon, UndoIcon, UploadIcon, UserIcon } from './components/Icons';
+import { BugIcon, ChartIcon, PenIcon, SettingsIcon, TagIcon, UndoIcon, UploadIcon, UserIcon } from './components/Icons';
 import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { CategoriesPanel } from './components/CategoriesPanel';
@@ -224,12 +224,8 @@ function App() {
       setView({ kind: 'home' });
     }
   };
-  // Moderation (plan §15.1) filters the list to what waits for the member: Submitted and Proposed edit, and
-  // Deletion requested for Chief Editors.
-  const moderator = member ? roleAtLeast(member.role, 'Editor') : false;
+  // What waits for the member's moderation, for the list toolbar's Moderation button (#60).
   const moderationCount = (counts?.review ?? 0) + (counts?.deletionRequests ?? 0);
-  const moderationLabel = countLabel(translations.moderation, moderationCount);
-  const moderationView: View | null = member && moderator ? { kind: 'search', filters: moderationFilters(member.role) } : null;
   // A writer's articles sent back to them (plan §15.1): shown only while there are some, as a shortcut to the list
   // filtered to Author: Me and Changes requested.
   const sentBack = writer ? counts?.changesRequested ?? 0 : 0;
@@ -312,24 +308,6 @@ function App() {
               >
                 <UploadIcon />
               </button>
-            )}
-            {moderationView && (
-              <a
-                className="icon-link badge-button"
-                href={viewHref(moderationView)}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  openSearch(moderationView.kind === 'search' ? moderationView.filters : emptyFilters());
-                }}
-                aria-current={view.kind === 'search' && viewHref(view) === viewHref(moderationView) ? 'page' : undefined}
-                title={moderationLabel}
-              >
-                <ShieldCheckIcon />
-                {/* The name is this text, not an aria-label, so the visible count is part of it (WCAG 2.5.3). */}
-                <span className="sr-only">{moderationLabel}</span>
-                {moderationCount > 0 && <span className="header-badge" aria-hidden="true">{moderationCount}</span>}
-              </a>
             )}
             {sentBack > 0 && (
               <a
@@ -531,6 +509,7 @@ function App() {
             onChanged={refreshCounts}
             initialMessage={handoff}
             publicUrl={publicSettings.publicUrl}
+            moderationCount={moderationCount}
             pinToolbar={settings.pinToolbar === true}
             onPinToolbar={(pinned) => setSettings((now) => {
               const { pinToolbar: _was, ...rest } = now;

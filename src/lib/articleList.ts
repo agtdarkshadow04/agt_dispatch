@@ -97,6 +97,22 @@ export function moderationFilters(role: MemberRole): ListFilters {
 }
 
 /**
+ * Whether the toolbar's Moderation button is on (#60): the Status filter is exactly Moderation's statuses, in any
+ * order, with no Author filter. The words, dates, category and civilization may narrow it further.
+ */
+export function isModeration(filters: ListFilters, role: MemberRole): boolean {
+  return filters.author === '' && statusText(statusesOf(filters.status)) === moderationFilters(role).status;
+}
+
+/**
+ * The filters after pressing Moderation (#60): on, Moderation's statuses and nothing else; off again, the same
+ * filters without the Status filter.
+ */
+export function toggleModeration(filters: ListFilters, role: MemberRole): ListFilters {
+  return isModeration(filters, role) ? { ...filters, status: '' } : moderationFilters(role);
+}
+
+/**
  * The filters of a former list page's link (FE-4: their links keep working): My articles is Author: Me, Deleted is
  * Status: Deleted, the review queue and deletion requests their statuses, All articles no filter.
  */

@@ -92,8 +92,8 @@ test.describe('writing and review', () => {
     await page.goto('/?page=write');
     await expect(page.getByText('Your role cannot write articles. Ask the administrator if you should be a Reporter.')).toBeVisible();
     await expect(page.getByRole('banner').getByRole('link', { name: 'Write an article' })).toHaveCount(0);
-    await expect(page.getByRole('banner').getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
     await page.goto('/?page=review');
+    await expect(page.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
     await expect(filtersOf(page)).toHaveAccessibleName('Filters');
     await expectNoAxeViolations(page, 'the writing pages for a Reader');
@@ -104,7 +104,7 @@ test.describe('writing and review', () => {
     await page.goto('/');
     const header = page.getByRole('banner');
     // A Reporter writes but does not moderate (#55).
-    await expect(header.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
     await header.getByRole('link', { name: 'Write an article' }).click();
     await expect(page).toHaveURL(/\?page=write$/);
     await expect(header.getByRole('link', { name: 'Write an article' })).toHaveAttribute('aria-current', 'page');
@@ -142,8 +142,8 @@ test.describe('writing and review', () => {
     // The Editor asks for changes, with a note the dialog requires.
     await signInAs(page, 'writing.editor');
     await page.goto('/');
-    // The header's Moderation button counts what waits, and filters the list to it (#55).
-    await page.getByRole('banner').getByRole('link', { name: /^Moderation \(\d+\)$/ }).click();
+    // The toolbar's Moderation button counts what waits, and filters the list to it (#55, #60).
+    await page.getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
     await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed$/);
     await expect(row(page, 'E2E expedition report')).toContainText('Writing Reporter');
     await expectNoAxeViolations(page, 'the review queue');
@@ -249,7 +249,7 @@ test.describe('writing and review', () => {
     await signInAs(page, 'writing.chief');
     await page.goto('/');
     // A Chief Editor's Moderation adds the deletion requests.
-    await page.getByRole('banner').getByRole('link', { name: /^Moderation \(\d+\)$/ }).click();
+    await page.getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
     await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed%2Cdeletion_requested$/);
     const requested = await openDetails(page, 'E2E retired outpost');
     await expect(requested).toContainText('Deletion requested by Writing Reporter: Out of date.');
