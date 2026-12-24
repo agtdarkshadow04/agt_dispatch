@@ -133,6 +133,14 @@ test('the editor bar\'s icons: tooltips, the Article details dialog, its errors,
     const control = bar.getByRole(name === 'Markdown guide' ? 'link' : 'button', { name, exact: true });
     await expect(control).toHaveAttribute('title', name);
     await expect(control.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+    // The icon sits in the middle of its round button, the link as much as the buttons (#60).
+    const gaps = await control.evaluate((element) => {
+      const outer = element.getBoundingClientRect();
+      const icon = element.querySelector('svg')!.getBoundingClientRect();
+      return { left: icon.left - outer.left, right: outer.right - icon.right, top: icon.top - outer.top, bottom: outer.bottom - icon.bottom };
+    });
+    expect(Math.abs(gaps.left - gaps.right), `${name} centred across (${JSON.stringify(gaps)})`).toBeLessThan(1);
+    expect(Math.abs(gaps.top - gaps.bottom), `${name} centred down (${JSON.stringify(gaps)})`).toBeLessThan(1);
   }
   await expect(page.getByLabel('Release date')).toHaveCount(0);
   await expect(page.getByLabel('Cover image address')).toHaveCount(0);

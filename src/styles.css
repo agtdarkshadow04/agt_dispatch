@@ -2337,3 +2337,9 @@ a.button {
   align-items: center;
   text-decoration: none;
 }
+/* A round icon link (the editor bar's Markdown Guide) keeps `.button-icon`'s centring, which the rule above would
+   otherwise replace (#60). */
+a.button.button-icon {
+  display: inline-grid;
+  place-items: center;
+}
