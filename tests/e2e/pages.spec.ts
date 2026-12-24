@@ -70,15 +70,23 @@ test.describe('public page', () => {
   test('the header brand takes the reader home from every view', async ({ page }) => {
     const latest = page.getByRole('heading', { level: 2, name: 'Latest news' });
     const brand = page.getByRole('banner').getByRole('link', { name: /Alliance of Galactic Travellers.*home page$/ });
-    for (const path of ['/?page=search', '/?page=login']) {
+    // A search with words (#55: `?page=search` without filters is the front page itself) and the sign-in page; each
+    // has loaded before Latest news is checked, so a page still loading cannot pass for one without it.
+    const views = [
+      { path: '/?page=search&q=brand', loaded: page.locator('.toolbar-count').filter({ hasText: /^Articles: \d+$/ }) },
+      { path: '/?page=login', loaded: page.getByRole('heading', { level: 1, name: 'Sign in' }) },
+    ];
+    for (const { path, loaded } of views) {
       await page.goto(path);
+      await expect(loaded).toBeVisible();
       await expect(latest).toBeHidden();
       await expect(brand).toHaveAttribute('href', '/');
       await brand.click();
       await expect(latest).toBeVisible();
       await expect(page).toHaveURL(/\/$/);
     }
-    await page.goto('/?page=search');
+    await page.goto('/?page=search&q=brand');
+    await expect(views[0].loaded).toBeVisible();
     await brand.focus();
     await page.keyboard.press('Enter');
     await expect(latest).toBeVisible();

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { SearchFilters } from '../lib/articleSearch';
+import type { ListFilters } from '../lib/articleList';
 import type { Translations } from '../translations';
 import { ChartIcon, XIcon } from './Icons';
 import { StatsPanel } from './StatsPanel';
@@ -10,8 +10,10 @@ interface StatsDialogProps {
   translations: Translations;
   locale: string;
   /** Opens a search; the dialog closes first. */
-  onSearch: (filters: SearchFilters) => void;
+  onSearch: (filters: ListFilters) => void;
   onOpenAuthor: (id: string) => void;
+  /** Whether the reader's list has a Status filter: their links then ask for Published, which is what the counts count. */
+  publishedOnly: boolean;
   onClose: () => void;
 }
 

@@ -63,8 +63,9 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
   await expect(page.getByRole('tab', { name: 'Articles' })).toHaveAttribute('aria-selected', 'true');
   const panel = page.getByRole('tabpanel');
   const show = panel.getByLabel('Show');
+  // Options are chosen by value: their labels carry counts, which can change between reading one and choosing it.
   await expect(show.locator('option', { hasText: /^Review \(\d+\)$/ })).toHaveCount(1);
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Review \(/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Review \(/ }).getAttribute('value')) ?? '');
   await expect(card(page, approved)).toBeVisible();
   await expect(card(page, approved)).toContainText(`Admin Articles Reporter ${RUN}`);
   await expect(card(page, approved).getByRole('link', { name: 'Edit' })).toHaveCount(0);
@@ -93,13 +94,13 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
   await expect(card(page, returned)).toHaveCount(0);
 
   // Published: delete it, then restore it from Deleted.
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Published/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Published/ }).getAttribute('value')) ?? '');
   const published = card(page, approved);
   await expect(published).toContainText('Level 5');
   await published.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('alertdialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click();
   await expect(published).toHaveCount(0);
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Deleted/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Deleted/ }).getAttribute('value')) ?? '');
   await expect(card(page, approved).locator('.article-badges').getByText('Deleted', { exact: true })).toBeVisible();
   await expectNoAxeViolations(page, 'the deleted articles');
   await card(page, approved).getByRole('button', { name: 'Restore' }).click();
@@ -107,7 +108,7 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
   await expect(card(page, approved)).toHaveCount(0);
 
   // A deletion request on the third, once the Admin has published it: declined.
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Review \(/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Review \(/ }).getAttribute('value')) ?? '');
   await card(page, requested).getByRole('button', { name: 'Approve' }).click();
   await page.getByRole('alertdialog', { name: 'Approve' }).getByRole('button', { name: 'Approve' }).click();
   await expect(card(page, requested)).toHaveCount(0);
@@ -116,7 +117,7 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
     headers: CSRF, data: { version: current.version, reason: 'Filed twice.' },
   });
   expect(asked.status(), await asked.text()).toBe(200);
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Deletion requests/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Deletion requests/ }).getAttribute('value')) ?? '');
   const asking = card(page, requested);
   await expect(asking).toContainText('Filed twice.');
   await asking.getByRole('button', { name: 'Decline the request' }).click();
@@ -130,7 +131,7 @@ test('the Admin approves at level 5, sends back, deletes, restores and declines 
     headers: CSRF, data: { version: latest.version, title: `${requested} (corrected)` },
   });
   expect(proposed.status(), await proposed.text()).toBe(200);
-  await show.selectOption({ label: (await show.locator('option', { hasText: /^Review \(/ }).textContent()) ?? '' });
+  await show.selectOption((await show.locator('option', { hasText: /^Review \(/ }).getAttribute('value')) ?? '');
   const revised = card(page, requested);
   await expect(revised.getByRole('heading', { level: 3, name: requested })).toBeVisible();
   await expect(revised).toContainText('An Editor decides this proposed edit.');

@@ -62,14 +62,15 @@ test.beforeAll(async ({ browser }) => {
 test.describe('discovery', () => {
   test('search finds articles by words and dates, keeps them in the address and checks the filters first', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('navigation', { name: 'Reading' }).getByRole('link', { name: 'Search' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Search' })).toBeFocused();
-
-    await page.getByRole('searchbox', { name: 'Words' }).fill('zephyr');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    // The article list's toolbar has the search field and Filters (#55).
+    const words = page.getByRole('searchbox', { name: 'Search articles' });
+    const filters = page.locator('button[aria-controls="filters-dialog"]');
+    const dialog = page.getByRole('dialog', { name: 'Filter articles' });
+    await words.fill('zephyr');
+    await words.press('Enter');
     await expect(page).toHaveURL(/\?page=search&q=zephyr$/);
     const results = page.getByRole('table', { name: 'Results' });
-    await expect(page.getByText('Articles found: 3')).toBeVisible();
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 3');
     await expect(results.getByRole('link', { name: 'Zephyrine trade summit' })).toBeVisible();
     await expect(results.getByRole('link', { name: 'Zephyrine early survey' })).toBeVisible();
     // A visitor reads level 0 only: the level-3 article is not there, not even counted.
@@ -77,59 +78,68 @@ test.describe('discovery', () => {
     await expectNoAxeViolations(page, 'search results');
     await expectNoScroll(page, 'search results');
 
-    // A range of release dates.
-    await page.getByLabel('From').fill('3001-01-01');
-    await page.getByLabel('To').fill('3001-01-31');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    // A range of release dates, from the Filters dialog.
+    await filters.click();
+    await dialog.getByLabel('From').fill('3001-01-01');
+    await dialog.getByLabel('To').fill('3001-01-31');
+    await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(page).toHaveURL(/from=3001-01-01&to=3001-01-31/);
-    await expect(page.getByText('Articles found: 1')).toBeVisible();
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 1');
     await expect(results.getByRole('link')).toHaveCount(2); // the title and the author
     await expect(results.getByRole('link', { name: 'Zephyrine early survey' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Active filters' }).getByRole('listitem')).toHaveText(['From: 3001-01-01', 'To: 3001-01-31']);
 
     // A last date before the first is refused before anything is sent (FE-6).
-    await page.getByLabel('To').fill('3000-12-31');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await expect(page.getByText('To is outside the allowed range.')).toBeVisible();
+    await filters.click();
+    await dialog.getByLabel('To').fill('3000-12-31');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog.getByText('To is outside the allowed range.')).toBeVisible();
     await expect(page).toHaveURL(/to=3001-01-31/);
+    await page.keyboard.press('Escape');
 
-    // Back restores the previous search; Clear the search shows everything again.
+    // Back restores the previous search; Clear all in Filters, then an empty search field, shows everything again.
     await page.goBack();
     await expect(page).toHaveURL(/\?page=search&q=zephyr$/);
-    await expect(page.getByRole('searchbox', { name: 'Words' })).toHaveValue('zephyr');
-    await expect(page.getByText('Articles found: 3')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear the search' }).click();
-    await expect(page).toHaveURL(/\?page=search$/);
+    await expect(words).toHaveValue('zephyr');
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 3');
+    await words.fill('');
+    await words.press('Enter');
+    await expect(page).toHaveURL(/\/$/);
 
     // FTS5 syntax is only words; text with no word finds nothing.
     await page.goto('/?page=search&q=%22%29%28*');
     await expect(page.getByText('No articles match this search.')).toBeVisible();
-    // A filter the page cannot use is shown, not sent.
+    // A filter the page cannot use is shown, not sent; the Filters dialog names it.
     await page.goto('/?page=search&from=nope');
     await expect(page.getByText('Fix the search filters above to search.')).toBeVisible();
-    await expect(page.getByText('From has an invalid format.')).toBeVisible();
+    await filters.click();
+    await expect(dialog.getByText('From has an invalid format.')).toBeVisible();
 
     // Fixed and searched, then Back to the unusable filters: nothing of the search that ran stays on screen.
-    await page.getByLabel('From').fill('3001-01-01');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await dialog.getByLabel('From').fill('3001-01-01');
+    await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByRole('table', { name: 'Results' })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/from=nope$/);
     await expect(page.getByText('Fix the search filters above to search.')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Results' })).toHaveCount(0);
-    await expect(page.getByText(/Articles found/)).toHaveCount(0);
+    await expect(page.locator('.toolbar-count')).toHaveText('');
   });
 
   test('a civilization from the search choices, and a member reading at level 3', async ({ page }) => {
     await page.goto('/?page=search&q=zephyrine');
-    await page.getByLabel('Civilization').selectOption({ label: 'AGT Bureau of Zoological Research' });
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.locator('button[aria-controls="filters-dialog"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Filter articles' });
+    await dialog.getByLabel('Civilization').selectOption({ label: 'AGT Bureau of Zoological Research' });
+    await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(page).toHaveURL(/civilization=[0-9a-f-]{36}/);
-    await expect(page.getByText('Articles found: 1')).toBeVisible();
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 1');
 
     await signIn(page.request, 'zephyr.reader');
     await page.goto('/?page=search&q=zephyrine');
-    await expect(page.getByText('Articles found: 4')).toBeVisible();
-    await expect(page.getByRole('table', { name: 'Results' }).getByRole('link', { name: 'Zephyrine secret annex' })).toBeVisible();
+    // A member's List counts what they may see, at their level (#55).
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 4');
+    await expect(page.getByRole('link', { name: 'Zephyrine secret annex' })).toBeVisible();
   });
 
   test('bylines link to author pages, which show only what the reader may read', async ({ page }) => {
@@ -181,6 +191,13 @@ test.describe('discovery', () => {
     await page.goto('/?page=stats');
     await page.getByRole('dialog', { name: 'Statistics' }).getByRole('table', { name: 'By author' }).getByRole('link', { name: 'Zephyr Reporter' }).click();
     await expect(page).toHaveURL(new RegExp(`\\?author=${authorId}$`));
+
+    // A writer's list holds drafts and more besides: a count's link asks for Published, which is what it counts.
+    await signIn(page.request, 'zephyr.reporter');
+    await page.goto('/?page=stats');
+    await page.getByRole('dialog', { name: 'Statistics' }).getByRole('table', { name: 'By month' }).getByRole('link', { name: 'January 3001' }).click();
+    await expect(page).toHaveURL(/\?page=search&from=3001-01-01&to=3001-01-31&status=published$/);
+    await expect(page.getByRole('list', { name: 'Active filters' }).getByRole('listitem').first()).toBeVisible();
   });
 
   test('a public article offers share links and Copy link; a restricted one Copy link only', async ({ page, context }) => {

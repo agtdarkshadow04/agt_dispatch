@@ -8,22 +8,58 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [1.3.0] - Unreleased
 
+### Added
+
+- **Filtered article list** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): `GET /api/member/articles?scope=list` lists every article the member may see:
+  their own, published ones within their security level, and for Editors and above every other article but drafts,
+  with deleted ones for Chief Editors. It takes `statuses` (any of `draft`, `submitted`, `changes_requested`,
+  `rejected`, `scheduled`, `published`, `unpublished`; `proposed` for Editors and above; `deletion_requested` and
+  `deleted` for Chief Editors, `403 forbidden` otherwise), `author=me`, the search's `q`, `from`, `to`, `category`
+  and `civilization`, and `sort`/`order`; it answers with the `total`, the pinned article first. A Reporter's row of
+  another member's published article carries no history, notes or actions.
+- **Sorting** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): `GET /api/articles/search` and `GET /api/member/articles` take `sort` (`date`, `title`,
+  `category`, `author`) and `order` (`asc`, `desc`); title, category and author sort ignoring case. Their cursors
+  carry the sort, so a cursor of another sort is refused with `400 invalid_request`, as is `order` without `sort`
+  (API-8).
+- **Exporting chosen articles** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): `GET /api/member/articles/export` takes `ids`, the articles to export, separated
+  by commas (at most `news.pageSize` × 4); it then exports those of them the member may export: their own, drafts
+  included, and the published articles they can read, whatever their role. `GET /api/member/articles/{id}/export`
+  downloads one article as a Markdown file, with the same rules, audited as a download.
+- **Article layout** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a display setting (`articleLayout`) with **Automatic** (the Feed for visitors, the List for
+  signed-in members), **Feed** or **List**. A Status or Author filter always shows the List.
+- **Pin the toolbar** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a pin icon button at the end of the article list's toolbar keeps it, and the
+  action bar, right below the header while the list scrolls; only while it is stuck there does the header's backdrop
+  extend behind it. Off by default; the choice is kept with the display settings (`pinToolbar`).
+
 ### Changed
 
-- **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has a **Write an
-  article** button for Reporters and above, a **Moderation** button for Editors and above, with a count of what waits
-  for the member, and a **Statistics** button for everyone, before the support link, the account button and Settings.
-  At narrow widths and large text sizes the buttons wrap onto a second row instead of widening the page (UI-12).
-- **Moderation dialog** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the review queue, the
-  deletion requests and category management are tabs of one dialog: **Review** for Editors, **Deletion requests**
-  and **Categories** for Chief Editors, each with its count. The tabs work with the arrow keys, Home and End
-  (A11Y-2).
-- **Statistics dialog** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): statistics open in a
-  dialog; a count's link closes it and opens the articles it counts.
-- The **Front page**, **Statistics**, **Write an article**, **Review** and **Deletion requests** links under the
-  header, and **Manage categories** on the front page, are gone: the logo leads home, and the header buttons replace
-  the rest. `?page=review`, `?page=deletions`, `?page=categories` and `?page=stats` still work and open the matching
-  dialog over the front page (FE-4); a member whose role does not allow a tab gets a page that says so.
+- **The article list** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the front page, search, My articles, All articles, Deleted, the review queue and the
+  deletion requests are one list narrowed by filters. Its toolbar has a search field, a **Filters** button with how
+  many filters are active, a chip for each active filter that removes it, and the number of articles. The Filters
+  dialog has **Author** (Anyone or Me, for writers), **Status** (the statuses the member's role may see, as above),
+  the dates, the category and the civilization. Rows show the title with the pin, status and level, then the date,
+  category and author, an **Edit** button and a **More actions** menu (every other action the article allows,
+  **Download as Markdown** and **Details**). Clicking a row selects it; while articles are selected an action bar
+  replaces the toolbar with **Clear selection**, the count, and icon buttons for **Submit**, **Withdraw**,
+  **Unpublish**, **Republish**, **Delete**, **Restore** and **Export** (`.md` for one, ZIP for several), each with
+  how many of the selected articles it applies to; each asks first and says what worked ("4 deleted, 1 changed by
+  someone else"). The Date, Article, Category and Author headers sort the list each way (`aria-sort`). Below 760 px
+  each row is two lines. The **Search**, **My articles**, **All articles**, **Deleted articles**, **Review** and
+  **Deletion requests** links under the header are gone; `?page=search` takes the filters (`status`, `author=me`),
+  and `?page=my-articles`, `all-articles`, `deleted`, `review` and `deletions` still work and open the list with the
+  matching filters (FE-4).
+- **Search** lists the pinned article first ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)), as the front page does.
+- **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has icon buttons for **Write an article** and **Import Markdown files** (writers;
+  Import moved there from My articles), **Moderation** (Editors and above, with a count of what waits for the
+  member; it filters the list to Submitted and Proposed edit, and Deletion requested for Chief Editors),
+  **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
+  they count), before the support link, the account button and Settings. Writers whose articles were sent back to
+  them also get **Changes requested** with their count, which lists those articles. At narrow widths and large text sizes the
+  buttons wrap onto a second row instead of widening the page (UI-12).
+- The **Front page**, **Statistics** and **Write an article** links under the header, **Manage categories** on the
+  front page, **Write an article** and **Export as Markdown (ZIP)** on My articles are gone: the logo leads home, and
+  the header buttons and the list's Export replace the rest. `?page=categories` and `?page=stats` still work and open
+  their dialog over the front page (FE-4).
 
 ### Fixed
 

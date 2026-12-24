@@ -1,5 +1,7 @@
 import { getTranslations, LOCALES } from '../translations';
 import type { Locale } from '../translations';
+import { isArticleLayout } from './articleList';
+import type { ArticleLayout } from './articleList';
 
 export const FONT_SCALES = ['1x', '1.25x', '1.5x', '1.75x', '2x'] as const;
 
@@ -18,6 +20,13 @@ export interface AppSettings {
   fontScale: FontScale;
   locale: Locale;
   timeZone: string;
+  /**
+   * The article list's layout (#55, plan §15.3): Automatic (Feed for visitors, List for members), Feed or List. Unset
+   * until the reader picks one, which is Automatic; an unknown value is left out rather than refused.
+   */
+  articleLayout?: ArticleLayout;
+  /** Whether the article list's toolbar stays below the header while the list scrolls (#55). Unset, it does not. */
+  pinToolbar?: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'agt_dispatch_settings';
@@ -111,6 +120,8 @@ export function parseSettingsJson(json: string, locale: Locale = 'en'): AppSetti
     fontScale: parsed.fontScale as FontScale,
     locale: parsed.locale as Locale,
     timeZone: parsed.timeZone as string,
+    ...(isArticleLayout(parsed.articleLayout) ? { articleLayout: parsed.articleLayout } : {}),
+    ...(parsed.pinToolbar === true ? { pinToolbar: true } : {}),
   };
 }
 

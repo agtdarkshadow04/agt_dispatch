@@ -154,6 +154,57 @@ describe('the Markdown export (#33)', () => {
   });
 });
 
+describe('exporting the article list\'s selection (#55)', () => {
+  const get = (f: Fixture, who: string, url: string) => f.test.app.inject({ method: 'GET', url, headers: { cookie: f.cookies[who] } });
+  const pick = (f: Fixture, names: string[]) => names.map((name) => f.ids[name]).join(',');
+
+  it('exports only the selected articles the member may export: their own and the published ones they can read', async () => {
+    const f = await fixture();
+    const all = Object.keys(f.ids);
+    const zipOf = async (who: string, names: string[]) => {
+      const response = await get(f, who, `/api/member/articles/export?ids=${pick(f, names)}`);
+      assert.equal(response.statusCode, 200, response.body);
+      return titles(await unzip(response.rawPayload));
+    };
+    assert.deepEqual(await zipOf('reporter', all), ['own draft', 'own published', 'own submitted', 'published 0', 'published 1']);
+    assert.deepEqual(await zipOf('reader', all), ['own published', 'published 0', 'published 1', 'published 4'],
+      'a Reader exports the published articles they can read, as Download as Markdown does');
+    assert.deepEqual(await zipOf('editor', ['their draft', 'their submitted', 'published 4', 'published 0']), ['published 0']);
+    assert.deepEqual(await zipOf('chief', ['their draft', 'own deleted', 'their deleted', 'published 4']), ['published 4', 'their draft']);
+  });
+
+  it('downloads one article as .md with the same rules, audited as a download', async () => {
+    const f = await fixture();
+    const one = await get(f, 'reporter', `/api/member/articles/${f.ids['own draft']}/export`);
+    assert.equal(one.statusCode, 200);
+    assert.equal(one.headers['content-type'], 'text/markdown; charset=utf-8');
+    assert.equal(one.headers['content-disposition'], `attachment; filename="${utcToday()}-own-draft.md"`);
+    assert.equal(parseArticleMarkdown(one.body).fields.title, 'own draft');
+    assert.equal(parseArticleMarkdown((await get(f, 'reader', `/api/member/articles/${f.ids['published 0']}/export`)).body).fields.title, 'published 0');
+    for (const [who, name] of [['reporter', 'published 4'], ['reporter', 'own deleted'], ['reporter', 'own above level'], ['editor', 'their draft'], ['chief', 'their deleted']]) {
+      assert.equal((await get(f, who, `/api/member/articles/${f.ids[name]}/export`)).statusCode, 404, `${who}: ${name}`);
+    }
+    assert.equal((await get(f, 'reporter', '/api/member/articles/nonsense/export')).statusCode, 404);
+    assert.equal((await f.test.app.inject({ method: 'GET', url: `/api/member/articles/${f.ids['published 0']}/export` })).statusCode, 401);
+    assert.equal((await f.test.app.inject({ method: 'GET', url: `/api/member/articles/${f.ids['published 0']}/export`, headers: { cookie: f.admin } })).statusCode, 401);
+    const entry = f.test.context.logs.listAudit({}, 200).items.find((item) => item.action === 'exportArticle' && item.targetId === f.ids['own draft'])!;
+    assert.equal(entry.targetType, 'article');
+    assert.equal(entry.outcome, 'success');
+    assert.doesNotMatch(JSON.stringify(f.test.context.logs.listAudit({}, 200).items), /own draft|published 0/);
+  });
+
+  it('refuses a malformed or too long list of IDs, never exporting part of it', async () => {
+    const f = await fixture();
+    const max = 25 * 4;
+    const many = Array.from({ length: max + 1 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
+    for (const ids of [`${f.ids['own draft']},x`, many.join(','), '', `${f.ids['own draft']},,`]) {
+      assert.equal((await get(f, 'reporter', `/api/member/articles/export?ids=${ids}`)).statusCode, 400, ids.slice(0, 40));
+    }
+    const exact = await get(f, 'reporter', `/api/member/articles/export?ids=${many.slice(0, max).join(',')}`);
+    assert.equal(exact.statusCode, 200);
+  });
+});
+
 describe('the Markdown import\'s duplicate check (#33)', () => {
   const similar = async (f: Fixture, cookie: string | undefined, title: string, releaseDate = utcToday()) => {
     const response = await f.test.app.inject({

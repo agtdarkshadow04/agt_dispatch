@@ -10,10 +10,14 @@ import { roleAtLeast } from '../src/lib/api';
 import { ArticleService } from './articleWorkflow';
 import type { ArticleActor } from './articleWorkflow';
 import { setAudit } from './audit';
+import { articleFiltersOf, cursorOf, encodeSearchCursor, sortOf } from './discoveryRoutes';
 import type { AppContext } from './context';
 import { SECURITY, errorResponses } from './openapi';
 import { HttpError } from './http';
-import { getAdmin, listCivilizations, similarArticles } from './repository';
+import { LIST_STATUS_CONDITIONS, getAdmin, listCivilizations, similarArticles } from './repository';
+import type { ListStatus } from './repository';
+import { setting } from './context';
+import { DEFAULT_SORT } from '../src/lib/articleSort';
 import {
   AdminArticleListQuery, AdminArticlePageSchema, ArticleApproveSchema, ArticleCountsSchema, ArticleCreateSchema, ArticleNoteSchema,
   ArticleReplaceSchema, ArticleVersionQuery, ArticleVersionSchema, CivilizationListSchema, DeletionRequestBodySchema, IdParams, ManagedArticleListQuery,
@@ -108,11 +112,34 @@ export function registerArticleWriteRoutes(fastify: FastifyInstance, context: Ap
     config: { writesData: false },
     schema: {
       operationId: 'listManagedArticles', tags: ['writing'], security: SECURITY.memberRead,
-      summary: 'Lists the caller\'s own articles, or the review queue, the deletion requests, the Deleted list or all articles, at or below the caller\'s level.',
+      summary: 'Lists the caller\'s own articles, the review queue, the deletion requests, the Deleted list, all articles or the filtered article list, at or below the caller\'s level, in the scope\'s order or the sort asked for.',
       querystring: ManagedArticleListQuery,
       response: { 200: ManagedArticlePageSchema, ...errorResponses },
     },
-  }, async (request) => service().list(memberActor(request), request.query.scope ?? 'mine', request.query));
+  }, async (request) => {
+    const { scope = 'mine', statuses, author, q, from, to, category, civilization, ...query } = request.query;
+    const sort = sortOf(query);
+    if (scope !== 'list') {
+      if ([statuses, author, q, from, to, category, civilization].some((value) => value !== undefined)) {
+        throw new HttpError(400, 'invalid_request', 'Only the list scope takes statuses, author and search filters.');
+      }
+      return service().list(memberActor(request), scope, { ...query, sort });
+    }
+    if (query.status !== undefined) throw new HttpError(400, 'invalid_request', 'Only the all scope takes a status.');
+    const listSort = sort ?? DEFAULT_SORT;
+    const after = cursorOf(query.cursor, listSort);
+    const filters = articleFiltersOf({ q, from, to, category, civilization });
+    const names = statuses === undefined ? [] : [...new Set(statuses.split(','))];
+    if (names.some((name) => !Object.hasOwn(LIST_STATUS_CONDITIONS, name))) {
+      throw new HttpError(400, 'invalid_request', 'An unknown status.');
+    }
+    // Words without a single word find nothing rather than everything (as search).
+    if (!filters) return { items: [], nextCursor: null, total: 0 };
+    const page = service().filteredList(memberActor(request), {
+      statuses: names as ListStatus[], mine: author === 'me', filters, sort: listSort, after, limit: query.limit ?? setting(context, 'news.pageSize'),
+    });
+    return { items: page.items, nextCursor: page.next ? encodeSearchCursor(listSort, page.next) : null, total: page.total };
+  });
 
   app.get('/api/member/articles/counts', {
     config: { writesData: false },

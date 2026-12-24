@@ -125,7 +125,7 @@ test('a Reporter previews and imports Markdown files as drafts', async ({ page }
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
   await expect(page.getByText('Imported drafts: 2.')).toBeVisible();
-  await expect(page.getByRole('article', { name: good })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: `Select ${good}` })).toBeVisible();
 
   // The draft holds this site's image as an upload path again, at the importer's level.
   const mine = await (await page.request.get('/api/member/articles?scope=mine')).json() as { items: { title: string; body: string; suggestedLevel: number; status: string }[] };
@@ -152,7 +152,7 @@ test('a Reporter imports a whole folder, which skips files that are not Markdown
     await expect(dialog.getByRole('status')).toContainText('2 of 2 files were imported as drafts.');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('article', { name: `E2E import folder two ${RUN}` })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: `Select E2E import folder two ${RUN}` })).toBeVisible();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

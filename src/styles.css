@@ -345,6 +345,9 @@ a.brand-lockup {
   gap: 0.85rem;
 }
 .settings-modal-title h2 {
+  min-width: 0;
+  /* A long title wraps rather than widening the dialog at 300 px with 2× text (UI-12). */
+  overflow-wrap: anywhere;
   margin: 0.25rem 0 0;
   color: #fff;
   font-size: 1.25rem;
@@ -1021,29 +1024,6 @@ a.brand-lockup {
 .button.danger {
   border-color: var(--agt-red);
   color: #ff6b5e;
-}
-
-.reading-nav,
-.writing-nav {
-  margin-bottom: 1.5rem;
-  padding-bottom: 0.75rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.reading-nav a,
-.writing-nav a {
-  color: var(--agt-orange);
-  font-weight: 700;
-}
-
-.reading-nav a[aria-current='page'],
-.writing-nav a[aria-current='page'] {
-  color: #fff;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
 }
 
 .write-page,
@@ -1848,7 +1828,512 @@ a.brand-lockup {
   resize: vertical;
 }
 
-/* All articles' status filter (#42). */
+/*
+ * The article list (#55, plan §15.3). Its toolbar holds the search field, the Filters button with its count, a chip
+ * per active filter and the number of articles; while articles are selected the action bar takes its place. It stays
+ * in view while the list scrolls, so the actions are always at hand.
+ */
 .list-toolbar {
-  max-width: 24rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+/* Pinned (the toolbar's Pin button), it stays below the sticky header. It has no background in place; only while
+   stuck does a backdrop appear behind it, the header's own and as wide as the window (`ToolbarFrame` measures the
+   offset and width), so the rows scrolling under it do not show through and it reads as part of the header. */
+.list-toolbar.pinned {
+  position: sticky;
+  top: var(--header-height, 0px);
+  z-index: 40;
+}
+.list-toolbar.pinned.stuck {
+  border-bottom-color: transparent;
+}
+.list-toolbar.pinned.stuck::before {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--bleed-left, 0px));
+  width: var(--bleed-width, 100%);
+  border-bottom: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.74);
+  backdrop-filter: blur(15px);
+  content: '';
+}
+.toolbar-pin[aria-pressed='true'],
+.toolbar-pin[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--agt-orange);
+  background: var(--agt-orange);
+  color: #000;
+}
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.9rem;
+  min-height: 2.6rem;
+}
+.toolbar-search {
+  position: relative;
+  /* Small enough a basis that Filters, the count and Pin stay on its row on a phone; the field grows into the rest. */
+  flex: 1 1 8rem;
+  min-width: 0;
+  max-width: 26rem;
+}
+.toolbar-search input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.75rem 0.45rem 2.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.toolbar-search input:focus-visible {
+  outline: 2px solid var(--agt-orange);
+  outline-offset: 1px;
+}
+.toolbar-search input[aria-invalid='true'] {
+  border-color: var(--agt-red);
+}
+.toolbar-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.7rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.toolbar-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.toolbar-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* A square icon button: the toolbar's, the action bar's and each row's (plan §15.3). */
+.icon-button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--agt-orange);
+  cursor: pointer;
+}
+.icon-button .icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.icon-button:hover:not(:disabled),
+.icon-button:focus-visible,
+.icon-button[aria-expanded='true'] {
+  border-color: var(--agt-orange);
+  color: #fff;
+}
+.icon-button:focus-visible {
+  outline: 2px solid var(--agt-orange);
+  outline-offset: 2px;
+}
+.icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.icon-button.danger {
+  color: #ff6b5e;
+}
+.icon-button .header-badge {
+  top: -0.5rem;
+  right: -0.5rem;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.15rem 0.1rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: 0.85rem;
+}
+.chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chip-remove .icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.chip-remove:hover,
+.chip-remove:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* The action bar: Clear selection, the count, and one counted icon button per bulk action. */
+.action-bar .selection-count {
+  color: var(--text);
+  font-weight: 700;
+}
+.action-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-left: auto;
+  padding-top: 0.4rem;
+}
+
+/* The rows: a checkbox, the title with its pin, status and level, then date, category, author and the actions. */
+.list-table .select-cell {
+  width: 2.5rem;
+}
+.row-checkbox {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--agt-orange);
+}
+.list-table tbody tr {
+  cursor: pointer;
+}
+.list-table tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.025);
+}
+.article-table tr.selected-row td {
+  background: rgba(255, 180, 81, 0.08);
+}
+.list-table td {
+  vertical-align: middle;
+}
+.row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+.row-meta {
+  display: none;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.pin-mark {
+  display: inline-flex;
+  color: var(--agt-orange);
+}
+.pin-mark .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.level-mark {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+.list-table .date-cell {
+  white-space: nowrap;
+}
+.list-table .category-cell,
+.list-table .author-cell {
+  color: var(--muted);
+}
+.list-table .actions-cell {
+  width: 6rem;
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.row-actions .icon-button {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-color: transparent;
+  background: none;
+}
+.row-actions .icon-button:hover,
+.row-actions .icon-button:focus-visible,
+.row-actions .icon-button[aria-expanded='true'] {
+  border-color: var(--line-strong);
+}
+
+/* The statuses: colour plus text (A11Y-1), the same in the pills and the Filters dialog's dots. */
+.status-pill.status-proposed { color: #7fc4ff; border-color: rgba(127, 196, 255, 0.5); }
+.status-pill.status-deletion_requested { color: #ff8a7e; border-color: rgba(255, 138, 126, 0.5); }
+.status-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.status-dot.status-published,
+.status-dot.status-scheduled { background: #7bdba8; }
+.status-dot.status-submitted,
+.status-dot.status-changes_requested { background: #ffcc66; }
+.status-dot.status-rejected,
+.status-dot.status-deleted { background: #ff6b5e; }
+.status-dot.status-proposed { background: #7fc4ff; }
+.status-dot.status-deletion_requested { background: #ff8a7e; }
+
+/* A row's More actions menu. */
+.row-menu {
+  position: relative;
+}
+.row-menu-list {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 10;
+  /* Never wider than the window (300 px at 2× text, UI-12): anchored at the right, it would fall off the left. */
+  min-width: min(13rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  list-style: none;
+}
+.row-menu-list button {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row-menu-list button:hover,
+.row-menu-list button:focus-visible {
+  outline: none;
+  background: rgba(255, 180, 81, 0.12);
+  color: #fff;
+}
+.row-menu-list button.danger {
+  color: #ff6b5e;
+}
+
+.show-more {
+  margin: 1rem 0 0;
+  text-align: center;
+}
+
+/* The Filters dialog (plan §15.3). */
+.filters-modal {
+  width: min(100%, 36rem);
+}
+.filters-form {
+  display: grid;
+  gap: 1.1rem;
+}
+.filters-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.filters-form legend {
+  margin-bottom: 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.segment {
+  display: inline-block;
+  cursor: pointer;
+}
+.segment input {
+  position: absolute;
+  opacity: 0;
+}
+.segment span {
+  display: inline-block;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--line-strong);
+  color: var(--agt-orange);
+  font-weight: 700;
+}
+.segment:first-of-type span {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.segment:last-of-type span {
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.segment input:checked + span {
+  background: var(--agt-red-orange);
+  color: #fff;
+}
+.segment input:focus-visible + span {
+  outline: 2px solid var(--agt-orange);
+  outline-offset: 2px;
+}
+.status-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.35rem 1rem;
+}
+.status-choices legend {
+  grid-column: 1 / -1;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+.check-row input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--agt-orange);
+}
+.article-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.article-title-cell .article-badges {
+  margin: 0.4rem 0 0;
+}
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.sort-button:hover,
+.sort-button:focus-visible {
+  color: #fff;
+}
+.article-table th[aria-sort] .sort-button {
+  color: #fff;
+}
+.sort-arrow {
+  font-size: 0.75rem;
+}
+
+@media (max-width: 760px) {
+  /* Each row is two lines (plan §15.3): the checkbox, the title with its date and category below, the actions. */
+  .list-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 0.6rem;
+  }
+  .list-table td::before {
+    content: none;
+  }
+  .list-table .date-cell,
+  .list-table .category-cell,
+  .list-table .author-cell {
+    display: none;
+  }
+  .list-table .article-title-cell {
+    min-width: 0;
+  }
+  /* A long status ("Changes requested") wraps inside the title's column at 300 px and 2× text (UI-12). */
+  .list-table .row-title .status-pill {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .list-table .row-meta {
+    display: block;
+  }
+  .list-table .select-cell,
+  .list-table .actions-cell {
+    width: auto;
+  }
+  .toolbar-search {
+    max-width: none;
+  }
+  .action-icons {
+    margin-left: 0;
+  }
+  /* The sortable headings' row (the List's), and the published table's header controls, stay above the rows. */
+  .article-table.list-table thead,
+  .article-table.head-controls thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    display: block;
+  }
+  .article-table.list-table thead tr,
+  .article-table.head-controls thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0 0 0.5rem;
+  }
+  .article-table.list-table thead th,
+  .article-table.head-controls thead th {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .article-table.list-table thead th:not(.select-cell):not(:has(.sort-button)),
+  .article-table.head-controls thead th:not(.select-cell):not(:has(.sort-button)) {
+    display: none;
+  }
+  .article-table td.select-cell::before {
+    content: none;
+  }
+}
+
+/* A link styled as a button (Edit in the article list's toolbar and on an article's page) looks like the buttons
+   beside it. */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }

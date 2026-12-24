@@ -3,7 +3,11 @@
  * article's `version` (or the proposed edit's `revisionVersion`) and answers `409 conflict` when it is stale.
  */
 import type { ArticleCounts, ArticleStatus, ManagedArticle, ManagedArticlePage, RevisionContent } from './articles';
-import { apiRequest } from './client';
+import { apiDownload, apiRequest } from './client';
+import type { ListSort } from './articleSort';
+import { statusesOf } from './articleList';
+import type { ListFilters } from './articleList';
+import { SEARCH_FILTER_KEYS } from './articleSearch';
 import type { FieldError } from './errors';
 
 export type ListScope = 'mine' | 'queue' | 'deletions' | 'deleted' | 'all';
@@ -43,11 +47,36 @@ type Result = { article: ManagedArticle; notices: FieldError[] };
 
 const path = (id: string, rest = '') => `/api/member/articles/${encodeURIComponent(id)}${rest}`;
 
-/** A list's page; `status` filters All articles (#42), and `limit` 1 fetches only its counts. */
-export const listArticles = (scope: ListScope, cursor: string | null, signal?: AbortSignal, status?: ArticleStatus | null, limit?: number) =>
+/**
+ * A list's page; `status` filters All articles (#42), `limit` 1 fetches only its counts, and `sort` (#55) sorts by a
+ * column instead of the scope's own order.
+ */
+export const listArticles = (scope: ListScope, cursor: string | null, signal?: AbortSignal, status?: ArticleStatus | null, limit?: number, sort?: ListSort | null) =>
   apiRequest<ManagedArticlePage>(`/api/member/articles?${new URLSearchParams({
-    scope, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}),
+    scope, ...(status ? { status } : {}), ...(sort ? { sort: sort.sort, order: sort.order } : {}), ...(cursor ? { cursor } : {}),
+    ...(limit ? { limit: String(limit) } : {}),
   })}`, { signal });
+
+/**
+ * A page of the article list (#55, plan §15.3): the filters (already checked, FE-6) and `sort`, from `cursor` when
+ * given (API-8). The first page carries the `total`.
+ */
+export function listFilteredArticles(filters: ListFilters, sort: ListSort, cursor: string | null, signal?: AbortSignal) {
+  const params = new URLSearchParams({ scope: 'list' });
+  for (const key of SEARCH_FILTER_KEYS) if (filters[key].trim()) params.set(key, filters[key].trim());
+  const statuses = statusesOf(filters.status);
+  if (statuses.length > 0) params.set('statuses', statuses.join(','));
+  if (filters.author === 'me') params.set('author', 'me');
+  params.set('sort', sort.sort);
+  params.set('order', sort.order);
+  if (cursor) params.set('cursor', cursor);
+  return apiRequest<ManagedArticlePage>(`/api/member/articles?${params}`, { signal });
+}
+
+/** The article list's Export (#55): one article as `.md`, or several as a ZIP; the server leaves out any the member may not export. */
+export const exportArticles = (ids: string[]) => (ids.length === 1
+  ? apiDownload(`/api/member/articles/${encodeURIComponent(ids[0])}/export`, 'article.md')
+  : apiDownload(`/api/member/articles/export?${new URLSearchParams({ ids: ids.join(',') })}`, 'dispatch-articles.zip'));
 
 export const getArticleCounts = (signal?: AbortSignal) => apiRequest<ArticleCounts>('/api/member/articles/counts', { signal });
 
@@ -126,8 +155,8 @@ export interface ArticleSource {
   civilizations(signal?: AbortSignal): Promise<{ id: string; name: string }[]>;
 }
 
-export const memberSource = (scope: ListScope, status: ArticleStatus | null = null): ArticleSource => ({
-  list: (cursor, signal) => listArticles(scope, cursor, signal, status),
+export const memberSource = (scope: ListScope, status: ArticleStatus | null = null, sort: ListSort | null = null): ArticleSource => ({
+  list: (cursor, signal) => listArticles(scope, cursor, signal, status, undefined, sort),
   transition: transitionArticle,
   approve: approveArticle,
   decideRevision,

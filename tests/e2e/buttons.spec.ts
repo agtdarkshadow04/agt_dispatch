@@ -135,7 +135,7 @@ test('a Reporter inserts buttons in both modes, and the published article shows 
   await expect(page.locator('.write-preview p.markdown-button-row').getByRole('link')).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Submit for review' }).click();
-  await expect(page).toHaveURL(/\?page=my-articles$/);
+  await expect(page).toHaveURL(/\?page=search&author=me$/);
 
   // An Editor approves it at level 0, through the API: the review pages have their own tests.
   const editorRequest = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
@@ -225,7 +225,7 @@ test('a row of buttons follows its first button\'s alignment, and the dialog wri
   await body.pressSequentially('\n\n[Left one](https://example.org/left "button:secondary:left") [Next](https://example.org/next "button:primary")'
     + '\n\nInline [Ignored](https://example.org/inline "button:primary:right") in a sentence.');
   await page.getByRole('button', { name: 'Submit for review' }).click();
-  await expect(page).toHaveURL(/\?page=my-articles$/);
+  await expect(page).toHaveURL(/\?page=search&author=me$/);
 
   const editorRequest = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
   await signInAs(editorRequest, editor);

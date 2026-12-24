@@ -572,13 +572,30 @@ export const ArticlePageSchema = Type.Object({ items: Type.Array(ArticleListItem
 
 const searchText = (description: string, maxLength = 64) => Type.Optional(Type.String({ maxLength, description }));
 
+/** #55: a list's sort column and direction (plan §15.3); `order` defaults to newest first for dates, A to Z otherwise. */
+const listSort = {
+  sort: Type.Optional(Type.Union([Type.Literal('date'), Type.Literal('title'), Type.Literal('category'), Type.Literal('author')], {
+    description: 'The column to sort by: the release date, the title, the category or the author\'s name (ignoring case).',
+  })),
+  order: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')], {
+    description: 'The direction; defaults to `desc` for `date` and `asc` for the others. Only with `sort`.',
+  })),
+};
+
+/**
+ * A sorted list's cursor carries the sort key: a title of 150 characters in any script (4 UTF-8 bytes each at most,
+ * escaped quotes and backslashes 2) in base64url JSON stays well within this.
+ */
+const SORTED_CURSOR_LENGTH = 2048;
+
 export const ArticleSearchQuery = Type.Object({
   q: searchText('Words over the title, summary, body and location; each is matched as the start of a word, and all must match. At most 200 characters.', 400),
   from: searchText('The first release date, YYYY-MM-DD.'),
   to: searchText('The last release date, YYYY-MM-DD, not before `from`.'),
   category: searchText('A category ID.'),
   civilization: searchText('A civilization ID.'),
-  cursor: Type.Optional(Type.String({ maxLength: 512, description: 'The previous page\'s `nextCursor`.' })),
+  ...listSort,
+  cursor: Type.Optional(Type.String({ maxLength: SORTED_CURSOR_LENGTH, description: 'The previous page\'s `nextCursor`, with the same `sort` and `order`.' })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to `news.pageSize`.' })),
 }, { additionalProperties: false });
 
@@ -713,6 +730,7 @@ export const ManagedArticlePageSchema = Type.Object({
   statuses: Type.Optional(Type.Record(Type.String(), Type.Integer(), {
     description: 'Only with `scope=all` (#42): the articles of the list per status, whatever `status` filters.',
   })),
+  total: Type.Optional(Type.Integer({ description: 'Only with `scope=list` (#55): how many articles match in all.' })),
 });
 
 export const ArticleCountsSchema = Type.Object({
@@ -744,22 +762,47 @@ export const AdminArticlePageSchema = Type.Object({
 });
 
 const listPaging = {
-  cursor: Type.Optional(Type.String({ maxLength: 512 })),
+  cursor: Type.Optional(Type.String({ maxLength: SORTED_CURSOR_LENGTH })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: 'Defaults to 25.' })),
 };
 
+/** #55: the article list's Export of the selected articles. */
+export const ExportQuery = Type.Object({
+  ids: Type.Optional(Type.String({
+    minLength: 36, maxLength: 37 * 400,
+    description: 'Article IDs separated by commas, at most `news.pageSize` × 4: only these are exported, of those the caller may export; others are left out like unknown ones.',
+  })),
+}, { additionalProperties: false });
+
 export const ManagedArticleListQuery = Type.Object({
-  scope: Type.Optional(Type.Union([Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all')], {
+  scope: Type.Optional(Type.Union([
+    Type.Literal('mine'), Type.Literal('queue'), Type.Literal('deletions'), Type.Literal('deleted'), Type.Literal('all'), Type.Literal('list'),
+  ], {
     description: '`mine` (default): the caller\'s own; `queue`: waiting for review, oldest first (Editors); `deletions`: open '
       + 'deletion requests (Chief Editors); `deleted`: the Deleted list (Chief Editors); `all`: every article but deleted ones '
-      + 'and other members\' drafts, last changed first (Editors, #42).',
+      + 'and other members\' drafts, last changed first (Editors, #42); `list` (#55): the article list, every article the '
+      + 'caller may see and every published one they can read, pinned first, newest first or by the sort asked for, with '
+      + '`total`, `statuses`, `author` and the search filters.',
   })),
+  statuses: Type.Optional(Type.String({
+    maxLength: 256,
+    description: 'Only with `scope=list`: statuses separated by commas, any of which an article must have: `draft`, `submitted`, '
+      + '`changes_requested`, `rejected`, `scheduled`, `published`, `unpublished`, `proposed` (a proposed edit waits for review; '
+      + 'Editors), `deletion_requested` and `deleted` (Chief Editors). Without it, every status but deleted.',
+  })),
+  author: Type.Optional(Type.Literal('me', { description: 'Only with `scope=list`: only the caller\'s own articles.' })),
+  q: searchText('Only with `scope=list`: words, as `GET /api/articles/search` takes them.', 400),
+  from: searchText('Only with `scope=list`: the first release date, YYYY-MM-DD.'),
+  to: searchText('Only with `scope=list`: the last release date, YYYY-MM-DD, not before `from`.'),
+  category: searchText('Only with `scope=list`: a category ID.'),
+  civilization: searchText('Only with `scope=list`: a civilization ID.'),
   status: Type.Optional(Type.Union([
     Type.Literal('draft'), Type.Literal('submitted'), Type.Literal('changes_requested'), Type.Literal('rejected'),
     Type.Literal('scheduled'), Type.Literal('published'), Type.Literal('unpublished'),
   ], {
     description: 'Only with `scope=all`: the articles in this status.',
   })),
+  ...listSort,
   ...listPaging,
 }, { additionalProperties: false });
 

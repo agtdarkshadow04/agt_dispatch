@@ -16,6 +16,7 @@ import {
 import type { ArticleAction, ArticleViewer } from '../src/lib/articleRules';
 import { REVISION_FIELDS, utcToday } from '../src/lib/articles';
 import type { ArticleCounts, ArticleStatus, ManagedArticle, RevisionContent } from '../src/lib/articles';
+import type { ListSort } from '../src/lib/articleSort';
 import { fieldError } from '../src/lib/errors';
 import type { FieldError } from '../src/lib/errors';
 import { isUuidV4, validateArticleInput } from '../src/lib/validation';
@@ -24,7 +25,7 @@ import type { AppContext } from './context';
 import { queueAnnouncement, queueStaffMessage } from './discord';
 import { HttpError } from './http';
 import * as repo from './repository';
-import type { ArticleChanges, ArticleRecord, ArticleScope, ManagedArticlePosition } from './repository';
+import type { ArticleChanges, ArticleFilters, ArticleRecord, ArticleScope, ListStatus, ManagedArticlePosition, SortedPosition } from './repository';
 import { uploadIdsInMarkdown, uploadIdsInUrl } from './markdownUploads';
 
 /** The content `checkReferences()` reads: a body, and an article's cover. */
@@ -63,14 +64,20 @@ const inputOf = (record: ArticleRecord): Record<string, unknown> => ({
   coverUploadId: record.coverUploadId, coverUrl: record.coverUrl, coverAlt: record.coverAlt,
 });
 
-/** API-8: list cursors, opaque to clients. */
-export const encodeManagedCursor = (position: ManagedArticlePosition) => Buffer.from(JSON.stringify([position.key, position.id])).toString('base64url');
+/**
+ * API-8: list cursors, opaque to clients. A sorted list's (#55) carries its sort, so a page never continues another
+ * sort's order.
+ */
+export const encodeManagedCursor = (position: ManagedArticlePosition, sort: ListSort | null = null) =>
+  Buffer.from(JSON.stringify(sort ? [sort.sort, sort.order, position.key, position.id] : [position.key, position.id])).toString('base64url');
 
-export function decodeManagedCursor(cursor: string): ManagedArticlePosition | null {
+export function decodeManagedCursor(cursor: string, sort: ListSort | null = null): ManagedArticlePosition | null {
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && typeof value[1] === 'string' && isUuidV4(value[1])) {
-      return { key: value[0], id: value[1] };
+    if (!Array.isArray(value)) return null;
+    const rest = sort ? (value[0] === sort.sort && value[1] === sort.order ? value.slice(2) : null) : value;
+    if (rest && rest.length === 2 && typeof rest[0] === 'string' && typeof rest[1] === 'string' && isUuidV4(rest[1])) {
+      return { key: rest[0], id: rest[1] };
     }
   } catch {
     // An unreadable cursor is a wrong one.
@@ -153,7 +160,7 @@ export class ArticleService {
    * The writing pages' lists (plan §6): the member's own, the review queue, deletion requests, the Deleted list, and
    * All articles (#42, Editors and Chief Editors), the only one that takes a status and answers the counts per status.
    */
-  list(actor: ArticleActor & { kind: 'member' }, scope: ListScope, query: { limit?: number; cursor?: string; status?: ArticleStatus }) {
+  list(actor: ArticleActor & { kind: 'member' }, scope: ListScope, query: { limit?: number; cursor?: string; status?: ArticleStatus; sort?: ListSort | null }) {
     const viewer = viewerOf(actor);
     if ((scope === 'queue' || scope === 'all') && !isEditor(viewer)) throw forbidden();
     if ((scope === 'deletions' || scope === 'deleted') && !isChief(viewer)) throw forbidden();
@@ -170,6 +177,30 @@ export class ArticleService {
     return this.page(actor, repoScope, query);
   }
 
+  /**
+   * The article list (#55, plan §15.3): every article the member may see, and the published ones they can read,
+   * filtered and sorted, with the total. Proposed edits are for Editors, deletion requests and deleted articles for
+   * Chief Editors (`403` otherwise, like the scopes). A published article the member reads but may not see in the
+   * writing pages (a Reporter's view of another member's) comes without its history, notes, revision, deletion request
+   * and actions.
+   */
+  filteredList(actor: ArticleActor & { kind: 'member' }, query: {
+    statuses: ListStatus[]; mine: boolean; filters: ArticleFilters; sort: ListSort; after: SortedPosition | null; limit: number;
+  }) {
+    const viewer = viewerOf(actor);
+    for (const status of query.statuses) {
+      if (status === 'proposed' && !isEditor(viewer)) throw forbidden();
+      if ((status === 'deletion_requested' || status === 'deleted') && !isChief(viewer)) throw forbidden();
+    }
+    const page = repo.listArticleRecords(this.db, {
+      memberId: actor.member.id, maxLevel: maxLevel(viewer), editor: isEditor(viewer), chief: isChief(viewer), ...query,
+    });
+    const items = page.items.map((record): ManagedArticle => (canSeeArticle(viewer, record)
+      ? this.view(actor, record)
+      : { ...record, events: [], revision: null, deletionRequest: null, actions: [] }));
+    return { items, next: page.next, total: page.total };
+  }
+
   /** The Admin's Articles tab (plan §3): every article but drafts, or the queue, the requests or the Deleted list. */
   listForAdmin(actor: ArticleActor & { kind: 'admin' }, filter: ArticleStatus | 'queue' | 'deletions' | 'deleted' | null, query: { limit?: number; cursor?: string }) {
     if (filter === 'draft') throw forbidden();
@@ -178,11 +209,12 @@ export class ArticleService {
     return { ...this.page(actor, scope, query), counts: this.adminCounts() };
   }
 
-  private page(actor: ArticleActor, scope: ArticleScope, query: { limit?: number; cursor?: string }) {
-    const after = query.cursor === undefined ? null : decodeManagedCursor(query.cursor);
+  private page(actor: ArticleActor, scope: ArticleScope, query: { limit?: number; cursor?: string; sort?: ListSort | null }) {
+    const sort = query.sort ?? null;
+    const after = query.cursor === undefined ? null : decodeManagedCursor(query.cursor, sort);
     if (query.cursor !== undefined && after === null) throw new HttpError(400, 'invalid_request', 'The cursor is not valid.');
-    const page = repo.listManagedArticles(this.db, scope, { limit: query.limit ?? 25, after });
-    return { items: page.items.map((record) => this.view(actor, record)), nextCursor: page.next ? encodeManagedCursor(page.next) : null };
+    const page = repo.listManagedArticles(this.db, scope, { limit: query.limit ?? 25, after, sort });
+    return { items: page.items.map((record) => this.view(actor, record)), nextCursor: page.next ? encodeManagedCursor(page.next, sort) : null };
   }
 
   /** The header counts (plan §4): only what the member may handle. */

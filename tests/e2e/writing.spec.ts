@@ -51,12 +51,23 @@ async function writeAndSubmit(page: Page, title: string, body: string) {
   await page.getByLabel('Title').fill(title);
   await page.getByRole('textbox', { name: 'Text' }).fill(body);
   await page.getByRole('button', { name: 'Submit for review' }).click();
-  await expect(page).toHaveURL(/\?page=my-articles$/);
+  await expect(page).toHaveURL(/\?page=search&author=me$/);
   await expect(page.getByRole('status').filter({ hasText: 'Article submitted for review.' })).toBeVisible();
 }
 
-function card(page: Page, title: string) {
-  return page.getByRole('article', { name: title });
+const filtersOf = (page: Page) => page.locator('button[aria-controls="filters-dialog"]');
+
+// The article list (#55) is a table filtered by status: a row is found by its checkbox, and has Edit and a More
+// actions menu with every other action and Details. Moderation filters it to what waits.
+const checkbox = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
+const row = (page: Page, title: string) => page.locator('.list-table tbody tr').filter({ has: checkbox(page, title) });
+async function choose(page: Page, title: string, item: string) {
+  await row(page, title).getByRole('button', { name: `More actions for ${title}` }).click();
+  await page.getByRole('menu', { name: `More actions for ${title}` }).getByRole('menuitem', { name: item, exact: true }).click();
+}
+async function openDetails(page: Page, title: string) {
+  await choose(page, title, 'Details');
+  return page.getByRole('dialog', { name: `Details: ${title}` });
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -71,22 +82,20 @@ test.describe('writing and review', () => {
     await page.goto('/?page=write');
     await expect(page.getByRole('heading', { level: 1, name: 'Writing pages' })).toBeVisible();
     await expect(page.getByText('Sign in as a Reporter, Editor or Chief Editor to write and review articles.')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Writing' })).toHaveCount(0);
 
+    // The former review link is a Status filter, which is for members: a visitor is asked to sign in.
     await page.goto('/?page=review');
-    await expect(page.getByRole('heading', { level: 1, name: 'Moderation' })).toBeVisible();
-    await expect(page.getByText('Sign in as an Editor or Chief Editor to moderate articles.')).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to see these articles' })).toBeVisible();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
 
     await signInAs(page, 'writing.reader');
     await page.goto('/?page=write');
     await expect(page.getByText('Your role cannot write articles. Ask the administrator if you should be a Reporter.')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Writing' })).toHaveCount(0);
     await expect(page.getByRole('banner').getByRole('link', { name: 'Write an article' })).toHaveCount(0);
-    await expect(page.getByRole('banner').getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
     await page.goto('/?page=review');
-    await expect(page.getByText('You do not have permission to do this.')).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
+    await expect(filtersOf(page)).toHaveAccessibleName('Filters');
     await expectNoAxeViolations(page, 'the writing pages for a Reader');
   });
 
@@ -95,7 +104,7 @@ test.describe('writing and review', () => {
     await page.goto('/');
     const header = page.getByRole('banner');
     // A Reporter writes but does not moderate (#55).
-    await expect(header.getByRole('button', { name: /^Moderation/ })).toHaveCount(0);
+    await expect(header.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
     await header.getByRole('link', { name: 'Write an article' }).click();
     await expect(page).toHaveURL(/\?page=write$/);
     await expect(header.getByRole('link', { name: 'Write an article' })).toHaveAttribute('aria-current', 'page');
@@ -125,27 +134,21 @@ test.describe('writing and review', () => {
     await expect(page).toHaveURL(/\?page=write&id=[0-9a-f-]{36}$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Edit article' })).toBeVisible();
     await page.getByRole('button', { name: 'Submit for review' }).click();
-    await expect(page).toHaveURL(/\?page=my-articles$/);
-    await expect(card(page, 'E2E expedition report').locator('.article-badges').getByText('Submitted', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\?page=search&author=me$/);
+    await expect(row(page, 'E2E expedition report').locator('.status-pill')).toHaveText('Submitted');
     await expectNoAxeViolations(page, 'My articles');
     await expectNoScroll(page, 'My articles');
 
     // The Editor asks for changes, with a note the dialog requires.
     await signInAs(page, 'writing.editor');
     await page.goto('/');
-    // The header's Moderation button counts what waits, and opens the dialog at the review queue (#55).
-    await page.getByRole('banner').getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
-    const moderation = page.getByRole('dialog', { name: 'Moderation' });
-    await expect(moderation.getByRole('tab', { name: /^Review \(\d+\)$/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(moderation.getByRole('tab', { name: /^Review/ })).toBeFocused();
-    await expect(moderation.getByRole('tab')).toHaveCount(1);
-    await expect(page).toHaveURL(/\/$/);
-    const queued = card(page, 'E2E expedition report');
-    await expect(queued).toContainText('By Writing Reporter');
+    // The header's Moderation button counts what waits, and filters the list to it (#55).
+    await page.getByRole('banner').getByRole('link', { name: /^Moderation \(\d+\)$/ }).click();
+    await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed$/);
+    await expect(row(page, 'E2E expedition report')).toContainText('Writing Reporter');
     await expectNoAxeViolations(page, 'the review queue');
     await expectNoScroll(page, 'the review queue');
-    const requestChanges = queued.getByRole('button', { name: 'Request changes' });
-    await requestChanges.click();
+    await choose(page, 'E2E expedition report', 'Request changes');
     const dialog = page.getByRole('alertdialog', { name: 'Request changes' });
     await expect(dialog).toBeVisible();
     await expectNoAxeViolations(page, 'the request-changes dialog');
@@ -154,25 +157,26 @@ test.describe('writing and review', () => {
     await dialog.getByLabel('Note to the author').fill('Please add the planet name.');
     await dialog.getByRole('button', { name: 'Request changes' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Sent back to the author.' })).toBeVisible();
-    await expect(queued).toHaveCount(0);
+    await expect(row(page, 'E2E expedition report')).toHaveCount(0);
 
     // The Reporter sees the note, revises and submits again.
     await signInAs(page, 'writing.reporter');
     await page.goto('/?page=my-articles');
-    await expect(page.getByRole('navigation', { name: 'Writing' }).getByRole('link', { name: 'My articles (1)' })).toBeVisible();
-    const returned = card(page, 'E2E expedition report');
-    await expect(returned.locator('.article-badges').getByText('Changes requested', { exact: true })).toBeVisible();
+    await expect(row(page, 'E2E expedition report').locator('.status-pill')).toHaveText('Changes requested');
+    const returned = await openDetails(page, 'E2E expedition report');
     await expect(returned).toContainText('Note from Writing Editor: Please add the planet name.');
-    await returned.getByRole('link', { name: 'Edit' }).click();
+    await expectNoAxeViolations(page, 'the Details dialog');
+    await page.keyboard.press('Escape');
+    await row(page, 'E2E expedition report').getByRole('link', { name: 'Edit E2E expedition report' }).click();
     await expect(page.getByText('Note from Writing Editor:')).toBeVisible();
     await page.getByLabel('Title').fill('E2E expedition to Calypso');
     await page.getByRole('button', { name: 'Submit again' }).click();
-    await expect(page).toHaveURL(/\?page=my-articles$/);
+    await expect(page).toHaveURL(/\?page=search&author=me$/);
 
     // The Editor approves it, with the final level and the date in the dialog.
     await signInAs(page, 'writing.editor');
     await page.goto('/?page=review');
-    await card(page, 'E2E expedition to Calypso').getByRole('button', { name: 'Approve' }).click();
+    await choose(page, 'E2E expedition to Calypso', 'Approve');
     const approve = page.getByRole('alertdialog', { name: 'Approve' });
     await expect(approve.getByLabel('Security level')).toHaveValue('0');
     await expect(approve.getByLabel('Announce on Discord')).toBeEnabled();
@@ -194,33 +198,34 @@ test.describe('writing and review', () => {
     await writeAndSubmit(page, 'E2E trade route', 'The route runs through three systems.');
     await signInAs(page, 'writing.editor');
     await page.goto('/?page=review');
-    await card(page, 'E2E trade route').getByRole('button', { name: 'Approve' }).click();
+    await choose(page, 'E2E trade route', 'Approve');
     await page.getByRole('alertdialog', { name: 'Approve' }).getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Article approved and published.' })).toBeVisible();
 
     await signInAs(page, 'writing.reporter');
     await page.goto('/?page=my-articles');
-    await card(page, 'E2E trade route').getByRole('link', { name: 'Propose an edit' }).click();
+    await row(page, 'E2E trade route').getByRole('link', { name: 'Propose an edit to E2E trade route' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Propose an edit' })).toBeVisible();
     await expect(page.getByText('Your edit goes to the Editors for review.')).toBeVisible();
     await page.getByRole('textbox', { name: 'Text' }).fill('The route runs through four systems.');
     await page.getByRole('button', { name: 'Submit the edit' }).click();
-    await expect(page).toHaveURL(/\?page=my-articles$/);
-    await expect(card(page, 'E2E trade route').getByText('Edit waiting for review')).toBeVisible();
+    await expect(page).toHaveURL(/\?page=search&author=me$/);
+    await expect(row(page, 'E2E trade route').locator('.status-pill.status-proposed')).toHaveText('Proposed edit');
 
     await signInAs(page, 'writing.editor');
     await page.goto('/?page=review');
-    const queued = card(page, 'E2E trade route');
+    const queued = await openDetails(page, 'E2E trade route');
     const diff = queued.locator('.diff-lines');
     await expect(diff.locator('del')).toContainText('three systems');
     await expect(diff.locator('ins')).toContainText('four systems');
     await expectNoAxeViolations(page, 'a proposed edit in the queue');
     await expectNoScroll(page, 'a proposed edit in the queue');
-    await queued.getByRole('button', { name: 'Accept the edit' }).click();
+    await page.keyboard.press('Escape');
+    await choose(page, 'E2E trade route', 'Accept the edit');
     await expect(page.getByRole('status').filter({ hasText: 'Edit accepted: the article is updated.' })).toBeVisible();
 
     await page.goto('/');
-    await page.getByRole('link', { name: 'E2E trade route' }).click();
+    await page.getByRole('link', { name: 'E2E trade route', exact: true }).click();
     await expect(page.getByRole('article')).toContainText('The route runs through four systems.');
   });
 
@@ -229,50 +234,43 @@ test.describe('writing and review', () => {
     await writeAndSubmit(page, 'E2E retired outpost', 'The outpost closed.');
     await signInAs(page, 'writing.editor');
     await page.goto('/?page=review');
-    await card(page, 'E2E retired outpost').getByRole('button', { name: 'Approve' }).click();
+    await choose(page, 'E2E retired outpost', 'Approve');
     await page.getByRole('alertdialog', { name: 'Approve' }).getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Article approved and published.' })).toBeVisible();
 
     await signInAs(page, 'writing.reporter');
     await page.goto('/?page=my-articles');
-    await card(page, 'E2E retired outpost').getByRole('button', { name: 'Request deletion' }).click();
+    await choose(page, 'E2E retired outpost', 'Request deletion');
     const request = page.getByRole('alertdialog', { name: 'Request deletion' });
     await request.getByLabel('Reason (optional)').fill('Out of date.');
     await request.getByRole('button', { name: 'Request deletion' }).click();
-    await expect(card(page, 'E2E retired outpost').locator('.article-badges').getByText('Deletion requested', { exact: true })).toBeVisible();
+    await expect(row(page, 'E2E retired outpost').locator('.status-pill.status-deletion_requested')).toHaveText('Deletion requested');
 
     await signInAs(page, 'writing.chief');
     await page.goto('/');
-    const nav = page.getByRole('navigation', { name: 'Writing' });
-    await page.getByRole('banner').getByRole('button', { name: /^Moderation \(\d+\)$/ }).click();
-    const moderation = page.getByRole('dialog', { name: 'Moderation' });
-    await expect(moderation.getByRole('tab')).toHaveText([/^Review/, /^Deletion requests/, 'Categories']);
-    // The tabs follow the ARIA pattern: the arrow keys move and select (#55).
-    await page.keyboard.press('ArrowRight');
-    const deletionsTab = moderation.getByRole('tab', { name: /^Deletion requests \(\d+\)$/ });
-    await expect(deletionsTab).toBeFocused();
-    await expect(deletionsTab).toHaveAttribute('aria-selected', 'true');
-    const requested = card(page, 'E2E retired outpost');
+    // A Chief Editor's Moderation adds the deletion requests.
+    await page.getByRole('banner').getByRole('link', { name: /^Moderation \(\d+\)$/ }).click();
+    await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed%2Cdeletion_requested$/);
+    const requested = await openDetails(page, 'E2E retired outpost');
     await expect(requested).toContainText('Deletion requested by Writing Reporter: Out of date.');
+    await page.keyboard.press('Escape');
     await expectNoAxeViolations(page, 'the deletion requests');
     await expectNoScroll(page, 'the deletion requests');
-    await requested.getByRole('button', { name: 'Delete as requested' }).click();
+    await choose(page, 'E2E retired outpost', 'Delete as requested');
     const confirm = page.getByRole('alertdialog', { name: 'Delete as requested' });
     await expect(confirm).toContainText('can be restored for 30 days');
     await confirm.getByRole('button', { name: 'Delete as requested' }).click();
-    await expect(requested).toHaveCount(0);
+    await expect(row(page, 'E2E retired outpost')).toHaveCount(0);
 
-    await page.keyboard.press('Escape');
-    await expect(moderation).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Deleted articles' }).click();
-    const deleted = card(page, 'E2E retired outpost');
-    await expect(deleted.locator('.article-badges').getByText('Deleted', { exact: true })).toBeVisible();
+    // Status: Deleted lists it; Restore brings it back.
+    await page.goto('/?page=deleted');
+    await expect(row(page, 'E2E retired outpost').locator('.status-pill')).toHaveText('Deleted');
     await expectNoAxeViolations(page, 'the deleted articles');
     await expectNoScroll(page, 'the deleted articles');
-    await deleted.getByRole('button', { name: 'Restore' }).click();
+    await choose(page, 'E2E retired outpost', 'Restore');
     await expect(page.getByRole('status').filter({ hasText: 'Article restored.' })).toBeVisible();
     await page.goto('/');
-    await expect(page.getByRole('link', { name: 'E2E retired outpost' })).toBeVisible();
+    await expect(row(page, 'E2E retired outpost').locator('.status-pill')).toHaveText('Published');
   });
 
   test('the visual editor works under the CSP, keeps the text in step, and its popovers return focus', async ({ page, pageProblems }) => {
@@ -361,7 +359,6 @@ test.describe('writing and review', () => {
 
   test('a first save that ends after the member left the write page does not bring them back', async ({ page }) => {
     await signInAs(page, 'writing.reporter');
-    const nav = page.getByRole('navigation', { name: 'Writing' });
     // Hold each first save (POST) until the member has moved on: the server has no slow mode to ask for.
     const releases: (() => void)[] = [];
     await page.route('**/api/member/articles', async (route) => {
@@ -371,20 +368,22 @@ test.describe('writing and review', () => {
     const created = () => page.waitForResponse((response) => response.request().method() === 'POST'
       && response.url().endsWith('/api/member/articles') && response.status() === 201);
 
-    // Left for My articles during the save.
+    // Left for the article list during the save.
     await page.goto('/?page=write');
     await page.getByLabel('Title').fill('E2E left behind');
     await page.getByRole('textbox', { name: 'Text' }).fill('Saved after the member left.');
     let posted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/member/articles'));
     await page.getByRole('button', { name: 'Save draft' }).click();
     await posted;
-    await nav.getByRole('link', { name: /^My articles/ }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'My articles' })).toBeVisible();
+    // The write page has no list links since #55: the header's logo leads back to the article list.
+    await page.getByRole('banner').getByRole('link', { name: /home page$/ }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('#list-heading')).toBeVisible();
     let done = created();
     releases.shift()!();
     await done;
-    await expect(page).toHaveURL(/\?page=my-articles$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'My articles' })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('#list-heading')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\?page=write$/);
 
@@ -433,7 +432,7 @@ test.describe('writing and review', () => {
     await body.fill('The first sentence. The second sentence. Typed during the save.');
     await page.getByRole('button', { name: 'Submit for review' }).click();
     release();
-    await expect(page).toHaveURL(/\?page=my-articles$/);
+    await expect(page).toHaveURL(/\?page=search&author=me$/);
     await expect(page.getByRole('status').filter({ hasText: 'Article submitted for review.' })).toBeVisible();
 
     const saved = await (await page.request.get(`/api/member/articles/${id}`)).json() as { body: string; status: string };

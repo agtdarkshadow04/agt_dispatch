@@ -6,6 +6,9 @@ import { getFrontPage, getOlderArticles } from '../lib/articleApi';
 import { errorText } from '../lib/errors';
 import { articleHref, authorHref } from '../lib/pages';
 import { formatTranslation } from '../translations';
+import { headerCheckbox } from '../lib/articleList';
+import { ariaSort } from '../lib/articleSort';
+import type { ArticleSort, ListSort } from '../lib/articleSort';
 import type { Translations } from '../translations';
 import { NavLink } from './NavLink';
 
@@ -46,20 +49,63 @@ export function Byline({ article, translations, onOpenAuthor }: { article: Artic
   );
 }
 
+/** A list's row selection (#55): members' checkboxes, and what toggling a row or the header does. */
+export interface RowSelection {
+  selected: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  /** Selects every row of `ids`, or none of them when all are selected. */
+  toggleAll: (ids: string[]) => void;
+}
+
+/** A list's sortable columns (#55): the current sort (null for the list's own order) and what a header click does. */
+export interface ColumnSort {
+  current: ListSort | null;
+  onSort: (column: ArticleSort) => void;
+}
+
+/** A column header that sorts its list: a button, with `aria-sort` on the sorted column (plan §15.3). */
+export function SortHeader({ label, column, sort }: { label: string; column: ArticleSort; sort?: ColumnSort }) {
+  if (!sort) return <th scope="col">{label}</th>;
+  const current = sort.current ? ariaSort(sort.current, column) : undefined;
+  return (
+    <th scope="col" aria-sort={current}>
+      <button type="button" className="sort-button" onClick={() => sort.onSort(column)}>
+        {label}
+        <span className="sort-arrow" aria-hidden="true">{current === 'ascending' ? '▲' : current === 'descending' ? '▼' : '↕'}</span>
+      </button>
+    </th>
+  );
+}
+
+/** The header checkbox of a page's rows (#55): checked when all are selected, mixed when some are. */
+export function SelectAllBox({ ids, selection, label }: { ids: string[]; selection: RowSelection; label: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const state = headerCheckbox(selection.selected, ids);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = state.indeterminate; }, [state.indeterminate]);
+  return <input ref={ref} type="checkbox" className="row-checkbox" checked={state.checked} aria-label={label} onChange={() => selection.toggleAll(ids)} />;
+}
+
 /**
  * The articles as a table: Earth and AGT date, title with summary, category, location, byline and, for members, the
- * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`).
+ * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`). With
+ * `sort` (#55) the Date, Article, Category and Author headers sort.
  */
-export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticleListProps & { articles: ArticleListItem[]; labelledBy: string }) {
+export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor, sort, showPinned = false }: ArticleListProps & {
+  articles: ArticleListItem[];
+  labelledBy: string;
+  sort?: ColumnSort;
+  /** Marks the pinned article (search results list it first, #55). */
+  showPinned?: boolean;
+}) {
   return (
-    <table className="article-table" aria-labelledby={labelledBy}>
+    <table className={sort ? 'article-table head-controls' : 'article-table'} aria-labelledby={labelledBy}>
       <thead>
         <tr>
-          <th scope="col">{translations.columnDate}</th>
-          <th scope="col">{translations.columnArticle}</th>
-          <th scope="col">{translations.columnCategory}</th>
+          <SortHeader label={translations.columnDate} column="date" sort={sort} />
+          <SortHeader label={translations.columnArticle} column="title" sort={sort} />
+          <SortHeader label={translations.columnCategory} column="category" sort={sort} />
           <th scope="col">{translations.columnLocation}</th>
-          <th scope="col">{translations.columnAuthor}</th>
+          <SortHeader label={translations.columnAuthor} column="author" sort={sort} />
           {showLevel && <th scope="col">{translations.columnLevel}</th>}
         </tr>
       </thead>
@@ -71,6 +117,7 @@ export function ArticleTable({ articles, labelledBy, translations, locale, showL
               <span className="agt-date">{formatTranslation(translations.agtDateValue, { date: agtDate(article.releaseDate) })}</span>
             </td>
             <td data-label={translations.columnArticle} className="article-title-cell">
+              {showPinned && article.pinned && <span className="status-pill">{translations.pinnedLabel}</span>}
               <NavLink href={articleHref(article.id)} onNavigate={() => onOpenArticle(article.id)} className="article-link">
                 {article.title}
               </NavLink>
@@ -92,7 +139,10 @@ interface FrontPageProps extends ArticleListProps {
   readerKey: string;
 }
 
-/** The front page (plan §6): the pinned article, the recent articles, and Older articles, page by page (API-8). */
+/**
+ * The front page (plan §6), the article list's Feed layout (#55, plan §15.3): the pinned article, the recent
+ * articles, and Older articles, page by page (API-8).
+ */
 export function FrontPage({ readerKey, ...list }: FrontPageProps) {
   const { translations, locale, onOpenArticle, onOpenAuthor } = list;
   const [front, setFront] = useState<FrontPageData | null>(null);

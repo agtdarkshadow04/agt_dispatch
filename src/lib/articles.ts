@@ -138,6 +138,8 @@ export interface ManagedArticlePage {
   nextCursor: string | null;
   /** All articles only (#42): the list's articles per status, whatever the filter. */
   statuses?: Record<string, number>;
+  /** The article list only (#55): how many articles match in all. */
+  total?: number;
 }
 
 /** The header's counts (plan §4): only what the member may handle. Null where their role has no such queue. */

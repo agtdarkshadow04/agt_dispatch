@@ -88,14 +88,14 @@ describe('search (plan §6)', () => {
     assert.deepEqual(titles(await search(test, `q=news&category=${first.id}&civilization=${civilization.id}&from=2026-03-01`)), ['March news']);
   });
 
-  it('pages newest first with cursors, the total on every page, the pinned article included', async () => {
+  it('pages the pinned article first, then newest first, with cursors and the total on every page (#55)', async () => {
     const test = await server();
     for (let day = 1; day <= 5; day += 1) seedArticle(test, { title: `Day ${day}`, releaseDate: `2026-01-0${day}`, pinned: day === 3 });
     const first = await search(test, 'limit=2');
-    assert.deepEqual(titles(first), ['Day 5', 'Day 4']);
+    assert.deepEqual(titles(first), ['Day 3', 'Day 5']);
     assert.equal(first.total, 5);
     const second = await search(test, `limit=2&cursor=${first.nextCursor}`);
-    assert.deepEqual(titles(second), ['Day 3', 'Day 2']);
+    assert.deepEqual(titles(second), ['Day 4', 'Day 2']);
     assert.equal(second.total, 5);
     const third = await search(test, `limit=2&cursor=${second.nextCursor}`);
     assert.deepEqual(titles(third), ['Day 1']);
@@ -113,7 +113,48 @@ describe('search (plan §6)', () => {
     assert.deepEqual(order.fields.map((field: { field: string; code: string }) => `${field.field}:${field.code}`), ['to:out_of_range']);
     assert.equal((await get(test, `/api/articles/search?q=${'x'.repeat(201)}`)).json().fields[0].code, 'too_long');
     assert.equal((await get(test, '/api/articles/search?cursor=nonsense')).json().error, 'invalid_request');
-    assert.equal((await get(test, '/api/articles/search?sort=title')).statusCode, 400);
+    assert.equal((await get(test, '/api/articles/search?sort=views')).statusCode, 400);
+    assert.equal((await get(test, '/api/articles/search?order=asc')).json().error, 'invalid_request');
+  });
+
+  it('sorts by title, category and author through the allowlist, each way, ignoring case, the pinned article first (#55)', async () => {
+    const test = await server();
+    const [first, second] = listCategories(test.context.db, true);
+    seedArticle(test, { title: 'beta', authorName: 'Zed', categoryId: second.id, releaseDate: '2026-01-01' });
+    seedArticle(test, { title: 'Alpha', authorName: 'amy', categoryId: first.id, releaseDate: '2026-01-02' });
+    seedArticle(test, { title: 'Gamma', authorName: 'Bo', categoryId: first.id, releaseDate: '2026-01-03' });
+    seedArticle(test, { title: 'Pinned', authorName: 'Yan', categoryId: second.id, releaseDate: '2025-01-01', pinned: true });
+    assert.deepEqual(titles(await search(test, 'sort=title')), ['Pinned', 'Alpha', 'beta', 'Gamma']);
+    assert.deepEqual(titles(await search(test, 'sort=title&order=desc')), ['Pinned', 'Gamma', 'beta', 'Alpha']);
+    assert.deepEqual(titles(await search(test, 'sort=author')), ['Pinned', 'Alpha', 'Gamma', 'beta']);
+    assert.deepEqual(titles(await search(test, 'sort=date&order=asc')), ['Pinned', 'beta', 'Alpha', 'Gamma']);
+    assert.deepEqual(titles(await search(test, 'sort=date')), ['Pinned', 'Gamma', 'Alpha', 'beta']);
+    const categoryOf: Record<string, string> = { Alpha: first.name, Gamma: first.name, beta: second.name, Pinned: second.name };
+    for (const order of ['asc', 'desc']) {
+      const byCategory = titles(await search(test, `sort=category&order=${order}`));
+      assert.equal(byCategory[0], 'Pinned');
+      const names = byCategory.slice(1).map((title) => categoryOf[title].toLowerCase());
+      const sorted = [...names].sort();
+      assert.deepEqual(names, order === 'asc' ? sorted : sorted.reverse(), order);
+    }
+  });
+
+  it('pages a sort with cursors that carry it, and refuses a cursor of another sort (#55)', async () => {
+    const test = await server();
+    for (const title of ['e', 'B', 'd', 'A', 'c']) seedArticle(test, { title });
+    const pages: string[] = [];
+    let cursor = '';
+    for (let page = 0; page < 3; page += 1) {
+      const body = await search(test, `sort=title&order=desc&limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      pages.push(...titles(body));
+      cursor = body.nextCursor;
+    }
+    assert.deepEqual(pages, ['e', 'd', 'c', 'B', 'A']);
+    assert.equal(cursor, null);
+    const first = await search(test, 'sort=title&limit=2');
+    assert.equal((await get(test, `/api/articles/search?sort=title&order=desc&cursor=${first.nextCursor}`)).json().error, 'invalid_request');
+    assert.equal((await get(test, `/api/articles/search?cursor=${first.nextCursor}`)).json().error, 'invalid_request');
+    assert.equal((await get(test, `/api/articles/search?sort=title&cursor=${first.nextCursor}`)).statusCode, 200);
   });
 });
 

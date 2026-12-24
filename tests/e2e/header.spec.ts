@@ -2,9 +2,10 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, WIDTHS, expect, hasHorizontalScroll, test } from './fixtures';
 
-// The header (#55, docs/PLAN.md §15.1, §15.2): Write, Moderation and Statistics buttons before the support link, the
-// account button and Settings, all on one row at every UI-12 width and at 300 px with the 2× text size; the Moderation
-// and Statistics dialogs pass axe (WCAG 2.2 AA) and fit every width, and the former pages' links open them (FE-4).
+// The header (#55, docs/PLAN.md §15.1, §15.2): Write, Import, Moderation, Categories and Statistics buttons before the
+// support link, the account button and Settings, all on one row at every UI-12 width and at 300 px with the 2× text
+// size; Moderation filters the article list; the Categories and Statistics dialogs pass axe (WCAG 2.2 AA) and fit
+// every width, and the former pages' links open them (FE-4).
 
 const CSRF = { 'x-agt-request': '1' };
 const PASSWORD = 'header e2e password 1';
@@ -77,97 +78,67 @@ test('a visitor gets Statistics, the support link, Sign in and Settings', async 
   await expectOneRow(page, 'the visitor\'s header');
 });
 
-test('a Chief Editor gets Write and Moderation too, and both dialogs fit every width', async ({ page }) => {
+test('a Chief Editor gets Write, Import, Moderation and Categories too, and the dialogs fit every width', async ({ page }) => {
   await signIn(page);
   await page.goto('/');
   await expect(page.getByRole('banner').getByRole('button', { name: /^Your account:/ })).toBeVisible();
   const names = await headerNames(page);
-  expect(names[0]).toBe('Write an article');
-  expect(names[1]).toMatch(/^Moderation( \(\d+\))?$/);
-  expect(names.slice(2, 4)).toEqual(['Statistics', 'Contact AGT Support']);
-  expect(names[4]).toMatch(/^Your account: Header Chief/);
-  expect(names[5]).toBe('Open settings');
+  expect(names.slice(0, 2)).toEqual(['Write an article', 'Import Markdown files']);
+  expect(names[2]).toMatch(/^Moderation( \(\d+\))?$/);
+  expect(names.slice(3, 6)).toEqual(['Categories', 'Statistics', 'Contact AGT Support']);
+  expect(names[6]).toMatch(/^Your account: Header Chief/);
+  expect(names[7]).toBe('Open settings');
   await expectOneRow(page, 'the Chief Editor\'s header');
   await expectNoAxeViolations(page, 'the header');
 
-  // Moderation: every tab passes axe and fits; Escape closes it and focus returns to the button.
-  const moderationButton = page.getByRole('banner').getByRole('button', { name: /^Moderation/ });
-  await moderationButton.click();
-  const moderation = page.getByRole('dialog', { name: 'Moderation' });
-  for (const tab of ['Review', 'Deletion requests', 'Categories']) {
-    await moderation.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
-    await expect(moderation.getByRole('tabpanel')).toBeVisible();
-    await expectNoAxeViolations(page, `the ${tab} tab`);
+  // Moderation filters the list to what waits for a Chief Editor.
+  const moderationLink = page.getByRole('banner').getByRole('link', { name: /^Moderation/ });
+  await moderationLink.click();
+  await expect(page).toHaveURL(/\?page=search&status=submitted%2Cproposed%2Cdeletion_requested$/);
+  await expect(moderationLink).toHaveAttribute('aria-current', 'page');
+
+  // Categories and Statistics: each passes axe and fits; closing returns focus to its button.
+  for (const [name, close] of [['Categories', 'Close categories'], ['Statistics', 'Close statistics']] as const) {
+    const button = page.getByRole('banner').getByRole('button', { name, exact: true });
+    await button.click();
+    const dialog = page.getByRole('dialog', { name });
+    await expect(dialog.getByRole('button', { name: close })).toBeFocused();
+    await expectNoAxeViolations(page, `the ${name} dialog`);
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
-      expect(await hasHorizontalScroll(page), `the ${tab} tab at ${width}px`).toBe(false);
+      expect(await hasHorizontalScroll(page), `the ${name} dialog at ${width}px`).toBe(false);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
   }
-  // Home and End move between the tabs too.
-  await moderation.getByRole('tab', { name: 'Categories' }).focus();
-  await page.keyboard.press('Home');
-  await expect(moderation.getByRole('tab', { name: /^Review/ })).toBeFocused();
-  await expect(moderation.getByRole('tab', { name: /^Review/ })).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('ArrowLeft');
-  await expect(moderation.getByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('Escape');
-  await expect(moderation).toHaveCount(0);
-  await expect(moderationButton).toBeFocused();
-
-  // Statistics.
-  const statsButton = page.getByRole('banner').getByRole('button', { name: 'Statistics' });
-  await statsButton.click();
-  const stats = page.getByRole('dialog', { name: 'Statistics' });
-  await expect(stats.getByRole('button', { name: 'Close statistics' })).toBeFocused();
-  await expectNoAxeViolations(page, 'the Statistics dialog');
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await hasHorizontalScroll(page), `the Statistics dialog at ${width}px`).toBe(false);
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await stats.getByRole('button', { name: 'Close statistics' }).click();
-  await expect(stats).toHaveCount(0);
-  await expect(statsButton).toBeFocused();
 });
 
 test('the former pages\' links open their dialog, which closes to the front page', async ({ page }) => {
   await signIn(page);
-  for (const [path, dialog, tab] of [
-    ['/?page=review', 'Moderation', /^Review/],
-    ['/?page=deletions', 'Moderation', /^Deletion requests/],
-    ['/?page=categories', 'Moderation', 'Categories'],
-    ['/?page=stats', 'Statistics', null],
-  ] as const) {
+  for (const [path, dialog] of [['/?page=categories', 'Categories'], ['/?page=stats', 'Statistics']] as const) {
     await page.goto(path);
     const opened = page.getByRole('dialog', { name: dialog });
     await expect(opened).toBeVisible();
-    if (tab) await expect(opened.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
-    // The front page is behind it.
-    await expect(page.getByRole('heading', { level: 2, name: 'Latest news' })).toBeAttached();
+    // The article list is behind it.
+    await expect(page.getByRole('heading', { level: 1, name: 'Articles', includeHidden: true })).toBeAttached();
     await page.keyboard.press('Escape');
     await expect(opened).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
   }
-  // A tab chosen in a linked dialog keeps the address in step.
-  await page.goto('/?page=review');
-  await page.getByRole('dialog', { name: 'Moderation' }).getByRole('tab', { name: 'Categories' }).click();
-  await expect(page).toHaveURL(/\?page=categories$/);
 });
 
 test('Back closes a header dialog along with the page it was opened on', async ({ page }) => {
   await signIn(page);
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Search' }).click();
-  await expect(page).toHaveURL(/\?page=search$/);
-  for (const [button, dialog] of [['Statistics', 'Statistics'], [/^Moderation/, 'Moderation']] as const) {
-    await page.getByRole('banner').getByRole('button', { name: button }).click();
-    await expect(page.getByRole('dialog', { name: dialog })).toBeVisible();
+  await page.goto('/?page=search&author=me');
+  for (const name of ['Statistics', 'Categories']) {
+    await page.getByRole('banner').getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('dialog', { name })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/$/);
     await page.goForward();
-    await expect(page).toHaveURL(/\?page=search$/);
+    await expect(page).toHaveURL(/\?page=search&author=me$/);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
 });
@@ -179,9 +150,9 @@ test('the header stays on one row at 300 px with the 2× text size', async ({ pa
   await signIn(page);
   await page.setViewportSize({ width: 300, height: 900 });
   await page.goto('/');
-  await expect(page.getByRole('banner').getByRole('button', { name: /^Moderation/ })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: /^Moderation/ })).toBeVisible();
   expect(await hasHorizontalScroll(page), 'the header at 300px and 2×').toBe(false);
-  await page.getByRole('banner').getByRole('button', { name: /^Moderation/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Moderation' })).toBeVisible();
-  expect(await hasHorizontalScroll(page), 'the Moderation dialog at 300px and 2×').toBe(false);
+  await page.getByRole('banner').getByRole('button', { name: 'Categories', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Categories' })).toBeVisible();
+  expect(await hasHorizontalScroll(page), 'the Categories dialog at 300px and 2×').toBe(false);
 });
