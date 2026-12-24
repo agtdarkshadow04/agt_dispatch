@@ -1840,7 +1840,6 @@ a.brand-lockup {
   margin-bottom: 0.75rem;
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--line);
-  background: var(--bg);
 }
 .toolbar-row {
   display: flex;
