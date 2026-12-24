@@ -435,8 +435,10 @@ filters, and everything fits in one slim toolbar row.
 - **Toolbar:** a search field (the words), then a **Filters** icon button with a badge counting the active filters,
   then each active filter as a chip with a button that removes it, then the number of articles (`role="status"`).
   Last comes **Pin the toolbar**, a pin icon button (`aria-pressed`): pinned, the toolbar (and the action bar that
-  takes its place) stays right below the sticky header while the list scrolls, with the header's backdrop; unpinned,
-  the default, it scrolls away with the page. The choice is kept in `agt_dispatch_settings` (`pinToolbar`, FE-3).
+  takes its place) stays right below the sticky header while the list scrolls; unpinned, the default, it scrolls away
+  with the page. The toolbar never has a background of its own: only while it is stuck below the header does the
+  header's backdrop appear behind it, as wide as the window, so it reads as part of the header (the page background
+  stays UI-6's). The choice is kept in `agt_dispatch_settings` (`pinToolbar`, FE-3).
 - **Filters** (a dialog, `useDialog`): **Author** (Anyone or Me, writers), **Status** (check boxes; writers), dates
   from and to, category and civilization, **Clear all** and **Done**. Without a Status filter the list holds every
   article the member may see, deleted ones left out. The statuses each role gets:

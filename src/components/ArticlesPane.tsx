@@ -84,8 +84,10 @@ function useFilterChoices(member: MemberSession | null, readerKey: string): Sear
         .then(([categories, civilizations]) => ({ categories, civilizations }))
       : getSearchChoices(controller.signal);
     load.then(setChoices).catch((error: unknown) => {
-      // The filters work without the choices: words, dates and statuses still filter.
-      if (!isAbortError(error)) console.error('Unable to load the filter choices', error);
+      // The filters work without the choices: words, dates and statuses still filter. A session that ended while they
+      // loaded (signed out elsewhere) answers 401; the page follows the sign-out, so that is no error either.
+      if (isAbortError(error) || controller.signal.aborted || (error instanceof ApiError && error.status === 401)) return;
+      console.error('Unable to load the filter choices', error);
     });
     return () => controller.abort();
   }, [readerKey, writer]);
@@ -109,13 +111,13 @@ export function ArticlesPane(props: ArticlesPaneProps) {
 
   const { pinToolbar, onPinToolbar } = props;
   const toolbar: Toolbar = (count, replacement) => (
-    <div className={pinToolbar ? 'list-toolbar pinned' : 'list-toolbar'}>
+    <ToolbarFrame pinned={pinToolbar}>
       {replacement ?? (
         <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
           filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)}
           pinned={pinToolbar} onPin={onPinToolbar} />
       )}
-    </div>
+    </ToolbarFrame>
   );
 
   return (
@@ -145,6 +147,45 @@ export function ArticlesPane(props: ArticlesPaneProps) {
       )}
     </section>
   );
+}
+
+/**
+ * The toolbar's frame. Pinned, it sticks below the header; only while it is stuck there (the list has scrolled under
+ * it) does it get a backdrop, the header's, as wide as the window, so it reads as part of the header. In place it has
+ * none and sits on the page background (UI-6). The backdrop's offset and width come from the layout, so it never
+ * makes the page scroll sideways.
+ */
+function ToolbarFrame({ pinned, children }: { pinned: boolean; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const element = frame.current;
+    if (!pinned || !element) {
+      setStuck(false);
+      return;
+    }
+    let pending = 0;
+    const measure = () => {
+      pending = 0;
+      const top = Number.parseFloat(getComputedStyle(element).top) || 0;
+      const box = element.getBoundingClientRect();
+      // In place, the toolbar is below where it sticks; stuck, it is exactly there while the page has scrolled.
+      setStuck(window.scrollY > 0 && box.top <= top + 0.5);
+      element.style.setProperty('--bleed-left', `${box.left}px`);
+      element.style.setProperty('--bleed-width', `${document.documentElement.clientWidth}px`);
+    };
+    const schedule = () => { if (!pending) pending = window.requestAnimationFrame(measure); };
+    measure();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (pending) window.cancelAnimationFrame(pending);
+    };
+  }, [pinned]);
+  const className = ['list-toolbar', pinned ? 'pinned' : '', pinned && stuck ? 'stuck' : ''].filter(Boolean).join(' ');
+  return <div ref={frame} className={className}>{children}</div>;
 }
 
 /**

@@ -303,8 +303,21 @@ test('the toolbar scrolls away unless the reader pins it below the header, which
   await page.evaluate(() => window.scrollTo(0, 0));
   await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  // In place it has no backdrop and sits on the page background (UI-6).
+  const backdrop = () => toolbar.evaluate((element) => {
+    const style = getComputedStyle(element, '::before');
+    return { content: style.content, width: Number.parseFloat(style.width), page: document.documentElement.clientWidth };
+  });
+  await expect(toolbar).not.toHaveClass(/\bstuck\b/);
+  expect((await backdrop()).content).toBe('none');
   await page.evaluate(() => window.scrollTo(0, 300));
   await expect.poll(async () => Math.abs(await toolbarTop() - await headerBottom())).toBeLessThan(2);
+  // Stuck, the header's backdrop spans the window behind it, without a sideways scroll.
+  await expect(toolbar).toHaveClass(/\bstuck\b/);
+  const stuck = await backdrop();
+  expect(stuck.content).not.toBe('none');
+  expect(Math.abs(stuck.width - stuck.page)).toBeLessThan(1);
+  expect(await hasHorizontalScroll(page)).toBe(false);
   await expectNoAxeViolations(page, 'the pinned toolbar');
   await selectBox(page, chiefTitles[0]).check();
   await expect(page.locator('.list-toolbar .action-bar')).toBeVisible();
@@ -320,6 +333,7 @@ test('the toolbar scrolls away unless the reader pins it below the header, which
   await expect(pin).toHaveAttribute('aria-pressed', 'false');
   await page.evaluate(() => window.scrollTo(0, 300));
   expect(await toolbarTop()).toBeLessThan(await headerBottom() - 10);
+  await expect(toolbar).not.toHaveClass(/\bstuck\b/);
 });
 
 test('below 760 px each row is two lines with its checkbox, and 300 px with 2× text does not scroll', async ({ page }) => {

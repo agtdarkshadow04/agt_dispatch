@@ -1838,14 +1838,28 @@ a.brand-lockup {
   padding: 0.6rem 0;
   border-bottom: 1px solid var(--line);
 }
-/* Pinned (the toolbar's Pin button), it stays below the sticky header, with the header's own see-through backdrop so
-   the rows scrolling under it do not show through. */
+/* Pinned (the toolbar's Pin button), it stays below the sticky header. It has no background in place; only while
+   stuck does a backdrop appear behind it, the header's own and as wide as the window (`ToolbarFrame` measures the
+   offset and width), so the rows scrolling under it do not show through and it reads as part of the header. */
 .list-toolbar.pinned {
   position: sticky;
   top: var(--header-height, 0px);
   z-index: 40;
+}
+.list-toolbar.pinned.stuck {
+  border-bottom-color: transparent;
+}
+.list-toolbar.pinned.stuck::before {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--bleed-left, 0px));
+  width: var(--bleed-width, 100%);
+  border-bottom: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.74);
   backdrop-filter: blur(15px);
+  content: '';
 }
 .toolbar-pin[aria-pressed='true'],
 .toolbar-pin[aria-pressed='true']:hover:not(:disabled) {
@@ -1862,7 +1876,9 @@ a.brand-lockup {
 }
 .toolbar-search {
   position: relative;
-  flex: 1 1 14rem;
+  /* Small enough a basis that Filters, the count and Pin stay on its row on a phone; the field grows into the rest. */
+  flex: 1 1 8rem;
+  min-width: 0;
   max-width: 26rem;
 }
 .toolbar-search input {

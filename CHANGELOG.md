@@ -28,8 +28,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **Article layout** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a display setting (`articleLayout`) with **Automatic** (the Feed for visitors, the List for
   signed-in members), **Feed** or **List**. A Status or Author filter always shows the List.
 - **Pin the toolbar** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a pin icon button at the end of the article list's toolbar keeps it, and the
-  action bar, right below the header while the list scrolls. Off by default; the choice is kept with the display
-  settings (`pinToolbar`).
+  action bar, right below the header while the list scrolls; only while it is stuck there does the header's backdrop
+  extend behind it. Off by default; the choice is kept with the display settings (`pinToolbar`).
 
 ### Changed
 
