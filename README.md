@@ -284,7 +284,7 @@ This is enforced on the server. No API path, migration, backup restore or bulk u
 | --- | --- | --- |
 | `site.title` | `AGT Dispatch` | Browser tab title. |
 | `site.supportUrl` | `https://www.nms-agt.com/support` | Support link in the header and footer. |
-| `news.frontPageDays` | `60` | Days the front page covers (1–365). |
+| `news.frontPageDays` | `60` | Days `GET /api/articles/front-page` covers (1–365); the front page itself lists every article. |
 | `news.pageSize` | `25` | Articles per page of older articles and search results (10–100). |
 | `session.rememberMe` | `false` | Offer **Keep me signed in on this device** on the sign-in page. See [Remember me](#remember-me). |
 | `session.rememberMeDays` | `30` | How long a remembered sign-in lasts (1–90 days). |
@@ -429,23 +429,17 @@ sessions either.
 
 ## Reading
 
-The **front page** (`/`) shows the pinned article, then a table of the articles released in the last
-`news.frontPageDays` days (default 60, today included), newest first: the Earth date and the AGT date (the Earth year
-+ 1716, then the day and the month: 12 July 2026 is `3742.12.07`), the title with its summary (or the start of the
-body when it has none), the category, the location and the byline with the author's civilization. Signed-in members
-also see each article's security level. **Show older articles** loads the rest, `news.pageSize` (default 25) at a
-time.
-
-The front page is the **Feed** layout of the **article list**; signed-in members get its **List** layout instead.
-**Article layout** in Settings chooses: **Automatic** (the Feed for visitors, the List for members), **Feed** or
-**List**. Above the list, a toolbar holds a search field, a **Filters** button with how many filters are active, a
+The **front page** (`/`) is the **article list**, for visitors and members alike: the pinned article first, then
+the articles newest first, with the title, the date, the category and the author. Visitors see the published
+articles of security level 0, without checkboxes or actions; members see everything below. **Show more articles**
+loads the next `news.pageSize` (default 25). Above the list, a toolbar holds a search field, a **Filters** button with how many filters are active, a
 chip for each active filter (its × removes it), the number of articles and **Pin the toolbar**, a pin button that
 keeps the toolbar right below the header while you scroll (off by default; your browser remembers the choice).
 
 - **Filters** opens a dialog with **Author** (Anyone or Me, for Reporters and above), **Status** (Draft, Submitted,
   Changes requested, Rejected, Scheduled, Published and Unpublished for Reporters and above; **Proposed edit** for
   Editors and above; **Deletion requested** and **Deleted** for Chief Editors), the release dates, the category and
-  the civilization. A Status or Author filter always shows the List. The filters stay in the address bar
+  the civilization. Editors and above also get **Moderation** beside Filters (see [Writing and review](#writing-and-review)). The filters stay in the address bar
   (`?page=search&q=…&status=draft,submitted&author=me`), so a filtered list can be bookmarked or shared.
 - **The List** shows every article the member may see: their own, every published article within their security
   level, and for Editors and above every other article but drafts. Each row has a checkbox, the title with the pin,
@@ -453,8 +447,7 @@ keeps the toolbar right below the header while you scroll (off by default; your 
   actions** menu with every other action the article allows, **Download as Markdown** and **Details** (its history,
   latest note and details in a dialog). Below 760 px each row is two lines.
 - **Sorting:** the column headings sort the list (the date newest first, the others A to Z; choose a heading again
-  to turn the order round). The pinned article stays first. The Feed's front page and **Show older articles** always
-  stay newest first; any other sort, or a search, lists every readable article.
+  to turn the order round). The pinned article stays first.
 - **Selecting:** clicking a row, or its checkbox, selects it (the heading's checkbox selects or clears the page).
   While articles are selected, an action bar takes the toolbar's place with **Clear selection**, the count, and an
   icon button for each action with the number of selected articles it applies to (**Submit**, **Withdraw**,
@@ -478,9 +471,9 @@ retired category is no longer offered for new articles but stays on the articles
 ## Writing and review
 
 Writing and review happen on the public site. The header has a **Write an article** and an **Import Markdown files**
-button for Reporters and above, and a **Moderation** button for Editors and above, with a count of what waits for
-you: it filters the [article list](#reading) to **Submitted** and **Proposed edit**, and **Deletion requested** for
-Chief Editors. Writers whose articles were sent back to them get a **Changes requested** button with their count,
+button for Reporters and above. Editors and above have a **Moderation** button in the [article list](#reading)'s
+toolbar, beside **Filters**, with a count of what waits for you: it filters the list to **Submitted** and **Proposed
+edit**, and **Deletion requested** for Chief Editors; press it again to remove that filter. Writers whose articles were sent back to them get a **Changes requested** button with their count,
 which lists those articles. Chief Editors also have a **Categories** button. Members find their own and other
 articles through the list's filters: Author: Me, a Status, or none. An article's title opens it: its page when it is
 published, else the write page, read-only when you may not edit it, so an Editor reads a submission before deciding.

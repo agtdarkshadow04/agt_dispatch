@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode, RefObject } from 'react';
+import { roleAtLeast } from '../lib/api';
 import type { MemberSession } from '../lib/api';
 import {
   BULK_ACTIONS, EXPORT_LIMIT, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasAuthorFilter, hasListFilters,
-  isMine, keepSelected, layoutFor, statusesFor, statusesOf, statusText, staysListed,
+  isMine, isModeration, keepSelected, statusesFor, toggleModeration, statusesOf, statusText, staysListed,
 } from '../lib/articleList';
-import type { ArticleLayout, BulkAction, BulkOutcome, ListFilters, ListStatus } from '../lib/articleList';
+import type { BulkAction, BulkOutcome, ListFilters, ListStatus } from '../lib/articleList';
 import { getCategories, getSearchChoices, searchArticles } from '../lib/articleApi';
 import type { SearchChoices } from '../lib/articleApi';
 import type { ManagedArticle } from '../lib/articles';
@@ -18,7 +19,7 @@ import type { ArticleSort, ListSort } from '../lib/articleSort';
 import { ApiError, isAbortError } from '../lib/client';
 import { downloadArticleMarkdown, downloadBlob } from '../lib/download';
 import { errorText, fieldErrorText } from '../lib/errors';
-import { articleHref, writeHref } from '../lib/pages';
+import { articleHref, authorHref, writeHref } from '../lib/pages';
 import type { ArticleTransition, RevisionAction } from '../lib/writingApi';
 import { exportArticles, getCivilizations, listFilteredArticles, memberSource } from '../lib/writingApi';
 import type { Translations } from '../translations';
@@ -26,11 +27,11 @@ import { formatTranslation } from '../translations';
 import { ACTION_OF, ASKS, ApproveDialog, ArticleDetails, actionTexts } from './ArticleLists';
 import type { ListAction } from './ArticleLists';
 import { ConfirmDialog } from './ConfirmDialog';
-import { ArticleTable, FrontPage, SelectAllBox, SortHeader } from './FrontPage';
-import type { ArticleListProps, ColumnSort, RowSelection } from './FrontPage';
+import { SelectAllBox, SortHeader } from './ArticleTable';
+import type { ArticleListProps, ColumnSort, RowSelection } from './ArticleTable';
 import { FormField } from './FormField';
 import {
-  DownloadIcon, EyeIcon, EyeOffIcon, FilterIcon, PenIcon, PinIcon, ReloadIcon, SearchIcon, SendIcon, TrashIcon, UndoIcon, XIcon,
+  DownloadIcon, EyeIcon, EyeOffIcon, FilterIcon, PenIcon, PinIcon, ReloadIcon, SearchIcon, SendIcon, ShieldCheckIcon, TrashIcon, UndoIcon, XIcon,
 } from './Icons';
 import { NavLink } from './NavLink';
 import { PanelDialog } from './PanelDialog';
@@ -43,8 +44,6 @@ interface ArticlesPaneProps extends ArticleListProps {
   /** The filters of the address bar (FE-4), as they are: those the reader's role does not get are dropped here. */
   filters: ListFilters;
   member: MemberSession | null;
-  /** The Settings dialog's Article layout (plan §15.3). */
-  layout: ArticleLayout | undefined;
   /** Changes whenever the reader's level may have changed: the lists load again. */
   readerKey: string;
   /** Changes after an import (the header's Import): the list loads again. */
@@ -61,6 +60,9 @@ interface ArticlesPaneProps extends ArticleListProps {
   onPinToolbar: (pinned: boolean) => void;
   /** `site.publicUrl`, for the absolute image links of a row's **Download as Markdown** (#33). */
   publicUrl: string | null;
+  /** What waits for the member's moderation (submissions, proposed edits, deletion requests), for the toolbar's
+   * Moderation button (Editors and above, #60). */
+  moderationCount: number;
 }
 
 /** The toolbar with the number of articles, pinned below the header when the reader chose so; `replacement` (the
@@ -99,14 +101,14 @@ function useFilterChoices(member: MemberSession | null, readerKey: string): Sear
 /**
  * The article list (#55, docs/PLAN.md §15.3): one list for every article, narrowed by filters. A slim toolbar holds
  * the search field, the Filters button with its badge, a chip for each active filter and the number of articles;
- * while articles are selected an action bar takes its place. The Feed layout is the original front page.
+ * while articles are selected an action bar takes its place. Members get their List; visitors the same table of
+ * published articles, without check boxes or actions (#60).
  */
 export function ArticlesPane(props: ArticlesPaneProps) {
   const { member, readerKey, translations: t, onFilters } = props;
   const role = member?.role ?? null;
   const filterKey = JSON.stringify(props.filters);
   const filters = useMemo(() => allowedFilters(props.filters, role), [filterKey, role]);
-  const layout = layoutFor(props.layout, member !== null, filters);
   const choices = useFilterChoices(member, readerKey);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButton = useRef<HTMLButtonElement>(null);
@@ -121,34 +123,29 @@ export function ArticlesPane(props: ArticlesPaneProps) {
   };
 
   const { pinToolbar, onPinToolbar } = props;
+  // Moderation (plan §15.1, in the toolbar since #60) filters the list to what waits for the member: Submitted and
+  // Proposed edit, and Deletion requested for Chief Editors. Pressed again, it removes that Status filter.
+  const moderation = member && roleAtLeast(member.role, 'Editor') ? {
+    count: props.moderationCount,
+    on: isModeration(filters, member.role),
+    toggle: () => onFilters(isModeration(filters, member.role) ? withWords(toggleModeration(filters, member.role)) : toggleModeration(filters, member.role)),
+  } : null;
   const toolbar: Toolbar = (count, replacement) => (
     <ToolbarFrame pinned={pinToolbar}>
       {replacement ?? (
         <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
           words={words} onWords={setWords} withWords={withWords}
           filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)}
-          pinned={pinToolbar} onPin={onPinToolbar} />
+          pinned={pinToolbar} onPin={onPinToolbar} moderation={moderation} />
       )}
     </ToolbarFrame>
   );
 
   return (
     <section className="article-pane" aria-labelledby="list-heading">
-      {layout === 'feed' ? (
-        <section className="intro">
-          <h1 id="list-heading" tabIndex={-1}>{t.pageHeading}</h1>
-          <p>{t.pageIntro}</p>
-        </section>
-      ) : (
-        <h1 id="list-heading" className="sr-only" tabIndex={-1}>{t.articlesHeading}</h1>
-      )}
-      {layout === 'list' && member ? (
+      <h1 id="list-heading" className="sr-only" tabIndex={-1}>{t.articlesHeading}</h1>
+      {member ? (
         <MemberList key={`${readerKey}:${props.reloadKey}`} {...props} member={member} filters={filters} toolbar={toolbar} />
-      ) : layout === 'feed' && !hasListFilters(filters) ? (
-        <>
-          {toolbar(null)}
-          <FrontPage {...props} />
-        </>
       ) : (
         <PublishedResults key={readerKey} {...props} filters={filters} toolbar={toolbar} />
       )}
@@ -206,7 +203,10 @@ function ToolbarFrame({ pinned, children }: { pinned: boolean; children: ReactNo
  */
 function ListToolbar({
   filters, choices, count, translations: t, onFilters, words, onWords: setWords, withWords, filtersButton, filtersOpen, onOpenFilters, pinned, onPin,
+  moderation,
 }: {
+  /** The Moderation toggle, for Editors and above (#60); null hides it. */
+  moderation: { count: number; on: boolean; toggle: () => void } | null;
   filters: ListFilters;
   words: string;
   onWords: (words: string) => void;
@@ -256,6 +256,8 @@ function ListToolbar({
     chips.push({ key: 'civilization', text: chip(t.searchCivilization, nameOf(choices?.civilizations, filters.civilization)), without: { ...filters, civilization: '' } });
   }
   const filterLabel = active > 0 ? formatTranslation(t.filtersActive, { count: active }) : t.filtersButton;
+  const moderationLabel = moderation && moderation.count > 0
+    ? formatTranslation(t.countedLink, { label: t.moderation, count: moderation.count }) : t.moderation;
 
   return (
     <div className="toolbar-row">
@@ -272,6 +274,15 @@ function ListToolbar({
         <span className="sr-only">{filterLabel}</span>
         {active > 0 && <span className="header-badge" aria-hidden="true">{active}</span>}
       </button>
+      {moderation && (
+        // A toggle (aria-pressed); its name is this text, so the visible count is part of it (WCAG 2.5.3).
+        <button type="button" className="icon-button badge-button toolbar-moderation" title={moderationLabel}
+          aria-pressed={moderation.on} onClick={moderation.toggle}>
+          <ShieldCheckIcon />
+          <span className="sr-only">{moderationLabel}</span>
+          {moderation.count > 0 && <span className="header-badge" aria-hidden="true">{moderation.count}</span>}
+        </button>
+      )}
       {chips.length > 0 && (
         <ul className="filter-chips" aria-label={t.activeFilters}>
           {chips.map((each) => {
@@ -395,10 +406,10 @@ function FiltersDialog({ filters, role, choices, translations: t, onApply, onClo
 }
 
 /**
- * The published articles through search (plan §15.3): the Feed's search results, and the List of visitors, the
- * pinned article first, sortable, with Show more articles. Nothing to select.
+ * The visitors' List (plan §15.3): the published articles through search, the pinned article first, sortable, with
+ * Show more articles. Nothing to select, and no actions.
  */
-function PublishedResults({ filters, toolbar, translations: t, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticlesPaneProps & { toolbar: Toolbar }) {
+function PublishedResults({ filters, toolbar, translations: t, locale, onOpenArticle, onOpenAuthor }: ArticlesPaneProps & { toolbar: Toolbar }) {
   const [sort, setSort] = useState<ListSort>(DEFAULT_SORT);
   const filterErrors = searchFilterErrors(filters);
   const key = `${JSON.stringify(filters)}|${sort.sort}:${sort.order}`;
@@ -407,7 +418,6 @@ function PublishedResults({ filters, toolbar, translations: t, locale, showLevel
     filterErrors.length === 0 ? (cursor, signal) => searchArticles(filters, cursor, signal, sort) : null,
   );
   const columnSort: ColumnSort = { current: sort, onSort: (column) => setSort(nextSort(sort, column)) };
-  const list = { translations: t, locale, showLevel, onOpenArticle, onOpenAuthor };
   return (
     <>
       {toolbar(state.kind === 'ready' ? state.first.total : null)}
@@ -415,12 +425,49 @@ function PublishedResults({ filters, toolbar, translations: t, locale, showLevel
         <h2 id="results-heading" className="sr-only">{hasSearchFilters(filters) ? t.searchResults : t.articlesHeading}</h2>
         <div role="status">
           {filterErrors.length === 0 && state.kind === 'loading' && <p className="loading-note">{t.loadingArticles}</p>}
-          {state.kind === 'ready' && state.first.total === 0 && <p className="empty-note">{t.searchNoResults}</p>}
+          {state.kind === 'ready' && state.first.total === 0 && (
+            // The visitors' front page is this list too (#60): without filters, nothing has been published yet.
+            <p className="empty-note">{hasSearchFilters(filters) ? t.searchNoResults : t.noArticlesYet}</p>
+          )}
         </div>
         {filterErrors.length > 0 && <p className="error-note" role="alert">{t.searchFixFilters}</p>}
         {state.kind === 'error' && <p className="error-note" role="alert">{errorText(state.error, t)}</p>}
         {state.kind === 'ready' && state.items.length > 0 && (
-          <ArticleTable {...list} articles={state.items} labelledBy="results-heading" sort={columnSort} showPinned />
+          // The members' List table (#60), without check boxes, status pills or actions: everything here is published.
+          <table className="article-table list-table visitor-table" aria-labelledby="results-heading">
+            <thead>
+              <tr>
+                <SortHeader label={t.columnArticle} column="title" sort={columnSort} />
+                <SortHeader label={t.columnDate} column="date" sort={columnSort} />
+                <SortHeader label={t.columnCategory} column="category" sort={columnSort} />
+                <SortHeader label={t.columnAuthor} column="author" sort={columnSort} />
+              </tr>
+            </thead>
+            <tbody>
+              {state.items.map((article) => (
+                <tr key={article.id}>
+                  <td className="article-title-cell">
+                    <span className="row-title">
+                      {article.pinned && (
+                        <span className="pin-mark" title={t.pinnedLabel}><PinIcon /><span className="sr-only">{t.pinnedLabel}</span></span>
+                      )}
+                      <NavLink href={articleHref(article.id)} onNavigate={() => onOpenArticle(article.id)} className="article-link">{article.title}</NavLink>
+                    </span>
+                    <span className="row-meta" aria-hidden="true">
+                      {formatReleaseDate(article.releaseDate, locale)} · {article.category.name}
+                    </span>
+                  </td>
+                  <td className="date-cell"><time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time></td>
+                  <td className="category-cell">{article.category.name}</td>
+                  <td className="author-cell">
+                    {article.author.id
+                      ? <NavLink href={authorHref(article.author.id)} onNavigate={() => onOpenAuthor(article.author.id!)} className="author-link">{article.author.name}</NavLink>
+                      : article.author.name}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
         <div role="status">{loadingMore && <p className="loading-note">{t.loadingArticles}</p>}</div>
         {moreError !== null && <p className="error-note" role="alert">{errorText(moreError, t)}</p>}
@@ -478,7 +525,7 @@ const ownTarget = (event: MouseEvent) => (event.target as HTMLElement).closest('
  * actions, each with how many of them it applies to, asked first and sent one request per article with its version.
  */
 function MemberList({
-  filters, member, toolbar, translations: t, locale, offsetMinutes, showLevel, onEdit, onChanged, onOpenArticle, initialMessage = '', publicUrl,
+  filters, member, toolbar, translations: t, locale, offsetMinutes, showLevel, onEdit, onChanged, onOpenArticle, onOpenAuthor, initialMessage = '', publicUrl,
 }: ArticlesPaneProps & { member: MemberSession; toolbar: Toolbar }) {
   const [sort, setSort] = useState<ListSort>(DEFAULT_SORT);
   const [articles, setArticles] = useState<ManagedArticle[]>([]);
@@ -735,7 +782,7 @@ function MemberList({
       <section className="article-section" aria-labelledby="managed-heading">
         <h2 id="managed-heading" className="sr-only">{t.articlesHeading}</h2>
         {loading ? <p className="loading-note" role="status">{t.loadingArticles}</p> : articles.length === 0 ? (
-          filterErrors.length === 0 && <p className="empty-note">{hasListFilters(filters) ? t.searchNoResults : t.noListArticles}</p>
+          filterErrors.length === 0 && <p className="empty-note">{hasListFilters(filters) ? t.searchNoResults : t.noArticlesYet}</p>
         ) : (
           <table className="article-table list-table" aria-labelledby="managed-heading">
             <thead>
@@ -791,7 +838,13 @@ function MemberList({
                     </td>
                     <td className="date-cell"><time dateTime={article.releaseDate}>{formatReleaseDate(article.releaseDate, locale)}</time></td>
                     <td className="category-cell">{article.category.name}</td>
-                    <td className="author-cell">{article.author.name}</td>
+                    <td className="author-cell">
+                      {/* An author's page needs a published article the reader can read, so only a published row links
+                          to it: a first-time author's draft or submission would lead to "not found". */}
+                      {article.author.id && article.status === 'published' && article.deletedAt === null
+                        ? <NavLink href={authorHref(article.author.id)} onNavigate={() => onOpenAuthor(article.author.id!)} className="author-link">{article.author.name}</NavLink>
+                        : article.author.name}
+                    </td>
                     <td className="actions-cell">
                       <div className="row-actions">
                         {editable && (

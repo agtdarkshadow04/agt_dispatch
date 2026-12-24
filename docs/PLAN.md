@@ -213,7 +213,7 @@ load them from their hosts (SEC-14).
 
 | Page | Deep link (FE-4) | What it shows |
 | --- | --- | --- |
-| **Front page** | `/` | The pinned article, then a table of articles released in the last `news.frontPageDays` days (default 60), newest first: Earth date, AGT date, title with summary, category, location, byline, and the level for signed-in members. **Older articles** pages through the rest, `news.pageSize` (25) at a time, with opaque cursors (API-8) |
+| **Front page** | `/` | The article list (§15.3), for visitors too since #60: the pinned article first, then every article the reader may read, newest first, `news.pageSize` (25) at a time with **Show more articles** and opaque cursors (API-8). Originally the pinned article and a table of the last `news.frontPageDays` days with **Older articles** |
 | **Article** | `?article=<id>` | Cover image, title, byline, both dates, location, category, body, "Updated" if edited, share links; its author and Editors also see its status and history |
 | **Search** | `?page=search&q=…&from=…&to=…` | Words (title, summary, body, location; FTS5, each word quoted as a prefix), a date range, optionally a category or civilization; newest first, paged |
 | **Author** | `?author=<member id>` | Every article that member wrote that the reader may see. Member IDs are random UUIDs and reveal nothing; a deleted member has no author page (§3) |
@@ -404,7 +404,6 @@ the article list without filters. Left to right, the buttons are icon buttons wi
 | --- | --- | --- |
 | **Write** | Reporters and above | Opens the editor page (`?page=write`); it stays a page, not a dialog |
 | **Import** | Reporters and above | Opens the import dialog (#33); it moved here from the list in PR 2 |
-| **Moderation** | Editors and above; a badge counts what waits for the member | Filters the article list to what waits for the member (§15.3); since PR 2 it opens no dialog |
 | **Changes requested** | Writers, only while some of their articles were sent back to them; a badge counts them | Filters the article list to Author: Me and Status Changes requested (§15.3), which also matches a published article whose proposed edit was sent back (its row shows a pill for it), as the count does |
 | **Categories** | Chief Editors | Opens the Categories dialog (§15.2) |
 | **Statistics** | Everyone | Opens the Statistics dialog (§15.2); a count's link adds Status Published for writers, whose list holds more than the published articles it counts |
@@ -429,10 +428,11 @@ One list replaces the front page, Search, My articles, All articles, Deleted, th
 requests, for visitors and members alike. Agreed with the maintainer on a clickable mockup: there are no scopes, only
 filters, and everything fits in one slim toolbar row.
 
-- **Layouts:** **Feed**, the original front page (the pinned article, Latest news and **Older articles**), and
-  **List**, the filtered table below. The Settings dialog's **Article layout** picks Automatic (the default: Feed for
-  visitors, List for members), Feed or List; it is kept in the `agt_dispatch_settings` object (`articleLayout`,
-  FE-3). A search in Feed lists the matching published articles; a Status or Author filter always shows the List.
+- **One layout:** the List, for visitors too: they get the published articles they may read in the same table,
+  without checkboxes, status pills or actions. A Feed layout (the original front page: the pinned article, Latest
+  news and **Older articles**) and an **Article layout** setting shipped in the 1.3.0 work and were removed before
+  its release (#60): two very different list styles to check on every change was not worth it. A saved
+  `articleLayout` value is ignored.
 - **Toolbar:** a search field (the words), then a **Filters** icon button with a badge counting the active filters,
   then each active filter as a chip with a button that removes it, then the number of articles (`role="status"`).
   Last comes **Pin the toolbar**, a pin icon button (`aria-pressed`): pinned, the toolbar (and the action bar that
@@ -453,8 +453,12 @@ filters, and everything fits in one slim toolbar row.
 
   Readers and visitors list published articles only and get no Author or Status filter. A Reporter's list holds their
   own articles and the published articles they can read.
-- **Moderation** (header): opens the list with Status Submitted and Proposed edit, and for Chief Editors also
-  Deletion requested: the former review queue and deletion requests.
+- **Moderation** (toolbar, since #60; first a header button): a toggle icon button right after Filters, for Editors
+  and above, with a badge counting what waits for the member (`aria-pressed`, its name carrying the count). On, the
+  list's filters become Status Submitted and Proposed edit, and for Chief Editors also Deletion requested: the former
+  review queue and deletion requests. It shows as on whenever the Status filter is exactly those statuses with no
+  Author filter, however they were set; pressed then, it removes the Status filter and keeps the words and other
+  filters (`isModeration()`, `toggleModeration()` in `src/lib/articleList.ts`).
 - **Members' addresses for visitors:** a visitor whose address carries a Status or Author filter (the former review,
   deletions, My articles and Deleted links, which Discord's staff messages use) or `?page=categories` is asked to
   sign in, and is taken back to that list once signed in.
@@ -495,7 +499,8 @@ filters, and everything fits in one slim toolbar row.
 `author`) and `order` (`asc`, `desc`), each a new optional parameter (VER-4). `order` defaults to `desc` for `date`
 and `asc` for the others, and alone it is a `400`. Title, category and author sort ignoring case; the ID breaks ties.
 The cursors carry the sort, and a cursor of another sort is a `400`. Search lists the pinned article first, whatever
-the sort (author pages do not). The front page and `/older` stay newest first: a sorted Feed uses search.
+the sort (author pages do not). `GET /api/articles/front-page` and `/older` stay newest first; the UI no longer uses
+them (#60), but the API keeps them (VER-10).
 
 `GET /api/member/articles` gains the scope `list` (every member), the List's one source. It takes the search filters
 (`q`, `from`, `to`, `category`, `civilization`, checked as search checks them), `statuses` (the values of §15.3,

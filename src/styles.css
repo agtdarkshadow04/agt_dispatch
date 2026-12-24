@@ -716,7 +716,6 @@ a.brand-lockup {
 .back-link {
   font-weight: 700;
 }
-.pinned-article,
 .article-section {
   margin-bottom: 1.5rem;
   padding: clamp(1rem, 3vw, 2rem);
@@ -725,10 +724,6 @@ a.brand-lockup {
   background: rgba(17, 17, 17, 0.91);
   box-shadow: var(--shadow);
 }
-.pinned-article {
-  border-color: var(--line-strong);
-}
-.pinned-article h2,
 .article-section h2 {
   margin: 0.35rem 0 0.75rem;
   color: #fff;
@@ -745,15 +740,6 @@ a.brand-lockup {
   margin: 0.35rem 0 0;
   color: var(--muted);
   line-height: 1.55;
-}
-.article-meta {
-  display: flex;
-  overflow-wrap: anywhere;
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-  margin: 0.75rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
 }
 .article-link {
   font-weight: 700;
@@ -1862,7 +1848,11 @@ a.brand-lockup {
   content: '';
 }
 .toolbar-pin[aria-pressed='true'],
-.toolbar-pin[aria-pressed='true']:hover:not(:disabled) {
+.toolbar-pin[aria-pressed='true']:hover:not(:disabled),
+.toolbar-pin[aria-pressed='true']:focus-visible,
+.toolbar-moderation[aria-pressed='true'],
+.toolbar-moderation[aria-pressed='true']:hover:not(:disabled),
+.toolbar-moderation[aria-pressed='true']:focus-visible {
   border-color: var(--agt-orange);
   background: var(--agt-orange);
   color: #000;
@@ -2035,6 +2025,10 @@ a.brand-lockup {
 }
 .list-table td {
   vertical-align: middle;
+}
+/* The visitors' List (#60): the same table without check boxes, so a row selects nothing. */
+.visitor-table tbody tr {
+  cursor: auto;
 }
 .row-title {
   display: flex;
@@ -2291,15 +2285,17 @@ a.brand-lockup {
   .list-table .actions-cell {
     width: auto;
   }
+  .visitor-table tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .toolbar-search {
     max-width: none;
   }
   .action-icons {
     margin-left: 0;
   }
-  /* The sortable headings' row (the List's), and the published table's header controls, stay above the rows. */
-  .article-table.list-table thead,
-  .article-table.head-controls thead {
+  /* The List's sortable headings' row stays above the rows. */
+  .article-table.list-table thead {
     position: static;
     width: auto;
     height: auto;
@@ -2307,22 +2303,19 @@ a.brand-lockup {
     clip-path: none;
     display: block;
   }
-  .article-table.list-table thead tr,
-  .article-table.head-controls thead tr {
+  .article-table.list-table thead tr {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
     padding: 0 0 0.5rem;
   }
-  .article-table.list-table thead th,
-  .article-table.head-controls thead th {
+  .article-table.list-table thead th {
     display: block;
     padding: 0;
     border: 0;
   }
-  .article-table.list-table thead th:not(.select-cell):not(:has(.sort-button)),
-  .article-table.head-controls thead th:not(.select-cell):not(:has(.sort-button)) {
+  .article-table.list-table thead th:not(.select-cell):not(:has(.sort-button)) {
     display: none;
   }
   .article-table td.select-cell::before {
@@ -2336,4 +2329,10 @@ a.button {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
+}
+/* A round icon link (the editor bar's Markdown Guide) keeps `.button-icon`'s centring, which the rule above would
+   otherwise replace (#60). */
+a.button.button-icon {
+  display: inline-grid;
+  place-items: center;
 }

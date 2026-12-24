@@ -25,8 +25,6 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   by commas (at most `news.pageSize` × 4); it then exports those of them the member may export: their own, drafts
   included, and the published articles they can read, whatever their role. `GET /api/member/articles/{id}/export`
   downloads one article as a Markdown file, with the same rules, audited as a download.
-- **Article layout** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a display setting (`articleLayout`) with **Automatic** (the Feed for visitors, the List for
-  signed-in members), **Feed** or **List**. A Status or Author filter always shows the List.
 - **Pin the toolbar** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): a pin icon button at the end of the article list's toolbar keeps it, and the
   action bar, right below the header while the list scrolls; only while it is stuck there does the header's backdrop
   extend behind it. Off by default; the choice is kept with the display settings (`pinToolbar`).
@@ -47,12 +45,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   each row is two lines. The **Search**, **My articles**, **All articles**, **Deleted articles**, **Review** and
   **Deletion requests** links under the header are gone; `?page=search` takes the filters (`status`, `author=me`),
   and `?page=my-articles`, `all-articles`, `deleted`, `review` and `deletions` still work and open the list with the
-  matching filters (FE-4).
+  matching filters (FE-4). For Editors and above the toolbar also has **Moderation**, a toggle beside Filters
+  with a count of what waits for the member: on, it filters the list to Submitted and Proposed edit, and Deletion
+  requested for Chief Editors; off again, it removes that Status filter ([#60](https://github.com/agtdarkshadow04/agt_dispatch/issues/60)). Visitors get the same list, of the published articles, without checkboxes or actions: the
+  front page's **Latest news** table and **Show older articles** are gone ([#60](https://github.com/agtdarkshadow04/agt_dispatch/issues/60)), and `news.frontPageDays` now only
+  shapes `GET /api/articles/front-page`.
 - **Search** lists the pinned article first ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)), as the front page does.
 - **Header buttons** ([#55](https://github.com/agtdarkshadow04/agt_dispatch/issues/55)): the header has icon buttons for **Write an article** and **Import Markdown files** (writers;
-  Import moved there from My articles), **Moderation** (Editors and above, with a count of what waits for the
-  member; it filters the list to Submitted and Proposed edit, and Deletion requested for Chief Editors),
-  **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
+  Import moved there from My articles), **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
   they count), before the support link, the account button and Settings. Writers whose articles were sent back to
   them also get **Changes requested** with their count, which lists those articles. At narrow widths and large text sizes the
   buttons wrap onto a second row instead of widening the page (UI-12).

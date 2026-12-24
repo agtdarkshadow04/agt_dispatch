@@ -97,6 +97,22 @@ export function moderationFilters(role: MemberRole): ListFilters {
 }
 
 /**
+ * Whether the toolbar's Moderation button is on (#60): the Status filter is exactly Moderation's statuses, in any
+ * order, with no Author filter. The words, dates, category and civilization may narrow it further.
+ */
+export function isModeration(filters: ListFilters, role: MemberRole): boolean {
+  return filters.author === '' && statusText(statusesOf(filters.status)) === moderationFilters(role).status;
+}
+
+/**
+ * The filters after pressing Moderation (#60): on, Moderation's statuses and nothing else; off again, the same
+ * filters without the Status filter.
+ */
+export function toggleModeration(filters: ListFilters, role: MemberRole): ListFilters {
+  return isModeration(filters, role) ? { ...filters, status: '' } : moderationFilters(role);
+}
+
+/**
  * The filters of a former list page's link (FE-4: their links keep working): My articles is Author: Me, Deleted is
  * Status: Deleted, the review queue and deletion requests their statuses, All articles no filter.
  */
@@ -108,25 +124,6 @@ export function legacyPageFilters(page: string): ListFilters | null {
   if (page === 'review') return { ...filters, status: 'submitted,proposed' };
   if (page === 'deletions') return { ...filters, status: 'deletion_requested' };
   return null;
-}
-
-// ------------------------------------------------------------------ layout
-
-/** The Settings dialog's Article layout (plan §15.3): Automatic, Feed or List. */
-export const ARTICLE_LAYOUTS = ['auto', 'feed', 'list'] as const;
-export type ArticleLayout = (typeof ARTICLE_LAYOUTS)[number];
-
-export const isArticleLayout = (value: unknown): value is ArticleLayout =>
-  typeof value === 'string' && (ARTICLE_LAYOUTS as readonly string[]).includes(value);
-
-/**
- * The layout the reader sees: Automatic is the Feed for visitors and the List for members; a Status or Author filter
- * always shows the List.
- */
-export function layoutFor(setting: ArticleLayout | undefined, signedIn: boolean, filters: ListFilters): 'feed' | 'list' {
-  if (hasMemberFilters(filters)) return 'list';
-  if (setting === 'feed' || setting === 'list') return setting;
-  return signedIn ? 'list' : 'feed';
 }
 
 // ------------------------------------------------------------------ selection and bulk actions

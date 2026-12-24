@@ -54,10 +54,10 @@ describe('display settings', () => {
     });
   }
 
-  it('keeps the article list\'s layout, leaving out unknown ones (#55)', () => {
+  it('drops the former Article layout setting (#55, #60)', () => {
     const base = { fontScale: '1x', locale: 'en', timeZone: 'Auto' } as const;
-    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'feed' })), { ...base, articleLayout: 'feed' });
-    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'cards' })), base);
+    // The Article layout setting is gone (#60): a value saved by an earlier build is dropped.
+    assert.deepEqual(parseSettingsJson(JSON.stringify({ ...base, articleLayout: 'feed' })), base);
   });
 
   it('keeps the toolbar pin only when it is on (#55)', () => {

@@ -9,7 +9,7 @@ import { writeHref } from '../lib/pages';
 import { getManagedArticle } from '../lib/writingApi';
 import { formatTranslation } from '../translations';
 import type { Translations } from '../translations';
-import { Byline } from './FrontPage';
+import { Byline } from './ArticleTable';
 import { Markdown, SafeImage } from './Markdown';
 import { NavLink } from './NavLink';
 import { ShareLinks } from './ShareLinks';

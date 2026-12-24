@@ -41,16 +41,6 @@ export interface Article extends ArticleListItem {
   cover: ArticleCover | null;
 }
 
-/** The front page (plan §6): the pinned article, then the articles released in the last `news.frontPageDays` days. */
-export interface FrontPage {
-  pinned: ArticleListItem | null;
-  articles: ArticleListItem[];
-  /** The first release date the table covers (YYYY-MM-DD). */
-  since: string;
-  /** Where Older articles starts, or null when the reader has nothing older (API-8). */
-  olderCursor: string | null;
-}
-
 export interface ArticlePage { items: ArticleListItem[]; nextCursor: string | null }
 
 // ------------------------------------------------------------------ writing and review (#8, plan §3, §4)
