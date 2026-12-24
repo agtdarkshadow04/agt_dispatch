@@ -74,6 +74,14 @@ describe('the article list\'s filters (#55, plan §15.3)', () => {
     assert.equal(staysListed(article('a', { deletedAt: '2026-01-01T00:00:00.000Z' }), filters('')), false);
     assert.equal(staysListed(article('a', { deletedAt: '2026-01-01T00:00:00.000Z' }), filters('deleted')), true);
     assert.equal(staysListed(article('a', { status: 'published', deletionRequest: { status: 'open' } as ManagedArticle['deletionRequest'] }), filters('deletion_requested')), true);
+    const returned = { status: 'changes_requested' } as ManagedArticle['revision'];
+    assert.equal(staysListed(article('a', { status: 'published', revision: returned }), filters('changes_requested')), true,
+      'a published article whose proposed edit was sent back, as the server lists it');
+    assert.equal(staysListed(article('a', { status: 'published', revision: returned, deletionRequest: { status: 'open' } as ManagedArticle['deletionRequest'] }),
+      filters('changes_requested')), true, 'still there once its deletion is requested');
+    assert.equal(staysListed(article('a', { status: 'changes_requested' }), filters('changes_requested')), true);
+    assert.equal(staysListed(article('a', { status: 'published', revision: { status: 'submitted' } as ManagedArticle['revision'] }), filters('changes_requested')), false);
+    assert.equal(staysListed(article('a', { status: 'unpublished', revision: returned }), filters('changes_requested')), false);
   });
 });
 

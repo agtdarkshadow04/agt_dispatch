@@ -175,7 +175,8 @@ export function headerCheckbox(selected: ReadonlySet<string>, ids: readonly stri
 
 /**
  * Whether an article still belongs in the list after a change: a deleted one only while Deleted is filtered, and
- * otherwise only in a filtered status. Proposed edit and Deletion requested follow the article's revision and request.
+ * otherwise only in a filtered status. Proposed edit and Deletion requested follow the article's revision and request,
+ * and Changes requested also a published article's returned edit.
  */
 export function staysListed(article: ManagedArticle, filters: ListFilters): boolean {
   const statuses = statusesOf(filters.status);
@@ -183,5 +184,8 @@ export function staysListed(article: ManagedArticle, filters: ListFilters): bool
   if (statuses.length === 0) return true;
   return statuses.some((status) => (status === 'proposed' ? article.status === 'published' && article.revision?.status === 'submitted'
     : status === 'deletion_requested' ? article.deletionRequest?.status === 'open'
-      : status === article.status));
+      // As the server's condition: the article sent back, or its proposed edit.
+      : status === 'changes_requested' ? article.status === 'changes_requested'
+        || (article.status === 'published' && article.revision?.status === 'changes_requested')
+        : status === article.status));
 }
