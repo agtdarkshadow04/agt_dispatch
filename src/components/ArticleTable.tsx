@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { agtDate, formatReleaseDate } from '../lib/articles';
-import type { ArticleListItem, FrontPage as FrontPageData } from '../lib/articles';
-import { getFrontPage, getOlderArticles } from '../lib/articleApi';
-import { errorText } from '../lib/errors';
+import type { ArticleListItem } from '../lib/articles';
 import { articleHref, authorHref } from '../lib/pages';
 import { formatTranslation } from '../translations';
 import { headerCheckbox } from '../lib/articleList';
@@ -131,115 +129,5 @@ export function ArticleTable({ articles, labelledBy, translations, locale, showL
         ))}
       </tbody>
     </table>
-  );
-}
-
-interface FrontPageProps extends ArticleListProps {
-  /** Changes whenever the reader's level may have changed (sign-in, sign-out): the page loads again. */
-  readerKey: string;
-}
-
-/**
- * The front page (plan §6), the article list's Feed layout (#55, plan §15.3): the pinned article, the recent
- * articles, and Older articles, page by page (API-8).
- */
-export function FrontPage({ readerKey, ...list }: FrontPageProps) {
-  const { translations, locale, onOpenArticle, onOpenAuthor } = list;
-  const [front, setFront] = useState<FrontPageData | null>(null);
-  const [error, setError] = useState('');
-  const [older, setOlder] = useState<ArticleListItem[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderError, setOlderError] = useState('');
-  /** Aborted when the reader changes, so a page loaded for the previous reader is never shown to the next (plan §3). */
-  const readerRequests = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    readerRequests.current = controller;
-    setFront(null);
-    setError('');
-    setOlder(null);
-    setCursor(null);
-    setLoadingOlder(false);
-    setOlderError('');
-    getFrontPage(controller.signal).then((page) => {
-      setFront(page);
-      setCursor(page.olderCursor);
-    }).catch((caught: unknown) => {
-      if (!controller.signal.aborted) setError(errorText(caught, translations));
-    });
-    return () => controller.abort();
-    // A new reader loads the page again; the translations only word the error.
-  }, [readerKey]);
-
-  async function loadOlder() {
-    const controller = readerRequests.current;
-    if (!cursor || !controller) return;
-    setLoadingOlder(true);
-    setOlderError('');
-    try {
-      const page = await getOlderArticles(cursor, controller.signal);
-      if (controller.signal.aborted) return;
-      setOlder((current) => [...(current ?? []), ...page.items]);
-      setCursor(page.nextCursor);
-    } catch (caught) {
-      if (!controller.signal.aborted) setOlderError(errorText(caught, translations));
-    } finally {
-      if (!controller.signal.aborted) setLoadingOlder(false);
-    }
-  }
-
-  if (error) return <p className="error-note" role="alert">{error}</p>;
-  if (!front) return <p className="loading-note" role="status">{translations.loadingArticles}</p>;
-
-  const pinned = front.pinned;
-  const moreOlder = cursor !== null;
-
-  return (
-    <>
-      {pinned && (
-        <section className="pinned-article" aria-labelledby="pinned-heading">
-          <p className="eyebrow" id="pinned-heading">{translations.pinnedLabel}</p>
-          <h2>
-            <NavLink href={articleHref(pinned.id)} onNavigate={() => onOpenArticle(pinned.id)} className="article-link">{pinned.title}</NavLink>
-          </h2>
-          {pinned.summary && <p className="article-summary">{pinned.summary}</p>}
-          <p className="article-meta">
-            <time dateTime={pinned.releaseDate}>{formatReleaseDate(pinned.releaseDate, locale)}</time>
-            <span>{formatTranslation(translations.agtDateValue, { date: agtDate(pinned.releaseDate) })}</span>
-            <span>{pinned.category.name}</span>
-            {pinned.location && <span>{pinned.location}</span>}
-            <span><Byline article={pinned} translations={translations} onOpenAuthor={onOpenAuthor} /></span>
-          </p>
-        </section>
-      )}
-
-      <section className="article-section" aria-labelledby="news-heading">
-        <h2 id="news-heading">{translations.newsHeading}</h2>
-        {front.articles.length > 0 ? (
-          <ArticleTable {...list} articles={front.articles} labelledBy="news-heading" />
-        ) : (
-          <p className="empty-note">{formatTranslation(translations.noRecentArticles, { date: formatReleaseDate(front.since, locale) })}</p>
-        )}
-      </section>
-
-      {(front.olderCursor !== null || older !== null) && (
-        <section className="article-section" aria-labelledby="older-heading">
-          <h2 id="older-heading">{translations.olderArticles}</h2>
-          {older !== null && older.length > 0 && (
-            <ArticleTable {...list} articles={older} labelledBy="older-heading" />
-          )}
-          {older !== null && older.length === 0 && <p className="empty-note">{translations.noOlderArticles}</p>}
-          <div role="status">{loadingOlder && <p className="loading-note">{translations.loadingArticles}</p>}</div>
-          {olderError && <p className="error-note" role="alert">{olderError}</p>}
-          {moreOlder && (
-            <button className="button button-secondary" type="button" onClick={() => void loadOlder()} disabled={loadingOlder}>
-              {translations.showOlderArticles}
-            </button>
-          )}
-        </section>
-      )}
-    </>
   );
 }

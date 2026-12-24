@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   BULK_ACTIONS, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasListFilters, headerCheckbox,
-  keepSelected, layoutFor, legacyPageFilters, moderationFilters, statusesFor, statusesOf, statusText, staysListed,
+  keepSelected, legacyPageFilters, moderationFilters, statusesFor, statusesOf, statusText, staysListed,
 } from './articleList';
 import type { ManagedArticle } from './articles';
 import { ariaSort, defaultOrder, isDefaultSort, nextSort } from './articleSort';
@@ -55,15 +55,6 @@ describe('the article list\'s filters (#55, plan §15.3)', () => {
     const filtered = { ...emptyFilters(), status: 'draft,submitted', author: 'me', q: 'eissentam' };
     assert.equal(searchHref(filtered), '?page=search&q=eissentam&status=draft%2Csubmitted&author=me');
     assert.deepEqual(viewFromSearch(viewHref({ kind: 'search', filters: filtered })), { kind: 'search', filters: filtered });
-  });
-
-  it('shows the Feed to visitors and the List to members, unless the reader chose, and the List for member filters', () => {
-    assert.equal(layoutFor(undefined, false, emptyFilters()), 'feed');
-    assert.equal(layoutFor('auto', true, emptyFilters()), 'list');
-    assert.equal(layoutFor('feed', true, emptyFilters()), 'feed');
-    assert.equal(layoutFor('list', false, emptyFilters()), 'list');
-    assert.equal(layoutFor('feed', true, { ...emptyFilters(), q: 'x' }), 'feed');
-    assert.equal(layoutFor('feed', true, { ...emptyFilters(), author: 'me' }), 'list');
   });
 
   it('keeps a changed article listed only while it matches the Status filter', () => {

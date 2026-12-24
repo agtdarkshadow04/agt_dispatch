@@ -110,25 +110,6 @@ export function legacyPageFilters(page: string): ListFilters | null {
   return null;
 }
 
-// ------------------------------------------------------------------ layout
-
-/** The Settings dialog's Article layout (plan §15.3): Automatic, Feed or List. */
-export const ARTICLE_LAYOUTS = ['auto', 'feed', 'list'] as const;
-export type ArticleLayout = (typeof ARTICLE_LAYOUTS)[number];
-
-export const isArticleLayout = (value: unknown): value is ArticleLayout =>
-  typeof value === 'string' && (ARTICLE_LAYOUTS as readonly string[]).includes(value);
-
-/**
- * The layout the reader sees: Automatic is the Feed for visitors and the List for members; a Status or Author filter
- * always shows the List.
- */
-export function layoutFor(setting: ArticleLayout | undefined, signedIn: boolean, filters: ListFilters): 'feed' | 'list' {
-  if (hasMemberFilters(filters)) return 'list';
-  if (setting === 'feed' || setting === 'list') return setting;
-  return signedIn ? 'list' : 'feed';
-}
-
 // ------------------------------------------------------------------ selection and bulk actions
 
 /** The status changes a selection offers, in the action bar's order (plan §15.3). */

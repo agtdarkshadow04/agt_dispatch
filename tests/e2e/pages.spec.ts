@@ -17,13 +17,14 @@ async function expectNoAxeViolations(page: Page, label: string) {
 test.describe('public page', () => {
   test('loads, links AGT Support, and passes axe', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
+    // The front page is the article List (#60), its heading for screen readers only.
+    await expect(page.getByRole('heading', { level: 1, name: 'Articles' })).toBeAttached();
     await expect(page).toHaveTitle('AGT Dispatch');
     await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
     const support = page.getByRole('link', { name: 'Contact AGT Support' });
     await expect(support).toHaveAttribute('href', 'https://www.nms-agt.com/support');
     await expect(support).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(page.getByRole('heading', { level: 2, name: 'Latest news' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Articles' })).toBeVisible();
     await expectNoAxeViolations(page, '/');
   });
 
@@ -35,7 +36,7 @@ test.describe('public page', () => {
     await page.getByLabel('Locale').selectOption('de');
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('heading', { level: 2, name: 'Neueste Nachrichten' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Artikel' })).toBeVisible();
   });
 
   // #35: the AGT footer, as the AGT Event Calendar's, with Support on site.supportUrl and the Atom feed last.
@@ -68,10 +69,16 @@ test.describe('public page', () => {
 
   // #37: the header's brand is the home link, from every view, by mouse and by keyboard.
   test('the header brand takes the reader home from every view', async ({ page }) => {
-    const latest = page.getByRole('heading', { level: 2, name: 'Latest news' });
+    // Home is the List without search words (#60).
+    const searchBox = page.getByRole('searchbox', { name: 'Search articles' });
+    const home = async () => {
+      await expect(page).toHaveURL(/\/$/);
+      await expect(searchBox).toHaveValue('');
+      await expect(page.locator('.toolbar-count')).toHaveText(/^Articles: \d+$/);
+    };
     const brand = page.getByRole('banner').getByRole('link', { name: /Alliance of Galactic Travellers.*home page$/ });
     // A search with words (#55: `?page=search` without filters is the front page itself) and the sign-in page; each
-    // has loaded before Latest news is checked, so a page still loading cannot pass for one without it.
+    // has loaded before going home is checked, so a page still loading cannot pass for one without it.
     const views = [
       { path: '/?page=search&q=brand', loaded: page.locator('.toolbar-count').filter({ hasText: /^Articles: \d+$/ }) },
       { path: '/?page=login', loaded: page.getByRole('heading', { level: 1, name: 'Sign in' }) },
@@ -79,17 +86,15 @@ test.describe('public page', () => {
     for (const { path, loaded } of views) {
       await page.goto(path);
       await expect(loaded).toBeVisible();
-      await expect(latest).toBeHidden();
       await expect(brand).toHaveAttribute('href', '/');
       await brand.click();
-      await expect(latest).toBeVisible();
-      await expect(page).toHaveURL(/\/$/);
+      await home();
     }
     await page.goto('/?page=search&q=brand');
     await expect(views[0].loaded).toBeVisible();
     await brand.focus();
     await page.keyboard.press('Enter');
-    await expect(latest).toBeVisible();
+    await home();
     await expectNoAxeViolations(page, '/ after the brand link');
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });

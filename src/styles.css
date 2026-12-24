@@ -716,7 +716,6 @@ a.brand-lockup {
 .back-link {
   font-weight: 700;
 }
-.pinned-article,
 .article-section {
   margin-bottom: 1.5rem;
   padding: clamp(1rem, 3vw, 2rem);
@@ -725,10 +724,6 @@ a.brand-lockup {
   background: rgba(17, 17, 17, 0.91);
   box-shadow: var(--shadow);
 }
-.pinned-article {
-  border-color: var(--line-strong);
-}
-.pinned-article h2,
 .article-section h2 {
   margin: 0.35rem 0 0.75rem;
   color: #fff;
@@ -745,15 +740,6 @@ a.brand-lockup {
   margin: 0.35rem 0 0;
   color: var(--muted);
   line-height: 1.55;
-}
-.article-meta {
-  display: flex;
-  overflow-wrap: anywhere;
-  flex-wrap: wrap;
-  gap: 0.35rem 1rem;
-  margin: 0.75rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
 }
 .article-link {
   font-weight: 700;
@@ -2036,6 +2022,10 @@ a.brand-lockup {
 .list-table td {
   vertical-align: middle;
 }
+/* The visitors' List (#60): the same table without check boxes, so a row selects nothing. */
+.visitor-table tbody tr {
+  cursor: auto;
+}
 .row-title {
   display: flex;
   flex-wrap: wrap;
@@ -2290,6 +2280,9 @@ a.brand-lockup {
   .list-table .select-cell,
   .list-table .actions-cell {
     width: auto;
+  }
+  .visitor-table tbody tr {
+    grid-template-columns: minmax(0, 1fr);
   }
   .toolbar-search {
     max-width: none;

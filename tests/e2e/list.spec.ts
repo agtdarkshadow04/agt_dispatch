@@ -97,10 +97,14 @@ test.afterAll(() => {
   deleteArticles(seeded);
 });
 
-test('a visitor gets the Feed with the search field and Filters, then sortable results, but no checkboxes', async ({ page }) => {
+test('a visitor gets the List with the search field and Filters, sortable, but no checkboxes or actions', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
+  // The same List as members (#60): its table, sortable, without check boxes or row actions.
+  await expect(page.getByRole('heading', { level: 1, name: 'Articles' })).toBeAttached();
+  await expect(page.getByRole('table', { name: 'Articles' })).toBeVisible();
+  await expect(page.locator('.toolbar-count')).toHaveText(/^Articles: \d+$/);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^More actions/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import Markdown files' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Moderation/ })).toHaveCount(0);
   await expect(filtersButton(page)).toHaveAccessibleName('Filters');
@@ -278,20 +282,19 @@ test('a Chief Editor uses the Moderation shortcut and Categories, deletes two ar
   await expectNoScroll(page, 'the Chief Editor\'s List');
 });
 
-test('the Article layout setting gives a member the Feed, but a member filter always shows the List', async ({ page }) => {
+test('the List is the only layout: a Feed saved by an earlier build is ignored, and Settings has no layout (#60)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('agt_dispatch_settings', JSON.stringify({ fontScale: '1x', locale: 'en', timeZone: 'Auto', articleLayout: 'feed' }));
+  });
   await signIn(page.request, reporter);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByLabel('Article layout').selectOption('feed');
-  await settings.getByRole('button', { name: 'Close settings' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
-  await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
-  await page.goto('/?page=search&author=me');
   await expect(page.getByRole('heading', { level: 1, name: 'Articles' })).toBeAttached();
   await expect(page.locator('.list-table')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Latest news' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByLabel('Language')).toBeVisible();
+  await expect(settings.getByLabel('Article layout')).toHaveCount(0);
 });
 
 test('the toolbar scrolls away unless the reader pins it below the header, which Settings keeps', async ({ page }) => {

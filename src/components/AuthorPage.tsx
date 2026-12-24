@@ -3,8 +3,8 @@ import { getAuthorPage } from '../lib/articleApi';
 import { ApiError } from '../lib/client';
 import { errorText } from '../lib/errors';
 import { formatTranslation } from '../translations';
-import { ArticleTable } from './FrontPage';
-import type { ArticleListProps } from './FrontPage';
+import { ArticleTable } from './ArticleTable';
+import type { ArticleListProps } from './ArticleTable';
 import { NavLink } from './NavLink';
 import { usePagedArticles } from './usePagedArticles';
 

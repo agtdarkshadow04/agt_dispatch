@@ -3,7 +3,7 @@ import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { ADMIN_STATE, WIDTHS, expect, hasHorizontalScroll, test } from './fixtures';
 import { daysAgo, deleteArticles, seedArticles } from './seed';
 
-// Reading (#7, docs/PLAN.md §3, §6): the front page with the pinned article, the recent table and Older articles;
+// Reading (#7, docs/PLAN.md §3, §6): the front page's List (#60) with the pinned article first, page by page;
 // an article's page; visibility by security level; and category management for Chief Editors (§5.3). Every view is
 // checked with axe (WCAG 2.2 AA) and at every UI-12 width (TEST-6).
 
@@ -89,44 +89,55 @@ test.afterAll(async ({ browser }) => {
   members = [];
 });
 
-/** The front page for a member: members get the List by default, so these tests choose the Feed in Settings (#55). */
-async function chooseFeed(page: Page) {
-  await page.addInitScript(() => {
-    window.localStorage.setItem('agt_dispatch_settings', JSON.stringify({ fontScale: '1x', locale: 'en', timeZone: 'Auto', articleLayout: 'feed' }));
-  });
+/** The front page's List (#60): members and visitors alike. */
+const articlesTable = (page: Page) => page.getByRole('table', { name: 'Articles' });
+const rowOf = (page: Page, title: string) => articlesTable(page).getByRole('row').filter({ has: page.getByRole('link', { name: title, exact: true }) });
+
+/** Shows more articles until `title` is listed, as a reader scrolling down would. */
+async function showMoreUntil(page: Page, title: string) {
+  const more = page.getByRole('button', { name: 'Show more articles' });
+  // Wait for the list's first page, so a list still loading is not taken for one without the article.
+  await expect(articlesTable(page).getByRole('row').nth(1)).toBeVisible();
+  for (let pages = 0; pages < 20 && await rowOf(page, title).count() === 0; pages += 1) {
+    await expect(more).toBeEnabled();
+    const rows = await articlesTable(page).getByRole('row').count();
+    await more.click();
+    await expect.poll(() => articlesTable(page).getByRole('row').count()).toBeGreaterThan(rows);
+  }
+  await expect(rowOf(page, title)).toBeVisible();
 }
 
 test.describe('reading', () => {
-  test('the front page shows the pinned article, the recent table and older articles page by page', async ({ page }) => {
+  test('a visitor gets the List: the pinned article first, published articles of level 0, page by page', async ({ page }) => {
     await page.goto('/');
-    const pinned = page.getByRole('region', { name: 'Pinned' });
-    await expect(pinned.getByRole('link', { name: 'E2E pinned welcome' })).toBeVisible();
-    await expect(pinned).toContainText('Read this first.');
-
-    const latest = page.getByRole('table', { name: 'Latest news' });
-    await expect(latest.getByRole('link', { name: 'E2E recent expedition' })).toBeVisible();
-    await expect(latest).toContainText('By E2E Reporter, AGT Bureau of Zoological Research');
-    await expect(latest).toContainText('A long body that becomes the summary when there is none.');
-    await expect(latest).toContainText(/AGT 37\d\d\.\d\d\.\d\d/);
-    // Visitors read level 0 only, never a draft, and see no level column.
+    const table = articlesTable(page);
+    // The pinned article comes first, marked with its pin.
+    const first = table.getByRole('row').nth(1);
+    await expect(first.getByRole('link', { name: 'E2E pinned welcome' })).toBeVisible();
+    await expect(first.locator('.pin-mark')).toBeVisible();
+    const recent = rowOf(page, 'E2E recent expedition');
+    await expect(recent.locator('.author-cell')).toHaveText('E2E Reporter');
+    // Visitors read level 0 only, never a draft; they get no check boxes, no actions and no levels.
     await expect(page.getByText('E2E restricted briefing')).toHaveCount(0);
     await expect(page.getByText('E2E unpublished draft')).toHaveCount(0);
-    await expect(latest.getByRole('columnheader', { name: 'Security level' })).toHaveCount(0);
-    const titles = await latest.getByRole('link').allTextContents();
+    await expect(table.getByRole('checkbox')).toHaveCount(0);
+    await expect(table.getByRole('button', { name: /^More actions/ })).toHaveCount(0);
+    await expect(table.locator('.level-mark')).toHaveCount(0);
+    const titles = await table.getByRole('link').filter({ hasText: /^E2E / }).allTextContents();
     expect(titles.indexOf('E2E recent expedition')).toBeLessThan(titles.indexOf('E2E markdown article'));
-    await expectNoAxeViolations(page, 'the front page');
-    await expectNoScroll(page, 'the front page');
+    // Clicking a row selects nothing.
+    await recent.locator('.date-cell').click();
+    await expect(page).toHaveURL(/\/$/);
+    await expectNoAxeViolations(page, 'the visitors\' List');
+    await expectNoScroll(page, 'the visitors\' List');
 
-    const show = page.getByRole('button', { name: 'Show older articles' });
-    await show.click();
-    const olderTable = page.getByRole('table', { name: 'Older articles' });
-    await expect(olderTable.getByRole('link')).toHaveCount(25);
-    await expect(olderTable.getByRole('link').first()).toHaveText('E2E older archive 0');
-    await show.click();
-    await expect(olderTable.getByRole('link')).toHaveCount(27);
-    await expect(show).toHaveCount(0);
-    await expectNoAxeViolations(page, 'the front page with older articles');
-    await expectNoScroll(page, 'the front page with older articles');
+    const rows = await table.getByRole('row').count();
+    await page.getByRole('button', { name: 'Show more articles' }).click();
+    await expect.poll(() => table.getByRole('row').count()).toBeGreaterThan(rows);
+    await showMoreUntil(page, 'E2E older archive 26');
+    await expect(page.getByText('E2E restricted archive')).toHaveCount(0);
+    await expectNoAxeViolations(page, 'the visitors\' List with more articles');
+    await expectNoScroll(page, 'the visitors\' List with more articles');
   });
 
   test('an article page shows its byline, dates, location and body, and Back returns to the front page', async ({ page }) => {
@@ -151,7 +162,7 @@ test.describe('reading', () => {
 
     await page.getByRole('link', { name: 'Back to the front page' }).click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1, name: 'Articles' })).toBeFocused();
     await page.goBack();
     await expect(page.getByRole('heading', { level: 1, name: 'E2E markdown article' })).toBeVisible();
   });
@@ -165,16 +176,15 @@ test.describe('reading', () => {
     await expectNoAxeViolations(page, 'a missing article');
   });
 
-  test('a member reads up to their level, with the level column, and reads as a visitor again once signed out', async ({ page }) => {
-    await chooseFeed(page);
+  test('a member reads up to their level, with each article\'s level, and reads as a visitor again once signed out', async ({ page }) => {
     await signIn(page.request, 'level3.reader');
     await page.goto('/');
-    const latest = page.getByRole('table', { name: 'Latest news' });
-    await expect(latest.getByRole('link', { name: 'E2E restricted briefing' })).toBeVisible();
-    await expect(latest.getByRole('columnheader', { name: 'Security level' })).toBeVisible();
-    await expectNoAxeViolations(page, 'the front page for a member');
-    await expectNoScroll(page, 'the front page for a member');
-    await latest.getByRole('link', { name: 'E2E restricted briefing' }).click();
+    const restricted = rowOf(page, 'E2E restricted briefing');
+    await expect(restricted).toBeVisible();
+    await expect(restricted.locator('.level-mark')).toHaveAttribute('title', 'Level 3');
+    await expectNoAxeViolations(page, 'the List for a member');
+    await expectNoScroll(page, 'the List for a member');
+    await restricted.getByRole('link', { name: 'E2E restricted briefing' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'E2E restricted briefing' })).toBeVisible();
     await page.getByRole('link', { name: 'Back to the front page' }).click();
 
@@ -182,40 +192,39 @@ test.describe('reading', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'You are signed out.' })).toBeVisible();
     await expect(page.getByText('E2E restricted briefing')).toHaveCount(0);
-    await expect(page.getByRole('table', { name: 'Latest news' }).getByRole('link', { name: 'E2E recent expedition' })).toBeVisible();
+    await expect(rowOf(page, 'E2E recent expedition')).toBeVisible();
   });
 });
 
 test.describe('a changing reader', () => {
-  test('a page of older articles still loading when the member signs out is never shown to the visitor', async ({ page }) => {
-    await chooseFeed(page);
+  test('a page still loading when the member signs out is never shown to the visitor', async ({ page }) => {
     await signIn(page.request, 'level3.reader');
     await page.goto('/');
-    await expect(page.getByRole('table', { name: 'Latest news' })).toBeVisible();
-    // Hold the member's older page until the member has signed out.
+    await expect(rowOf(page, 'E2E restricted briefing')).toBeVisible();
+    // Hold the member's next page until the member has signed out.
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
     let handled: Promise<void> = Promise.resolve();
-    await page.route('**/api/articles/older?*', (route) => {
+    const nextPage = '**/api/member/articles?*cursor=*';
+    await page.route(nextPage, (route) => {
       // An aborted request can no longer be continued.
       handled = held.then(() => route.continue()).catch(() => undefined);
       return handled;
     });
-    await page.getByRole('button', { name: 'Show older articles' }).click();
+    await page.getByRole('button', { name: 'Show more articles' }).click();
     await page.getByRole('button', { name: /Your account/ }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'You are signed out.' })).toBeVisible();
-    await expect(page.getByRole('table', { name: 'Latest news' })).toBeVisible();
+    await expect(rowOf(page, 'E2E recent expedition')).toBeVisible();
     // Let the member's request go on (it may have been aborted already), then let any answer be handled.
     release();
     await handled;
     await page.waitForLoadState('networkidle');
-    await page.unroute('**/api/articles/older?*');
-    await expect(page.getByRole('table', { name: 'Older articles' })).toHaveCount(0);
+    await page.unroute(nextPage);
     await expect(page.getByText('E2E restricted archive')).toHaveCount(0);
-    // The visitor's own older articles still load, without the restricted one.
-    await page.getByRole('button', { name: 'Show older articles' }).click();
-    await expect(page.getByRole('table', { name: 'Older articles' }).getByRole('link')).toHaveCount(25);
+    await expect(page.getByText('E2E restricted briefing')).toHaveCount(0);
+    // The visitor's own pages still load, without the restricted articles.
+    await showMoreUntil(page, 'E2E older archive 26');
     await expect(page.getByText('E2E restricted archive')).toHaveCount(0);
   });
 });

@@ -1,15 +1,9 @@
 /** The reading pages', discovery's (#10) and category management's API calls (#7), all through `apiRequest()` (FE-2). */
 import { SEARCH_FILTER_KEYS } from './articleSearch';
 import type { SearchFilters } from './articleSearch';
-import type { Article, ArticlePage, Category, FrontPage, ManagedCategory } from './articles';
+import type { Article, ArticlePage, Category, ManagedCategory } from './articles';
 import { apiRequest } from './client';
 import type { ListSort } from './articleSort';
-
-export const getFrontPage = (signal?: AbortSignal) => apiRequest<FrontPage>('/api/articles/front-page', { signal });
-
-/** A page of older articles from `cursor`: the front page's `olderCursor`, then each page's `nextCursor` (API-8). */
-export const getOlderArticles = (cursor: string, signal?: AbortSignal) =>
-  apiRequest<ArticlePage>(`/api/articles/older?${new URLSearchParams({ cursor })}`, { signal });
 
 export const getArticle = (id: string, signal?: AbortSignal) =>
   apiRequest<Article>(`/api/articles/${encodeURIComponent(id)}`, { signal });

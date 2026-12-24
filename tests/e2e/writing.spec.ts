@@ -190,7 +190,7 @@ test.describe('writing and review', () => {
     // Published: on the front page for visitors.
     await page.request.post('/api/member/logout', { headers: CSRF });
     await page.goto('/');
-    await expect(page.getByRole('table', { name: 'Latest news' }).getByRole('link', { name: 'E2E expedition to Calypso' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Articles' }).getByRole('link', { name: 'E2E expedition to Calypso' })).toBeVisible();
   });
 
   test('a Reporter proposes an edit of their published article, and an Editor accepts it from the diff', async ({ page }) => {

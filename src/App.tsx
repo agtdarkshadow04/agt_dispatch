@@ -523,7 +523,6 @@ function App() {
             {...readingProps}
             filters={view.kind === 'search' ? view.filters : emptyFilters()}
             member={member ?? null}
-            layout={settings.articleLayout}
             readerKey={readerKey}
             reloadKey={reloadKey}
             offsetMinutes={offsetMinutes}
