@@ -62,8 +62,7 @@ export interface ColumnSort {
 }
 
 /** A column header that sorts its list: a button, with `aria-sort` on the sorted column (plan §15.3). */
-export function SortHeader({ label, column, sort }: { label: string; column: ArticleSort; sort?: ColumnSort }) {
-  if (!sort) return <th scope="col">{label}</th>;
+export function SortHeader({ label, column, sort }: { label: string; column: ArticleSort; sort: ColumnSort }) {
   const current = sort.current ? ariaSort(sort.current, column) : undefined;
   return (
     <th scope="col" aria-sort={current}>
@@ -85,8 +84,7 @@ export function SelectAllBox({ ids, selection, label }: { ids: string[]; selecti
 
 /**
  * The articles as a table: Earth and AGT date, title with summary, category, location, byline and, for members, the
- * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`). With
- * `sort` (#55) the Date, Article, Category and Author headers sort.
+ * level. Below the wide layout each row stacks into a block whose cells carry their column name (`data-label`).
  */
 export function ArticleTable({ articles, labelledBy, translations, locale, showLevel, onOpenArticle, onOpenAuthor }: ArticleListProps & {
   articles: ArticleListItem[];
