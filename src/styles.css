@@ -2116,7 +2116,9 @@ a.brand-lockup {
   top: calc(100% + 0.3rem);
   right: 0;
   z-index: 10;
-  min-width: 13rem;
+  /* Never wider than the window (300 px at 2× text, UI-12): anchored at the right, it would fall off the left. */
+  min-width: min(13rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
   margin: 0;
   padding: 0.3rem;
   border: 1px solid var(--line-strong);
@@ -2128,6 +2130,7 @@ a.brand-lockup {
 .row-menu-list button {
   display: block;
   width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.55rem 0.75rem;
   border: 0;
   border-radius: var(--radius-sm);

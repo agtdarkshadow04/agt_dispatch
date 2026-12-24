@@ -405,6 +405,7 @@ the article list without filters. Left to right, the buttons are icon buttons wi
 | **Write** | Reporters and above | Opens the editor page (`?page=write`); it stays a page, not a dialog |
 | **Import** | Reporters and above | Opens the import dialog (#33); it moved here from the list in PR 2 |
 | **Moderation** | Editors and above; a badge counts what waits for the member | Filters the article list to what waits for the member (§15.3); since PR 2 it opens no dialog |
+| **Changes requested** | Writers, only while some of their articles were sent back to them; a badge counts them | Filters the article list to Author: Me and Status Changes requested (§15.3), as the former My articles link's count told them |
 | **Categories** | Chief Editors | Opens the Categories dialog (§15.2) |
 | **Statistics** | Everyone | Opens the Statistics dialog (§15.2) |
 | **Account**, **Bug report**, **Settings** | Everyone (Account: Sign in for visitors) | As UI-17 says; the account button keeps the name and role |
@@ -454,12 +455,18 @@ filters, and everything fits in one slim toolbar row.
   own articles and the published articles they can read.
 - **Moderation** (header): opens the list with Status Submitted and Proposed edit, and for Chief Editors also
   Deletion requested: the former review queue and deletion requests.
+- **Members' addresses for visitors:** a visitor whose address carries a Status or Author filter (the former review,
+  deletions, My articles and Deleted links, which Discord's staff messages use) or `?page=categories` is asked to
+  sign in, and is taken back to that list once signed in.
+- **Messages** belong to the list and the page they were made on: a confirmation or error goes when the filters or
+  the sort change, and when the reader moves to another page; the import's result shows in the page's status region.
 - **Rows:** a check box, the title (pinned articles first, with a pin icon) with a status pill and, for members, the
   level; the date, category and author; then an **Edit** icon button (when the member may edit it or propose an edit)
-  and a **More actions** (⋯) menu with every other action the article allows, **Export as Markdown** and
+  and a **More actions** (⋯) menu with every other action the article allows, **Download as Markdown** (built in the
+  browser from the row, for every article the member can see) and
   **Details** (when it last changed, the note sent back, the deletion request, a proposed edit's diff and the
   history, in a dialog). Clicking a row selects it; the title opens the article: its page when it is published, else
-  the editor when the member may edit it. Visitors get no check boxes. Below 760 px each row is two lines: the title,
+  the write page, read-only when the member may not edit it, so an Editor reads a submission before deciding. Visitors get no check boxes. Below 760 px each row is two lines: the title,
   then the status, date and category.
 - **Selection:** while articles are selected an action bar takes the toolbar's place: **Clear selection**, how many
   are selected (`role="status"`), then icon buttons for the bulk actions, each with a badge saying how many of the
@@ -468,7 +475,7 @@ filters, and everything fits in one slim toolbar row.
   | Action | Applies to |
   | --- | --- |
   | Submit, Withdraw, Unpublish, Republish, Delete, Restore | The selected articles that allow it |
-  | Export | The selected articles the member may export: a single article downloads as `.md`, several as a ZIP |
+  | Export | The selected articles the member may export: a single article downloads as `.md`, several as a ZIP; at most 40 at once (the server takes `news.pageSize` × 4, at least 40), above which it asks for a smaller selection |
 
   A bulk change asks first in a confirmation dialog that names those counts, then sends one request per article, each
   with that article's `version`, as the per-article routes do today. Each request is audited on its own. The result

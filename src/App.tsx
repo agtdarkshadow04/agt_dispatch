@@ -18,7 +18,7 @@ import { ArticlePage } from './components/ArticlePage';
 import { AuthorPage } from './components/AuthorPage';
 import { ArticlesPane } from './components/ArticlesPane';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { BugIcon, ChartIcon, PenIcon, SettingsIcon, ShieldCheckIcon, TagIcon, UploadIcon, UserIcon } from './components/Icons';
+import { BugIcon, ChartIcon, PenIcon, SettingsIcon, ShieldCheckIcon, TagIcon, UndoIcon, UploadIcon, UserIcon } from './components/Icons';
 import { MyImagesPage } from './components/MyImagesPage';
 import { MaintenanceNotice } from './components/MaintenanceNotice';
 import { CategoriesPanel } from './components/CategoriesPanel';
@@ -74,6 +74,8 @@ function App() {
   const [counts, setCounts] = useState<ArticleCounts | null>(null);
   /** A status message for the next writing page, e.g. "Article submitted." on My articles. */
   const [handoff, setHandoff] = useState('');
+  /** Where the sign-in prompt of a members' address sends the member back once signed in. */
+  const returnAfterSignIn = useRef<View | null>(null);
   /** The header's Import dialog (#55, plan §15.1). */
   const [showImport, setShowImport] = useState(false);
   /** A new key after an import, so the article list loads again. */
@@ -96,6 +98,9 @@ function App() {
   }, [nextWriteKey]);
 
   const navigate = useCallback((next: View) => {
+    // A confirmation belongs to the page it was made for; `onDone` sets its own after navigating.
+    setHandoff('');
+    returnAfterSignIn.current = null;
     window.history.pushState(null, '', viewHref(next));
     nextWriteKey();
     setHeaderDialog(null);
@@ -225,6 +230,15 @@ function App() {
   const moderationCount = (counts?.review ?? 0) + (counts?.deletionRequests ?? 0);
   const moderationLabel = countLabel(translations.moderation, moderationCount);
   const moderationView: View | null = member && moderator ? { kind: 'search', filters: moderationFilters(member.role) } : null;
+  // A writer's articles sent back to them (plan §15.1): shown only while there are some, as a shortcut to the list
+  // filtered to Author: Me and Changes requested.
+  const sentBack = writer ? counts?.changesRequested ?? 0 : 0;
+  const sentBackView: View = { kind: 'search', filters: { ...emptyFilters(), author: 'me', status: 'changes_requested' } };
+  const sentBackLabel = countLabel(translations.changesRequestedLink, sentBack);
+  // A visitor whose address asks for members' articles (a Status or Author filter, as the former review and My articles
+  // links and Discord's staff messages carry) or for Categories is asked to sign in, not shown the front page.
+  const needsSignIn = member === null && ((view.kind === 'search' && (view.filters.status !== '' || view.filters.author !== ''))
+    || linkDialog?.kind === 'categories');
   const showList = view.kind === 'home' || view.kind === 'search' || linkDialog !== null;
   const listProps = member ? {
     member, translations, locale: settings.locale, offsetMinutes, onEdit: openWrite, onChanged: refreshCounts, initialMessage: handoff,
@@ -315,6 +329,24 @@ function App() {
                 {/* The name is this text, not an aria-label, so the visible count is part of it (WCAG 2.5.3). */}
                 <span className="sr-only">{moderationLabel}</span>
                 {moderationCount > 0 && <span className="header-badge" aria-hidden="true">{moderationCount}</span>}
+              </a>
+            )}
+            {sentBack > 0 && (
+              <a
+                className="icon-link badge-button"
+                href={viewHref(sentBackView)}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  openSearch(sentBackView.kind === 'search' ? sentBackView.filters : emptyFilters());
+                }}
+                aria-current={view.kind === 'search' && viewHref(view) === viewHref(sentBackView) ? 'page' : undefined}
+                title={sentBackLabel}
+              >
+                <UndoIcon />
+                {/* The name is this text, not an aria-label, so the visible count is part of it (WCAG 2.5.3). */}
+                <span className="sr-only">{sentBackLabel}</span>
+                <span className="header-badge" aria-hidden="true">{sentBack}</span>
               </a>
             )}
             {chief && (
@@ -418,7 +450,9 @@ function App() {
             rememberMe={publicSettings.rememberMe.enabled}
             onSignedIn={(signedIn) => {
               setMember(signedIn);
-              showHome();
+              const back = returnAfterSignIn.current;
+              if (back) navigate(back);
+              else showHome();
               setStatus(formatTranslation(translations.signedInAs, { name: signedIn.displayName }));
             }}
           />
@@ -469,6 +503,21 @@ function App() {
               onEdit={openWrite}
             />
           )
+        ) : needsSignIn ? (
+          <section className="state-panel" aria-labelledby="list-sign-in">
+            <h1 id="list-sign-in" tabIndex={-1}>{translations.listSignInHeading}</h1>
+            <p>{translations.listSignIn}</p>
+            <p>
+              <a className="button button-primary" href={viewHref({ kind: 'page', page: 'login' })}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  const back = view;
+                  openSignIn();
+                  returnAfterSignIn.current = back;
+                }}>{translations.signIn}</a>
+            </p>
+          </section>
         ) : showList && readerKey !== 'pending' ? (
           <ArticlesPane
             {...readingProps}
@@ -482,6 +531,7 @@ function App() {
             onEdit={openWrite}
             onChanged={refreshCounts}
             initialMessage={handoff}
+            publicUrl={publicSettings.publicUrl}
             pinToolbar={settings.pinToolbar === true}
             onPinToolbar={(pinned) => setSettings((now) => {
               const { pinToolbar: _was, ...rest } = now;
@@ -536,7 +586,8 @@ function App() {
             if (imported > 0) {
               refreshCounts();
               setReloadKey((key) => key + 1);
-              setHandoff(formatTranslation(translations.importedDrafts, { count: imported }));
+              // In the page's own status region: the Import dialog opens over any view, the List or not.
+              setStatus(formatTranslation(translations.importedDrafts, { count: imported }));
             }
           }}
         />

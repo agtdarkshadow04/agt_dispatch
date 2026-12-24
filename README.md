@@ -480,8 +480,12 @@ retired category is no longer offered for new articles but stays on the articles
 Writing and review happen on the public site. The header has a **Write an article** and an **Import Markdown files**
 button for Reporters and above, and a **Moderation** button for Editors and above, with a count of what waits for
 you: it filters the [article list](#reading) to **Submitted** and **Proposed edit**, and **Deletion requested** for
-Chief Editors. Chief Editors also have a **Categories** button. Members find their own and other articles through the
-list's filters: Author: Me, a Status, or none.
+Chief Editors. Writers whose articles were sent back to them get a **Changes requested** button with their count,
+which lists those articles. Chief Editors also have a **Categories** button. Members find their own and other
+articles through the list's filters: Author: Me, a Status, or none. An article's title opens it: its page when it is
+published, else the write page, read-only when you may not edit it, so an Editor reads a submission before deciding.
+Its **More actions** menu downloads any article as Markdown. **Export** takes at most 40 selected articles at once.
+A visitor who follows a link to members' articles (a review link from Discord, say) is asked to sign in first.
 
 - **Writing** (`?page=write`): the title, summary, text, release date, location, category, civilization and a
   suggested security level. Drafts are saved on the server as you type, and only their author sees them. Nobody sets

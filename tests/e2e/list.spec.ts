@@ -18,6 +18,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 const reporter = `list.reporter.${RUN}`;
 const chief = `list.chief.${RUN}`;
+const editor = `list.editor.${RUN}`;
 const seeded: string[] = [];
 
 async function expectNoAxeViolations(page: Page, label: string) {
@@ -62,6 +63,16 @@ async function draft(request: APIRequestContext, title: string): Promise<string>
   return id;
 }
 
+/** Moves an article through the workflow through the API, at its current version. */
+async function transition(request: APIRequestContext, id: string, action: string, note?: string) {
+  const article = await (await request.get(`/api/member/articles/${id}`)).json() as { version: number };
+  const response = await request.post(`/api/member/articles/${id}/${action}`, {
+    headers: CSRF, data: { version: article.version, ...(note ? { note } : {}) },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+const menuOf = (page: Page, title: string) => page.getByRole('button', { name: `More actions for ${title}` });
 const selectBox = (page: Page, title: string) => page.getByRole('checkbox', { name: `Select ${title}` });
 const row = (page: Page, title: string) => page.locator('.list-table tbody tr').filter({ has: selectBox(page, title) });
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search articles' });
@@ -74,6 +85,7 @@ const chiefTitles = [`E2E list chief one ${RUN}`, `E2E list chief two ${RUN}`];
 test.beforeAll(async ({ browser }) => {
   await createMember(browser, reporter, `List Reporter ${RUN}`, 'Reporter');
   await createMember(browser, chief, `List Chief ${RUN}`, 'Chief Editor');
+  await createMember(browser, editor, `List Editor ${RUN}`, 'Editor');
   seeded.push(...seedArticles([
     { title: `E2E list Aardvark ${RUN}`, releaseDate: daysAgo(2) },
     { title: `E2E list Zebra ${RUN}`, releaseDate: daysAgo(1) },
@@ -124,9 +136,9 @@ test('a visitor gets the Feed with the search field and Filters, then sortable r
   await expectNoAxeViolations(page, 'the search results');
   await expectNoScroll(page, 'the search results');
 
-  // A member's filter in a link does nothing for a visitor: the Feed's results stay.
+  // A member's filter in a link is not for a visitor, who is asked to sign in.
   await page.goto('/?page=deleted');
-  await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to see these articles' })).toBeVisible();
   await expect(chips(page)).toHaveCount(0);
 });
 
@@ -358,7 +370,147 @@ test('below 760 px each row is two lines with its checkbox, and 300 px with 2× 
   expect(await hasHorizontalScroll(page), 'the List at 300px and 2×').toBe(false);
   await expectNoAxeViolations(page, 'the List at 300px and 2×');
   await page.getByRole('button', { name: 'Clear selection' }).click();
+  // The row menu stays inside the window: overflow on the left would not even scroll.
+  await menuOf(page, title).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  expect(menuBox && menuBox.x >= 0 && menuBox.x + menuBox.width <= 300, `the row menu at 300px and 2× (${JSON.stringify(menuBox)})`).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
   await filtersButton(page).click();
   expect(await hasHorizontalScroll(page), 'the Filters dialog at 300px and 2×').toBe(false);
   await expectNoAxeViolations(page, 'the Filters dialog at 300px and 2×');
+});
+
+test('an Editor reads another member\'s submission on the write page and downloads it before deciding', async ({ page }) => {
+  await signIn(page.request, reporter);
+  const title = `E2E list submission ${RUN}`;
+  const id = await draft(page.request, title);
+  await transition(page.request, id, 'submit');
+  await signIn(page.request, editor);
+  await page.goto('/?page=review');
+  // The title opens the write page, read-only: an Editor below Chief cannot edit another member's submission.
+  await row(page, title).getByRole('link', { name: title }).click();
+  await expect(page).toHaveURL(new RegExp(`\\?page=write&id=${id}$`));
+  await expect(page.getByText('You cannot change this article in its current status.')).toBeVisible();
+  await page.goBack();
+  await menuOf(page, title).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download as Markdown' }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.md$/);
+  await signIn(page.request, chief);
+  await transition(page.request, id, 'delete');
+});
+
+test('a sent-back article shows in the header, and pinning moves the pin from one article to the other', async ({ page }) => {
+  await signIn(page.request, reporter);
+  const title = `E2E list sent back ${RUN}`;
+  const id = await draft(page.request, title);
+  await transition(page.request, id, 'submit');
+  await signIn(page.request, chief);
+  await transition(page.request, id, 'request-changes', 'Please add a source.');
+  await signIn(page.request, reporter);
+  await page.goto('/');
+  const sentBack = page.getByRole('banner').getByRole('link', { name: 'Changes requested (1)' });
+  await sentBack.click();
+  await expect(page).toHaveURL(/\?page=search&status=changes_requested&author=me$/);
+  await expect(sentBack).toHaveAttribute('aria-current', 'page');
+  await expect(selectBox(page, title)).toBeVisible();
+  await expect(chips(page)).toHaveText(['Author: Me', 'Status: Changes requested']);
+
+  // Pinning the second article unpins the first, in the same write: both rows show it, the pinned one first.
+  await signIn(page.request, chief);
+  const [first, second] = chiefTitles;
+  await page.goto('/');
+  for (const pinned of [first, second]) {
+    await menuOf(page, pinned).click();
+    await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+    await expect(row(page, pinned).locator('.pin-mark')).toBeVisible();
+  }
+  await expect(row(page, first).locator('.pin-mark')).toHaveCount(0);
+  await expect(page.locator('.list-table tbody tr').first()).toContainText(second);
+  await menuOf(page, second).click();
+  await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
+  await expect(row(page, second).locator('.pin-mark')).toHaveCount(0);
+  await transition(page.request, id, 'delete');
+});
+
+test('messages belong to the list and the page they were made on', async ({ page }) => {
+  await signIn(page.request, reporter);
+  // A failed load's error goes once another list loads.
+  let failed = false;
+  await page.route('**/api/member/articles?*scope=list*', async (route) => {
+    if (failed) return route.continue();
+    failed = true;
+    // A 4xx the server can send at any time; the fixture counts a 5xx in the console as a failure.
+    return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limited', message: 'Too many requests.' }) });
+  });
+  await page.goto('/');
+  const alert = page.locator('.error-note[role="alert"]');
+  await expect(alert).toBeVisible();
+  await search(page).fill(`Aardvark ${RUN}`);
+  await search(page).press('Enter');
+  await expect(selectBox(page, `E2E list Aardvark ${RUN}`)).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await page.unroute('**/api/member/articles?*scope=list*');
+
+  // A submission's confirmation shows once, on the list it leads to, and not again after the reader moves on.
+  const title = `E2E list handoff ${RUN}`;
+  const id = await draft(page.request, title);
+  await page.goto(`/?page=write&id=${id}`);
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(page).toHaveURL(/\?page=search&author=me$/);
+  const confirmation = page.locator('.success-note').filter({ hasText: 'Article submitted for review.' });
+  await expect(confirmation).toBeVisible();
+  await page.getByRole('banner').getByRole('link', { name: /home page$/ }).click();
+  await expect(page.locator('.list-table')).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  await signIn(page.request, chief);
+  await transition(page.request, id, 'delete');
+});
+
+test('typed words go with the filters, and a visitor at a members\' address is asked to sign in', async ({ page }) => {
+  await page.goto('/');
+  await search(page).fill('harvest');
+  await filtersButton(page).click();
+  await filtersDialog(page).getByLabel('From').fill('2020-01-01');
+  await filtersDialog(page).getByRole('button', { name: 'Done' }).click();
+  await expect(page).toHaveURL(/[?&]q=harvest(&|$)/);
+  await expect(search(page)).toHaveValue('harvest');
+
+  for (const path of ['/?page=review', '/?page=my-articles', '/?page=categories', '/?page=search&status=draft']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to see these articles' })).toBeVisible();
+  }
+  await expectNoAxeViolations(page, 'the sign-in prompt');
+  await page.goto('/?page=deletions');
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\?page=login$/);
+  await page.getByLabel('Username').fill(chief);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
+  // Signed in, the member is back at the list they asked for.
+  await expect(page).toHaveURL(/\?page=search&status=deletion_requested$/);
+  await expect(chips(page)).toHaveText(['Status: Deletion requested']);
+});
+
+test('an export of more than 40 articles asks for a smaller selection', async ({ page }) => {
+  const word = `Bulkexport${RUN}`;
+  const ids = seedArticles(Array.from({ length: 45 }, (_, index) => ({ title: `E2E list ${word} ${index}`, releaseDate: daysAgo(5) })));
+  try {
+    await signIn(page.request, chief);
+    await page.goto(`/?page=search&q=${word}`);
+    await expect(page.locator('.toolbar-count')).toHaveText('Articles: 45');
+    while (await page.getByRole('button', { name: 'Show more articles' }).isVisible()) {
+      await page.getByRole('button', { name: 'Show more articles' }).click();
+      await expect(page.getByRole('button', { name: 'Show more articles' })).toBeEnabled({ timeout: 5000 }).catch(() => undefined);
+    }
+    await expect(page.locator('.list-table tbody tr')).toHaveCount(45);
+    await page.getByRole('checkbox', { name: 'Select every article on this page' }).check();
+    await page.getByRole('button', { name: 'Export (45)' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Export at most 40 articles at once. Clear some of the selection first.');
+  } finally {
+    deleteArticles(ids);
+  }
 });

@@ -144,6 +144,12 @@ export function bulkTargets(articles: ManagedArticle[]): Record<BulkAction, Mana
  * Whether the member may export an article (`GET /api/member/articles/{id}/export`, #55): their own, unless deleted,
  * or a published one. The list holds only articles within the member's level, so a published one is readable.
  */
+/**
+ * The most articles one export of the selection sends: the server takes at most `news.pageSize` × 4 IDs, and
+ * `news.pageSize` is at least 10 (`server/config.ts`), so 40 always fits.
+ */
+export const EXPORT_LIMIT = 40;
+
 export const canExport = (article: Pick<ManagedArticle, 'status' | 'deletedAt' | 'author'>, memberId: string): boolean =>
   article.deletedAt === null && (article.author.id === memberId || article.status === 'published');
 

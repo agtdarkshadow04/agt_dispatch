@@ -53,7 +53,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   Import moved there from My articles), **Moderation** (Editors and above, with a count of what waits for the
   member; it filters the list to Submitted and Proposed edit, and Deletion requested for Chief Editors),
   **Categories** (Chief Editors, a dialog) and **Statistics** (everyone, a dialog whose counts link to the articles
-  they count), before the support link, the account button and Settings. At narrow widths and large text sizes the
+  they count), before the support link, the account button and Settings. Writers whose articles were sent back to
+  them also get **Changes requested** with their count, which lists those articles. At narrow widths and large text sizes the
   buttons wrap onto a second row instead of widening the page (UI-12).
 - The **Front page**, **Statistics** and **Write an article** links under the header, **Manage categories** on the
   front page, **Write an article** and **Export as Markdown (ZIP)** on My articles are gone: the logo leads home, and

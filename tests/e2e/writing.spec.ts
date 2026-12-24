@@ -83,9 +83,9 @@ test.describe('writing and review', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Writing pages' })).toBeVisible();
     await expect(page.getByText('Sign in as a Reporter, Editor or Chief Editor to write and review articles.')).toBeVisible();
 
-    // The former review link is a Status filter, which a visitor does not get: the front page shows.
+    // The former review link is a Status filter, which is for members: a visitor is asked to sign in.
     await page.goto('/?page=review');
-    await expect(page.getByRole('heading', { level: 1, name: 'AGT Dispatch' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in to see these articles' })).toBeVisible();
     await expect(page.getByRole('checkbox')).toHaveCount(0);
 
     await signInAs(page, 'writing.reader');

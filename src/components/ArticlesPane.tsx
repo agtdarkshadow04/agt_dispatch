@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode, RefObject } from 'react';
 import type { MemberSession } from '../lib/api';
 import {
-  BULK_ACTIONS, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasAuthorFilter, hasListFilters,
+  BULK_ACTIONS, EXPORT_LIMIT, activeFilterCount, allowedFilters, bulkTargets, canExport, countOutcomes, emptyFilters, hasAuthorFilter, hasListFilters,
   isMine, keepSelected, layoutFor, statusesFor, statusesOf, statusText, staysListed,
 } from '../lib/articleList';
 import type { ArticleLayout, BulkAction, BulkOutcome, ListFilters, ListStatus } from '../lib/articleList';
@@ -16,7 +16,7 @@ import type { SearchFilters } from '../lib/articleSearch';
 import { DEFAULT_SORT, nextSort } from '../lib/articleSort';
 import type { ArticleSort, ListSort } from '../lib/articleSort';
 import { ApiError, isAbortError } from '../lib/client';
-import { downloadBlob } from '../lib/download';
+import { downloadArticleMarkdown, downloadBlob } from '../lib/download';
 import { errorText, fieldErrorText } from '../lib/errors';
 import { articleHref, writeHref } from '../lib/pages';
 import type { ArticleTransition, RevisionAction } from '../lib/writingApi';
@@ -59,6 +59,8 @@ interface ArticlesPaneProps extends ArticleListProps {
   /** Whether the toolbar stays below the header while the list scrolls (the toolbar's Pin button; off by default). */
   pinToolbar: boolean;
   onPinToolbar: (pinned: boolean) => void;
+  /** `site.publicUrl`, for the absolute image links of a row's **Download as Markdown** (#33). */
+  publicUrl: string | null;
 }
 
 /** The toolbar with the number of articles, pinned below the header when the reader chose so; `replacement` (the
@@ -108,12 +110,22 @@ export function ArticlesPane(props: ArticlesPaneProps) {
   const choices = useFilterChoices(member, readerKey);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButton = useRef<HTMLButtonElement>(null);
+  // The words typed in the search field, applied or not: Filters' Done and a chip's removal keep them too, so what
+  // the field shows is what the list is filtered by. Applied filters (Back, Forward, a link) replace them.
+  const [words, setWords] = useState(filters.q);
+  const appliedKey = JSON.stringify(filters);
+  useEffect(() => { setWords(filters.q); }, [appliedKey]);
+  const withWords = (next: ListFilters): ListFilters => {
+    const typed = { ...next, q: words.trim() };
+    return searchFilterErrors(typed).some((error) => error.field === 'q') ? next : typed;
+  };
 
   const { pinToolbar, onPinToolbar } = props;
   const toolbar: Toolbar = (count, replacement) => (
     <ToolbarFrame pinned={pinToolbar}>
       {replacement ?? (
         <ListToolbar filters={filters} choices={choices} count={count} translations={t} onFilters={onFilters}
+          words={words} onWords={setWords} withWords={withWords}
           filtersButton={filtersButton} filtersOpen={filtersOpen} onOpenFilters={() => setFiltersOpen(true)}
           pinned={pinToolbar} onPin={onPinToolbar} />
       )}
@@ -141,7 +153,7 @@ export function ArticlesPane(props: ArticlesPaneProps) {
         <PublishedResults key={readerKey} {...props} filters={filters} toolbar={toolbar} />
       )}
       {filtersOpen && (
-        <FiltersDialog filters={filters} role={role} choices={choices} translations={t}
+        <FiltersDialog filters={withWords(filters)} role={role} choices={choices} translations={t}
           onApply={(next) => { setFiltersOpen(false); onFilters(next); }}
           onClose={() => setFiltersOpen(false)} />
       )}
@@ -192,8 +204,14 @@ function ToolbarFrame({ pinned, children }: { pinned: boolean; children: ReactNo
  * The toolbar (plan §15.3): the search field (the words), the Filters button with how many filters are active, a
  * chip for each with a button that removes it, and the number of articles.
  */
-function ListToolbar({ filters, choices, count, translations: t, onFilters, filtersButton, filtersOpen, onOpenFilters, pinned, onPin }: {
+function ListToolbar({
+  filters, choices, count, translations: t, onFilters, words, onWords: setWords, withWords, filtersButton, filtersOpen, onOpenFilters, pinned, onPin,
+}: {
   filters: ListFilters;
+  words: string;
+  onWords: (words: string) => void;
+  /** `next` with the typed words when they are valid, for a chip's removal. */
+  withWords: (next: ListFilters) => ListFilters;
   choices: SearchChoices | null;
   count: number | null;
   translations: Translations;
@@ -204,10 +222,8 @@ function ListToolbar({ filters, choices, count, translations: t, onFilters, filt
   pinned: boolean;
   onPin: (pinned: boolean) => void;
 }) {
-  const [words, setWords] = useState(filters.q);
   const [wordsError, setWordsError] = useState('');
-  // Words from the address bar (Back, Forward, a shared link) replace what was typed.
-  useEffect(() => { setWords(filters.q); setWordsError(''); }, [filters.q]);
+  useEffect(() => { setWordsError(''); }, [filters.q]);
   const active = activeFilterCount(filters);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -263,7 +279,7 @@ function ListToolbar({ filters, choices, count, translations: t, onFilters, filt
             return (
               <li key={each.key} className="filter-chip">
                 <span>{each.text}</span>
-                <button type="button" className="chip-remove" aria-label={remove} title={remove} onClick={() => onFilters(each.without)}>
+                <button type="button" className="chip-remove" aria-label={remove} title={remove} onClick={() => onFilters(withWords(each.without))}>
                   <XIcon />
                 </button>
               </li>
@@ -462,7 +478,7 @@ const ownTarget = (event: MouseEvent) => (event.target as HTMLElement).closest('
  * actions, each with how many of them it applies to, asked first and sent one request per article with its version.
  */
 function MemberList({
-  filters, member, toolbar, translations: t, locale, offsetMinutes, showLevel, onEdit, onChanged, onOpenArticle, initialMessage = '',
+  filters, member, toolbar, translations: t, locale, offsetMinutes, showLevel, onEdit, onChanged, onOpenArticle, initialMessage = '', publicUrl,
 }: ArticlesPaneProps & { member: MemberSession; toolbar: Toolbar }) {
   const [sort, setSort] = useState<ListSort>(DEFAULT_SORT);
   const [articles, setArticles] = useState<ManagedArticle[]>([]);
@@ -525,6 +541,18 @@ function MemberList({
     return () => requests.current?.abort();
   }, [load, generation]);
 
+  // Another list (other filters or another sort) is not what an earlier message or error was about.
+  const shownList = useRef(`${filterKey}|${sort.sort}:${sort.order}`);
+  useEffect(() => {
+    const next = `${filterKey}|${sort.sort}:${sort.order}`;
+    if (shownList.current === next) return;
+    shownList.current = next;
+    setMessage('');
+    setProblem('');
+    setExportStatus('');
+    setExportProblem('');
+  }, [filterKey, sort]);
+
   const chosen = articles.filter((article) => selected.has(article.id));
   const drop = (id: string) => {
     setArticles((current) => current.filter((item) => item.id !== id));
@@ -545,6 +573,10 @@ function MemberList({
         drop(article.id);
       } else if (action.startsWith('revision-')) {
         replace((await source.decideRevision(article, action.slice('revision-'.length) as RevisionAction, text)).article);
+      } else if (action === 'pin' || action === 'unpin') {
+        // Pinning unpins the article pinned before, in the same write: the list loads again to show both.
+        await source.transition(article, action, text);
+        setGeneration((current) => current + 1);
       } else {
         replace((await source.transition(article, action as ArticleTransition, text)).article);
       }
@@ -580,8 +612,14 @@ function MemberList({
   };
 
   const runExport = async (ids: string[]) => {
-    setExportStatus(t.exportingArticles);
     setExportProblem('');
+    // The server takes at most `news.pageSize` × 4 IDs; EXPORT_LIMIT is the smallest that can be.
+    if (ids.length > EXPORT_LIMIT) {
+      setExportStatus('');
+      setExportProblem(formatTranslation(t.exportTooMany, { count: EXPORT_LIMIT }));
+      return;
+    }
+    setExportStatus(t.exportingArticles);
     try {
       const { blob, fileName } = await exportArticles(ids);
       downloadBlob(blob, fileName);
@@ -632,7 +670,9 @@ function MemberList({
     if (article.deletedAt === null && article.status === 'published') {
       return <NavLink href={articleHref(article.id)} onNavigate={() => onOpenArticle(article.id)} className="article-link">{text}</NavLink>;
     }
-    if (article.deletedAt === null && (article.actions.includes('edit') || article.actions.includes('propose'))) {
+    // Any other article the member may see opens on the write page, read-only without Edit: an Editor reads a
+    // submission there before deciding on it.
+    if (article.deletedAt === null) {
       return <NavLink href={writeHref(article.id)} onNavigate={() => onEdit(article.id)} className="article-link">{text}</NavLink>;
     }
     return <span className="article-link">{text}</span>;
@@ -643,7 +683,11 @@ function MemberList({
       const listAction = ACTION_OF[action];
       return { key: action, label: label(listAction, article), danger: ASKS[listAction]?.danger, onSelect: () => ask(article, listAction) };
     });
-    if (canExport(article, member.id)) items.push({ key: 'export', label: t.downloadMarkdown, onSelect: () => void runExport([article.id]) });
+    // Built in the browser from the row, which carries the text: every article the member can see, deleted ones too.
+    items.push({
+      key: 'export', label: t.downloadMarkdown,
+      onSelect: () => void downloadArticleMarkdown({ ...article, level: article.securityLevel ?? article.suggestedLevel }, publicUrl),
+    });
     if (article.events.length > 0) items.push({ key: 'details', label: t.articleDetailsAction, onSelect: () => setDetails(article) });
     return items;
   };
@@ -765,7 +809,7 @@ function MemberList({
         {nextCursor && (
           <p className="show-more">
             <button className="button button-secondary" type="button" disabled={loadingMore}
-              onClick={() => { setLoadingMore(true); void load(nextCursor); }}>{t.showMoreArticles}</button>
+              onClick={() => { setProblem(''); setLoadingMore(true); void load(nextCursor); }}>{t.showMoreArticles}</button>
           </p>
         )}
       </section>
